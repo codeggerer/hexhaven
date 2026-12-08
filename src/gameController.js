@@ -1,7 +1,8 @@
+import { visibleHistory } from './history.js';
 import { createBackup, encodeBackup, encodeVerifiedBackup, decodeVerifiedBackup } from './sessionBackup.js';
 // Game Controller für Phase 2: Startwurf, Fragezeichen-Aufdecken, 2W6-Fokuswürfel, 15s-Handel & Bot-KI
 import { DicePhysicsEngine } from './dicePhysics.js';
-import { playDiceImpact, playRobberThud, playToneChime, setSoundEnabled, isSoundEnabled } from './sound.js';
+import { playCardSound, playDiceImpact, playRobberThud, playToneChime, setSoundEnabled, isSoundEnabled } from './sound.js';
 import { SUPPORTED_LANGS, applyDOMTranslations, isAutoColorName, setLang, t, tColor, tCountWord, tDev, tOrdinal, tRes } from './i18n.js';
 import { IslandNet } from './net.js';
 import {
@@ -147,6 +148,7 @@ export class GameController {
       balancedTerrain: true,
       friendlyRobber: false,
       hideBankCounts: false,
+      historyMode: 'full',
       botDifficulty: savedDiff,
       slots: [
         { id: 'rot', name: tColor('rot'), isBot: false },
@@ -231,6 +233,13 @@ export class GameController {
     button.id = 'btn-game-save'; button.className = 'btn btn-ghost'; button.type = 'button';
     button.textContent = 'Save / restore game';
     document.querySelector('.settings-list').appendChild(button);
+    const historyRule = document.createElement('label'); historyRule.className = 'rule-card';
+    historyRule.innerHTML = `<span class="rule-text"><strong data-i18n="historyRuleTitle">${t('historyRuleTitle')}</strong><small data-i18n="historyRuleDesc">${t('historyRuleDesc')}</small></span><input type="checkbox" id="chk-history-mode" class="rule-toggle" checked />`;
+    document.querySelector('.settings-list').appendChild(historyRule);
+    const setupHistory = historyRule.cloneNode(true); setupHistory.querySelector('input').id = 'chk-setup-history';
+    document.querySelector('.setup-rules-grid').appendChild(setupHistory);
+    for (const id of ['chk-history-mode', 'chk-setup-history']) document.getElementById(id).onchange = event => this._setHistoryMode(event.target.checked);
+
     const modal = document.createElement('div'); modal.id = 'modal-game-save'; modal.className = 'modal-backdrop hidden';
     modal.innerHTML = `<section class="modal-card settings-modal-card" role="dialog" aria-modal="true" aria-labelledby="save-title">
       <div class="modal-head"><h2 id="save-title">Save / restore game</h2><button type="button" class="icon-mini-btn" id="btn-close-save" aria-label="Close">✕</button></div>
@@ -290,6 +299,14 @@ export class GameController {
       catch (error) { status(error.message); }
       finally { importButton.disabled = false; }
     };
+  }
+
+  _setHistoryMode(full) {
+    if (this.isOnline && !this.isNetHost) return;
+    const mode = full ? 'full' : 'recent'; this.setupDraft.historyMode = mode;
+    if (this.isGameActive && this.state) { this.state.historyMode = mode; this._renderTurnFeed(); this._mpBroadcastGameState(); this._saveHostGameLocally(); }
+    this._renderSettingsModal();
+    if (!this.isGameActive) this._renderSetupModal();
   }
 
   _saveHostGameLocally() {
@@ -1087,15 +1104,20 @@ export class GameController {
   }
 
   openSettingsModal() {
+    if (document.getElementById('modal-settings')?.classList.contains('hidden')) this._settingsReturnFocus = document.activeElement;
     this._renderSettingsModal();
     document.getElementById('modal-settings')?.classList.remove('hidden');
+    document.getElementById('btn-close-settings')?.focus({ preventScroll: true });
   }
 
   closeSettingsModal() {
     document.getElementById('modal-settings')?.classList.add('hidden');
+    if (this._settingsReturnFocus?.isConnected && this._settingsReturnFocus.getClientRects().length) this._settingsReturnFocus.focus({ preventScroll: true });
   }
 
   _renderSettingsModal() {
+    const history = document.getElementById('chk-history-mode');
+    if (history) { history.checked = (this.state?.historyMode || this.setupDraft?.historyMode || 'full') === 'full'; history.disabled = this.isOnline && !this.isNetHost; }
     const langSel = document.getElementById('sel-pref-lang');
     if (langSel) langSel.value = this.userPrefs.lang;
     const setupLangSel = document.getElementById('sel-setup-lang');
@@ -1634,6 +1656,8 @@ export class GameController {
     this._ensureSlotsMatchMode();
     const inLobby = this.mpView === 'lobby';
     const isGuestLobby = inLobby && !this.isNetHost;
+    const history = document.getElementById('chk-setup-history');
+    if (history) { history.checked = (this.mpGuestInfo?.historyMode || this.setupDraft.historyMode || 'full') === 'full'; history.disabled = isGuestLobby; }
     const isHome = !inLobby && this.setupPlayTab === 'home';
     const isOnlineHub = !inLobby && this.setupPlayTab === 'online';
     const isSoloSetup = !inLobby && this.setupPlayTab === 'solo';
@@ -1967,6 +1991,7 @@ export class GameController {
       hideTokensInFounding: this.setupDraft.hideTokensInFounding,
       friendlyRobber: this.setupDraft.friendlyRobber,
       hideBankCounts: this.setupDraft.hideBankCounts,
+      historyMode: this.setupDraft.historyMode,
       discardLimit: this.setupDraft.discardLimit,
       turnTimerSec: this.setupDraft.turnTimerSec,
       winVp: this.setupDraft.winVp,
@@ -2080,6 +2105,7 @@ export class GameController {
         hideTokensInFounding: this.setupDraft.hideTokensInFounding,
         friendlyRobber: this.setupDraft.friendlyRobber,
         hideBankCounts: this.setupDraft.hideBankCounts,
+      historyMode: this.setupDraft.historyMode,
         useSpecialBuildPhase: this.setupDraft.useSpecialBuildPhase,
         botDifficulty: this.setupDraft.botDifficulty,
         seats,
@@ -2505,7 +2531,7 @@ export class GameController {
       this.playerTradeOffer = { ...msg.offer };
       this.playerTradeRequest = { ...msg.request };
       this.tradeRecipientId = msg.recipientId || 'ALL';
-      this._startLivePlayerTradeAuthoritative(actorPid, msg.offer, msg.request, msg.recipientId || 'ALL');
+      if (this._startLivePlayerTradeAuthoritative(actorPid, msg.offer, msg.request, msg.recipientId || 'ALL') === false) this.net.broadcastFx({ fx: 'trade_start_rejected' }, peerId);
     } else if (msg.act === 'end_turn') {
       this._performEndTurnAuthoritative();
     }
@@ -2849,6 +2875,9 @@ export class GameController {
 
   _mpHandleRemoteFx(fx) {
     if (!this.isOnline || this.isNetHost || !this.isGameActive || !fx) return;
+    if (fx.fx === 'trade_start_rejected') {
+      this._awaitingNewTrade = false; this.isTradeComposing = true; this._refreshTradeWindows(); return;
+    }
     if (fx.fx === 'trade_sync') {
       this._mpApplyGuestLiveTrade(fx.liveTrade);
       return;
@@ -3344,6 +3373,35 @@ export class GameController {
     this._syncActionBoxCenter('modal-discard');
   }
 
+  _renderQuantityPicker(container, selection, available, onChange, keyPrefix, totalLimit = Infinity) {
+    if (!container) return;
+    const focusKey = document.activeElement?.dataset.quantityFocus;
+    container.innerHTML = '';
+    for (const resource of RESOURCES) {
+      const count = selection[resource] || 0, maximum = available[resource] || 0;
+      const group = document.createElement('div'); group.className = 'resource-quantity-group';
+      const label = document.createElement('span'); label.textContent = tRes(resource).label;
+      const counter = document.createElement('output'); counter.textContent = `${count} / ${maximum}`; counter.setAttribute('aria-live', 'polite');
+      const controls = document.createElement('div'); controls.className = 'resource-quantity-controls';
+      for (const [direction, sign] of [[-1, '−'], [1, '+']]) {
+        const button = document.createElement('button'); button.type = 'button'; button.className = 'quantity-btn'; button.textContent = sign;
+        button.dataset.quantityFocus = `${keyPrefix}-${resource}-${direction}`;
+        button.setAttribute('aria-label', `${tRes(resource).label} ${sign}1`);
+        const disabled = direction < 0 ? count <= 0 : count >= maximum || totalCards(selection) >= totalLimit;
+        // Keep a stable focus target when reaching a quantity boundary.
+        button.setAttribute('aria-disabled', String(disabled));
+        button.onclick = () => {
+          const current = selection[resource] || 0;
+          if (direction < 0 ? current <= 0 : current >= maximum || totalCards(selection) >= totalLimit) return;
+          selection[resource] = current + direction; onChange();
+        };
+        controls.appendChild(button);
+      }
+      controls.insertBefore(counter, controls.lastChild); group.append(label, controls); container.appendChild(group);
+    }
+    if (focusKey) container.querySelector(`[data-quantity-focus="${focusKey}"]`)?.focus({ preventScroll: true });
+  }
+
   _renderDiscardRows(playerId, required) {
     this.app.cardStage?.setDiscardSelection(this.discardDraft, true);
     const p = this.state.players[playerId];
@@ -3388,6 +3446,7 @@ export class GameController {
       rowEl.appendChild(slot);
     }
 
+    this._renderQuantityPicker(document.getElementById('discard-resource-picker'), this.discardDraft, p.resources, () => this._renderDiscardRows(playerId, required), 'discard', required);
     const confirmBtn = document.getElementById('btn-discard-confirm');
     confirmBtn.textContent = t('discardConfirm');
     confirmBtn.disabled = sum !== required;
@@ -3548,6 +3607,7 @@ export class GameController {
   }
 
   _renderTradeModal() {
+    const focusKey = document.activeElement?.dataset.quantityFocus;
     const pid = getTurnOwnerId(this.state);
     const player = this.state.players[pid];
     const rates = getPlayerTradeRates(this.state, pid);
@@ -3596,7 +3656,8 @@ export class GameController {
     const harbors = getPlayerHarbors(this.state, pid);
     const generalRate = harbors.has('3:1') ? 3 : 4;
     const offerSum = totalCards(this.playerTradeOffer);
-    document.getElementById('trade-hand-hint').textContent = t('tradeHandHint');
+    document.getElementById('trade-hand-hint').textContent = canAfford(player.resources, this.playerTradeOffer) ? t('tradeHandHint') : t('tradeInvalidBanner');
+    this._renderQuantityPicker(document.getElementById('ite-give-picker'), this.playerTradeOffer, player.resources, () => this._renderTradeModal(), 'give');
     const wantEl = document.getElementById('ite-want-picker');
     wantEl.innerHTML = '';
     for (const r of RESOURCES) {
@@ -3611,6 +3672,7 @@ export class GameController {
       const cardBtn = document.createElement('button');
       cardBtn.type = 'button';
       cardBtn.className = `want-card-btn${cnt > 0 ? ' selected' : ''}`;
+      cardBtn.dataset.quantityFocus = `want-${r}-card`;
       cardBtn.title = t('tradeRequestAddTitle', { label: rLabel });
       const src = thumbs[r] || '';
       cardBtn.innerHTML = src
@@ -3626,8 +3688,10 @@ export class GameController {
       const plusBtn = document.createElement('button');
       plusBtn.type = 'button';
       plusBtn.className = 'want-plus-btn';
+      plusBtn.dataset.quantityFocus = `want-${r}-plus`;
       plusBtn.textContent = '+';
       plusBtn.title = cardBtn.title;
+      plusBtn.setAttribute('aria-label', `${cardBtn.title} (${cnt})`);
       plusBtn.disabled = cnt >= 8;
       plusBtn.addEventListener('click', () => cardBtn.click());
       cardStageBox.appendChild(plusBtn);
@@ -3641,8 +3705,10 @@ export class GameController {
         const minusBtn = document.createElement('button');
         minusBtn.type = 'button';
         minusBtn.className = 'want-minus-btn';
+        minusBtn.dataset.quantityFocus = `want-${r}-minus`;
         minusBtn.textContent = '−';
         minusBtn.title = t('tradeRequestSubTitle', { label: rLabel });
+        minusBtn.setAttribute('aria-label', `${minusBtn.title} (${cnt})`);
         minusBtn.addEventListener('click', (e) => {
           e.stopPropagation();
           this.playerTradeRequest[r] = Math.max(0, (this.playerTradeRequest[r] || 0) - 1);
@@ -3677,13 +3743,14 @@ export class GameController {
     bankBtn.textContent = t('tradeBankBtn', { rate: displayRate });
 
     const askBtn = document.getElementById('btn-send-player-trade');
-    askBtn.disabled = !(offerSum > 0 && reqSum > 0);
+    askBtn.disabled = !(offerSum > 0 && reqSum > 0 && canAfford(player.resources, this.playerTradeOffer));
     if (this.tradeRecipientId !== 'ALL' && this.state.players[this.tradeRecipientId]) {
       askBtn.textContent = t('tradeAskBtnOne', { name: this.state.players[this.tradeRecipientId].name });
     } else {
       askBtn.textContent = t('tradeAskBtnAll');
     }
     this._syncTradeComposeCenter();
+    if (focusKey) document.querySelector(`[data-quantity-focus="${focusKey}"]`)?.focus({ preventScroll: true });
   }
 
   _editRejectedTrade() {
@@ -3698,12 +3765,12 @@ export class GameController {
   }
 
   _startLivePlayerTrade() {
-    this.isTradeComposing = false;
     const proposerId = getTurnOwnerId(this.state);
     const offer = { ...this.playerTradeOffer };
     const request = { ...this.playerTradeRequest };
+    if (!canAfford(this.state.players[proposerId].resources, offer)) { this.isTradeComposing = true; this._renderTradeModal(); return; }
     if (this.isOnline && !this.isNetHost) {
-      this._awaitingNewTrade = true;
+      this.isTradeComposing = false; this._awaitingNewTrade = true;
       this.net.sendGuestAction({
         t: 'act',
         act: 'trade_start',
@@ -3713,12 +3780,12 @@ export class GameController {
       });
       return;
     }
-    this._startLivePlayerTradeAuthoritative(proposerId, offer, request, this.tradeRecipientId || 'ALL');
+    if (this._startLivePlayerTradeAuthoritative(proposerId, offer, request, this.tradeRecipientId || 'ALL') === false) { this.isTradeComposing = true; this._renderTradeModal(); }
   }
 
   _startLivePlayerTradeAuthoritative(proposerId, offer, request, recipientId = 'ALL') {
     const proposer = this.state?.players?.[proposerId];
-    const validMap = map => map && Object.keys(map).every(key => RESOURCES.includes(key)) && RESOURCES.every(key => Number.isInteger(map[key] ?? 0) && (map[key] ?? 0) >= 0 && (map[key] ?? 0) <= 8);
+    const validMap = map => map && Object.keys(map).every(key => RESOURCES.includes(key)) && RESOURCES.every(key => Number.isInteger(map[key] ?? 0) && (map[key] ?? 0) >= 0 && (map[key] ?? 0) <= 200) && totalCards(map) <= 200;
     if (!proposer || this.state.phase !== 'main' || getTurnOwnerId(this.state) !== proposerId || !validMap(offer) || !validMap(request) || !totalCards(offer) || !totalCards(request) || !canAfford(proposer.resources, offer) || (recipientId !== 'ALL' && (!this.state.players[recipientId] || recipientId === proposerId))) return false;
     const records = this._tradeRecords();
     if ([...records.values()].filter(trade => !trade.finished).length >= 8) return false;
@@ -3797,6 +3864,7 @@ export class GameController {
       this.net.broadcastFx({ fx: 'trade_sync', liveTrade: this._mpSnapshotLiveTrade() });
     }
     this._renderTradeModal();
+    return true;
   }
 
   _tickLiveTrade() {
@@ -3997,7 +4065,8 @@ export class GameController {
     const acceptedPartner = lt.acceptedBy ? this.state.players[lt.acceptedBy] : null;
     const firstHumanTarget = lt.recipients.map((id) => this.state.players[id]).find((p) => p && !p.isBot);
 
-    if (!proposer.isBot && !firstHumanTarget) {
+    const amProposer = !proposer.isBot && (!this.isOnline || lt.proposerId === this.localPlayerId);
+    if (amProposer) {
       // Proposer's own view (all targets are bots): Left = "You give", Right = "<Target> gives"
       document.getElementById('pvs-left-label').innerHTML = t('tradeYouGive', { hex: proposer.hex });
       const partnerDisplay = acceptedPartner || singleTarget;
@@ -4016,7 +4085,8 @@ export class GameController {
         : t('tradeSomeoneGives');
     } else {
       // Responder/hotseat view: Left = "<Proposer> gives", Right = "You give"
-      const rightColorPlayer = acceptedPartner || singleTarget || firstHumanTarget;
+      const localResponder = this.isOnline && lt.recipients.includes(this.localPlayerId) ? this.state.players[this.localPlayerId] : null;
+      const rightColorPlayer = acceptedPartner || localResponder || singleTarget || firstHumanTarget;
       document.getElementById('pvs-left-label').innerHTML = t('tradeOtherGives', {
         hex: proposer.hex,
         name: proposer.name,
@@ -4090,7 +4160,7 @@ export class GameController {
         list.appendChild(row);
       }
 
-      const left = `<span style="display:inline-flex;align-items:center;gap:8px;"><span class="swatch" style="background:${opp.hex}"></span><strong style="color:${opp.hex}">${opp.name}</strong></span>`;
+      const left = `<span style="display:inline-flex;align-items:center;gap:8px;"><span class="swatch" style="background:${opp.hex}"></span><strong style="color:var(--ink)">${this._escapeHtml(opp.name)}</strong></span>`;
       const isSelfResponder = !opp.isBot && (!this.isOnline || rid === this.localPlayerId);
       if (isSelfResponder && st === 'pending' && !lt.finished) {
         const canAccept = canAfford(opp.resources, lt.request);
@@ -5165,7 +5235,7 @@ export class GameController {
         : `t${this.state.turnNumber}:${activePid}`
       : null;
 
-    let groups = this.turnFeedGroups.map((g) => ({ ...g, isActiveTurn: false }));
+    let groups = visibleHistory(this.state, this.turnFeedGroups).map((g) => ({ ...g, isActiveTurn: false }));
     if (activePid && this.state.players?.[activePid]) {
       const p = this.state.players[activePid];
       const existingIdx = groups.findIndex((g) => g.pid === activePid && g.turnKey === currentTurnKey);
@@ -6246,8 +6316,21 @@ export class GameController {
   // --- UI Event Bindings ----------------------------------------------------
 
   _bindUI() {
+    document.addEventListener('keydown', event => {
+      if (event.key !== 'Tab') return;
+      const modal = [...document.querySelectorAll('.modal-backdrop:not(.hidden)')]
+        .filter(element => element.getClientRects().length)
+        .sort((a, b) => (Number(getComputedStyle(a).zIndex) || 0) - (Number(getComputedStyle(b).zIndex) || 0)).at(-1);
+      if (!modal) return;
+      const controls = [...modal.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]')]
+        .filter(element => element.getClientRects().length && !element.closest('.hidden'));
+      const first = controls[0], last = controls.at(-1); if (!first) return;
+      if (!modal.contains(document.activeElement) || (event.shiftKey && document.activeElement === first) || (!event.shiftKey && document.activeElement === last)) {
+        event.preventDefault(); (event.shiftKey ? last : first).focus();
+      }
+    }, true);
     document.addEventListener('keydown', (event) => {
-      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || (event.key !== 'Escape' && event.target.closest('input, textarea, select, [contenteditable="true"]'))) return;
       const click = (selector) => {
         const button = document.querySelector(selector);
         if (!button || button.disabled || button.closest('.hidden') || !button.getClientRects().length) return false;
@@ -6256,6 +6339,7 @@ export class GameController {
       if (event.key === 'Escape') {
         if (click('#btn-close-save') || click('#btn-close-settings') || click('#btn-cancel-live-trade') || click('#btn-close-trade')) return;
       }
+      if ([' ', 'Enter'].includes(event.key) && event.target.closest('button, a')) return;
       if (!this.isGameActive) return;
       if (!document.getElementById('trade-proposal-popup').classList.contains('hidden')) {
         if (event.key.toLowerCase() === 'a') click('[data-yes]');
@@ -6264,7 +6348,13 @@ export class GameController {
       }
       if (document.querySelector('.modal-backdrop:not(.hidden)')) return;
       const keys = { ' ': '#btn-dice-roll', '1': '[data-game-tool="road"]', '2': '[data-game-tool="settlement"]', '3': '[data-game-tool="city"]', '4': '#btn-buy-dev', t: '#btn-open-trade', e: '#btn-end-turn', Enter: '#btn-discard-confirm' };
-      if (keys[event.key] && click(keys[event.key]) && ['1', '2', '3'].includes(event.key)) this.app.focusKeyboardBoard();
+      if (['1', '2', '3'].includes(event.key)) {
+        const button = document.querySelector(keys[event.key]);
+        if (button && !button.disabled && !button.closest('.hidden') && this.app.activeTool === button.dataset.gameTool) {
+          event.preventDefault(); this.app.focusKeyboardBoard(); return;
+        }
+        if (click(keys[event.key])) this.app.focusKeyboardBoard();
+      } else if (keys[event.key]) click(keys[event.key]);
     });
 
     document.getElementById('btn-home-bots')?.addEventListener('click', () => {

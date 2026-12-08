@@ -7,12 +7,16 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node scripts/test_game_engine.mjs && node scripts/test_improvements.mjs"
+    "test": "node scripts/test_game_engine.mjs && node scripts/test_improvements.mjs",
+    "test:contrast": "node scripts/audit_contrast.mjs",
+    "test:browser": "node scripts/test_browser.mjs"
   },
   "dependencies": {
     "three": "^0.174.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.65.2",
     "vite": "^6.0.0"
   }
 }

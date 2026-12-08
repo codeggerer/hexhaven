@@ -36,9 +36,17 @@ The transport now checks application heartbeats every 5 seconds, retries guest r
 
 Space rolls dice; 1/2/3 select road/settlement/city; 4 buys a development card; T opens trade; E ends the turn; Enter confirms a complete discard. In incoming trades, A accepts and D declines. Escape closes settings, saves or the active trade. Shortcuts respect text inputs, open dialogs and disabled actions. Focus the board or use a build shortcut, then use arrow keys to navigate legal positions, Home/End to jump, Enter to place, and Escape to leave the board. In the dev sandbox, 0–4 select inspect/road/settlement/city/robber.
 
+## Public history rule
+
+The host can enable **Full action history** in setup or settings. Turning it off limits the log to the current and previous round. The rule is applied to guest snapshots as well as the visible panel. Hosts retain the complete state in their own backups. As with any public information already seen during a game, changing the rule cannot erase players’ memories or previously saved copies.
+
+## Multiple trade offers
+
+**New offer** opens another composer without cancelling existing offers. Use the offer selector to switch between up to eight pending offers. Each has its own recipients, responses, expiry and cancellation. Accepting an offer rechecks the hands on the host; an overlapping offer cannot spend the same resources twice. You can also use the give/want quantity buttons with Tab and Enter/Space instead of selecting the 3D hand.
+
 ## Contrast verification
 
-Core muted text (`#c1cede`) against the lightest standard surface (`#384b64`) has a 5.58:1 contrast ratio. Chip artwork keeps the original numbers and pips, with dark red ink (`#821410`) against warm paper (`#fff2cf`), a 9.17:1 texture-color ratio. Neutral chip ink reaches 16.02:1. These are source color checks; lighting, distance and perspective affect actual 3D readability, so they are not a claim of whole-app WCAG conformance.
+Core muted text (`#c1cede`) against the lightest standard surface (`#384b64`) has a 5.58:1 contrast ratio. Opaque panels preserve predictable contrast over the board. Chip artwork keeps the original numbers and pips, with dark red ink (`#821410`) against warm paper (`#fff2cf`), a 9.17:1 texture-color ratio. Neutral chip ink reaches 16.02:1. Number-chip printing now uses an unlit material to preserve these source colors under scene lighting. Distance, antialiasing and perspective still affect readability. See [the contrast review](CONTRAST_AUDIT.md) for broader UI coverage and repeatable checks; this is not a claim of whole-app WCAG conformance.
 
 ## Validation for this change
 
@@ -54,4 +62,6 @@ Core muted text (`#c1cede`) against the lightest standard surface (`#384b64`) ha
 
 Do not rely only on a clipboard value. Keep a downloaded save outside the browser, import it in the new version, and compare the board, player hands/development cards and current turn/phase. Confirm returning players can reclaim their seats. Only then close the old host tab. A successful checksum check establishes that the saved payload has not changed; it cannot guarantee correctness of every game state or network connection.
 
-For the implementation status of every original suggestion, see [the request audit](REQUEST_AUDIT.md). Some optional/scoped suggestions remain open rather than being marked complete.
+For the implementation status of every original suggestion, see [the request audit](REQUEST_AUDIT.md). The follow-up implementation now includes symbolic overview pieces, board keyboard placement, concurrent offers, the host history rule and a broader contrast review.
+
+The remaining feature work has reproducible checks: `npm run test:browser` covers keyboard-only board placement, trade/discard quantities, modal focus, concurrent offers initiated by hosts and guests, history-rule synchronization and verified recovery. `npm run test:contrast` covers the UI state matrix documented in [CONTRAST_AUDIT.md](CONTRAST_AUDIT.md).

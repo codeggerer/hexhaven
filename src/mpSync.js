@@ -1,3 +1,4 @@
+import { visibleHistory, visibleEngineLogs } from './history.js';
 import { totalCards } from './gameEngine.js';
 
 export function sanitizePlayerName(raw, fallback = 'Player') {
@@ -83,6 +84,7 @@ export function serializeGameStateForPlayer(state, viewerPid) {
     hideTokensInFounding: !!state.hideTokensInFounding,
     friendlyRobber: !!state.friendlyRobber,
     hideBankCounts: !!state.hideBankCounts,
+    historyMode: state.historyMode || 'full',
     discardLimit: state.discardLimit,
     turnTimerSec: state.turnTimerSec,
     winVp: state.winVp,
@@ -101,8 +103,8 @@ export function serializeGameStateForPlayer(state, viewerPid) {
     largestArmyCount: state.largestArmyCount || 0,
     winnerId: state.winnerId ?? null,
     stats: state.stats ? structuredClone(state.stats) : null,
-    logs: (state.logs || []).map((entry) => ({ ...entry })),
-    publicHistory: structuredClone(state.publicHistory || []),
+    logs: visibleEngineLogs(state).map((entry) => ({ ...entry })),
+    publicHistory: structuredClone(visibleHistory(state)),
     _logSeq: state._logSeq || 0,
     _devSeq: state._devSeq || 0,
   };

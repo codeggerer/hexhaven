@@ -163,5 +163,26 @@ console.log('SPATIAL BOARD KEYBOARD NAVIGATION TESTS PASSED');
   assert.equal(c.pendingTrades.has(second), true, 'Cancelling one offer leaves the other offer intact');
   c._clearLiveTrade();
   assert.equal(c.pendingTrades.size, 0);
+  s.players.rot.resources.holz = 9;
+  assert.equal(c._startLivePlayerTradeAuthoritative('rot', { holz: 9 }, { lehm: 1 }, 'blau'), true, 'Offers can include more than eight owned cards');
+  assert.equal(c._startLivePlayerTradeAuthoritative('rot', { holz: 10 }, { lehm: 1 }, 'blau'), false, 'Stale or unaffordable offers are rejected');
+  c._clearLiveTrade();
 }
 console.log('CONCURRENT TRADE ROUTING AND DOUBLE-SPEND TESTS PASSED');
+
+const { historyStartTurn, visibleHistory } = await import('../src/history.js');
+{
+  const s = state(); s.phase = 'main'; s.historyMode = 'recent'; s.turnNumber = 10;
+  s.publicHistory = [{ setup: true, turn: 1, items: [] }, ...Array.from({ length: 10 }, (_, index) => ({ turn: index + 1, items: [{ text: 'Public action' }] }))];
+  s.logs = Array.from({ length: 10 }, (_, index) => ({ turn: index + 1, text: 'Public action' }));
+  assert.equal(historyStartTurn(s), 7);
+  assert.deepEqual(visibleHistory(s).map(group => group.turn), [7, 8, 9, 10]);
+  const guest = serializeGameStateForPlayer(s, 'blau');
+  assert.deepEqual(guest.publicHistory.map(group => group.turn), [7, 8, 9, 10]);
+  assert.deepEqual(guest.logs.map(entry => entry.turn), [7, 8, 9, 10]);
+  s.historyMode = 'full';
+  assert.equal(serializeGameStateForPlayer(s, 'blau').publicHistory.length, 11);
+  s.historyMode = 'recent'; s.phase = 'founding_settlement';
+  assert.equal(visibleHistory(s).length, 11, 'Founding history remains available during setup');
+}
+console.log('HOST HISTORY RULE AND SNAPSHOT FILTERING TESTS PASSED');

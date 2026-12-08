@@ -352,8 +352,8 @@ class InselbauerApp {
       mesh.geometry.dispose(); mesh.material.map?.dispose(); mesh.material.dispose(); this.overviewPieceGroup.remove(mesh);
     }
     this.overviewPieceGroup.visible = Boolean(this.overviewMode);
-    for (const mesh of [...this.placedEdgeMeshes.values(), ...this.placedVertexMeshes.values()]) mesh.visible = !this.overviewMode;
-    if (this.robberMesh) this.robberMesh.visible = !this.overviewMode;
+    for (const mesh of [...this.placedEdgeMeshes.values(), ...this.placedVertexMeshes.values()]) { mesh.userData.overviewPiece = true; mesh.visible = !this.overviewMode; }
+    if (this.robberMesh) { this.robberMesh.userData.overviewPiece = true; this.robberMesh.visible = !this.overviewMode; }
     if (!this.overviewMode || !this.boardConfig) return;
     const mode = this.getModeData();
     const state = this.gameController?.isGameActive ? this.gameController.state : this.boardState;
@@ -367,7 +367,7 @@ class InselbauerApp {
       const edge = mode.edges[id], a = mode.vertices[edge.u], b = mode.vertices[edge.v];
       const start = new THREE.Vector3(a.x, a.y + .35, a.z), end = new THREE.Vector3(b.x, b.y + .35, b.z);
       const direction = end.clone().sub(start), center = start.clone().add(end).multiplyScalar(.5);
-      for (const [radius, ink] of [[.42, '#101820'], [.25, color(road.playerId)]]) {
+      for (const [radius, ink] of [[.53, '#fff8e7'], [.40, '#101820'], [.24, color(road.playerId)]]) {
         const line = add(new THREE.CylinderGeometry(radius, radius, direction.length(), 8), ink, center);
         line.quaternion.setFromUnitVectors(Y_AXIS, direction.clone().normalize());
       }
@@ -375,6 +375,8 @@ class InselbauerApp {
     for (const [id, building] of state.settlements) {
       const vertex = mode.vertices[id], city = building.kind === 'city';
       const position = new THREE.Vector3(vertex.x, vertex.y + .65, vertex.z);
+      add(city ? new THREE.BoxGeometry(2.85, .2, 2.85) : new THREE.CylinderGeometry(1.43, 1.43, .2, 32), '#fff8e7', position);
+      position.y += .12;
       add(city ? new THREE.BoxGeometry(2.5, .2, 2.5) : new THREE.CylinderGeometry(1.25, 1.25, .2, 32), '#101820', position);
       position.y += .15;
       add(city ? new THREE.BoxGeometry(1.95, .2, 1.95) : new THREE.CylinderGeometry(.95, .95, .2, 32), color(building.playerId), position);
@@ -407,7 +409,11 @@ class InselbauerApp {
       mesh.castShadow = !enabled;
     });
     if (this.boardConfig) {
-      for (const [hexId, mesh] of this.tokenMeshes) mesh.position.copy(this.getTokenWorldPos(hexId));
+      for (const [hexId, mesh] of this.tokenMeshes) {
+        const position = this.getTokenWorldPos(hexId); mesh.position.copy(position);
+        for (const animation of this.dropAnims) if (animation.mesh === mesh) animation.targetY = position.y;
+        for (const animation of this.hexIntroAnims) if (animation.topMesh === mesh) animation.baseTopY = position.y;
+      }
       this.placeRobberAtHex(this.boardConfig.robberHexId, false);
     }
     this._refreshOverviewPieces();
@@ -1043,7 +1049,7 @@ class InselbauerApp {
       mesh.visible = false;
       mesh.scale.copy(baseScale).multiplyScalar(0.001);
     } else {
-      mesh.visible = true;
+      mesh.visible = !(this.overviewMode && mesh.userData.overviewPiece);
       mesh.scale.copy(baseScale).multiplyScalar(0.08);
     }
     this.dropAnims.push({
@@ -1553,7 +1559,7 @@ class InselbauerApp {
         const startY = slot.y + 4.4;
         const isFirst = orderIdx === 0 && introStartDelay <= 0;
         if (topMesh) {
-          topMesh.visible = isFirst;
+          topMesh.visible = isFirst && !(this.overviewMode && topMesh.userData.overviewPiece);
           if (isFirst) {
             topMesh.position.y = baseTopY + (startY - slot.y);
             topMesh.scale.copy(baseTopScale).multiplyScalar(0.08);
@@ -2009,7 +2015,7 @@ class InselbauerApp {
     mesh.position.copy(target.world); mesh.position.y += .6; mesh.renderOrder = 20; this.keyboardFocusGroup.add(mesh);
     const tile = target.kind === 'hex' && this.boardConfig.tiles.find(tile => tile.hexId === target.id);
     const name = tile ? tRes(tile.resource).label : t(`sb${this.activeTool === 'road' ? 'Road' : this.activeTool === 'city' ? 'City' : 'Settle'}`);
-    const visibleNumber = tile && !this.gameController?.state?.hideTokensInFounding || this.gameController?.state?.tokensRevealed;
+    const visibleNumber = this.isSandboxMode || !this.gameController?.state?.hideTokensInFounding || this.gameController?.state?.tokensRevealed;
     const message = `${name}${tile?.token && visibleNumber ? ` ${tile.token}` : ''} · ${target.id + 1}. ${this.activeTool === 'inspect' ? t('boardInspectKeys') : t('boardPlaceKeys')}`;
     this.keyboardStatus.textContent = message;
   }
@@ -2545,7 +2551,7 @@ class InselbauerApp {
           anim.delay -= dt;
           if (anim.delay <= 0) {
             anim.active = true;
-            if (anim.topMesh) anim.topMesh.visible = true;
+            if (anim.topMesh) anim.topMesh.visible = !(this.overviewMode && anim.topMesh.userData.overviewPiece);
             if (anim.onActivate) anim.onActivate();
           } else {
             continue;
@@ -2590,7 +2596,7 @@ class InselbauerApp {
         if (anim.delay > 0) {
           anim.delay -= dt;
           if (anim.delay <= 0) {
-            anim.mesh.visible = true;
+            anim.mesh.visible = !(this.overviewMode && anim.mesh.userData.overviewPiece);
             anim.mesh.scale.copy(anim.baseScale).multiplyScalar(0.08);
           } else {
             continue;

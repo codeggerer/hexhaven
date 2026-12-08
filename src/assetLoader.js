@@ -274,7 +274,7 @@ export class AssetStore {
           if (!mesh.isMesh) return;
           const materials = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map((original) => {
             if (!original.map?.image) return original;
-            const material = original.clone();
+            const material = new THREE.MeshBasicMaterial({ side: original.side, toneMapped: false });
             const image = original.map.image;
             const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height;
             const ctx = canvas.getContext('2d'); ctx.drawImage(image, 0, 0);
@@ -289,7 +289,6 @@ export class AssetStore {
             }
             ctx.putImageData(pixels, 0, 0);
             material.map = original.map.clone(); material.map.image = canvas; material.map.needsUpdate = true;
-            material.roughness = .9; material.metalness = 0; material.envMapIntensity = .2;
             return material;
           });
           mesh.material = Array.isArray(mesh.material) ? materials : materials[0];

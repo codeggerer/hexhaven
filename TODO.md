@@ -3,7 +3,7 @@
 - [x] Resource hover names and harbor rate labels
 - [x] Scrollable settings at high scale; scale step buttons
 - [x] Generic board game / interlocking brick disclaimer in all languages
-- [x] Larger build cost icons; measured core UI and chip contrast (full WCAG audit remains open)
+- [x] Larger build cost icons; measured UI/chip contrast and a repeatable WCAG contrast review
 - [x] Muted translucent board overview; distinguish coast from blue player
 - [x] Chronological complete log with turn labels and map hover highlights
 - [x] Prominent pending robber action notice
@@ -37,9 +37,13 @@ Detailed mapping of every pasted request: [request audit](docs/REQUEST_AUDIT.md)
 - [x] Keep decrement controls neutral on hover
 - [x] Link the networking reference to [PokerChips](https://github.com/RythenGlyth/PokerChips)
 - [x] Add verified export/download and upstream legacy-save compatibility coverage
-- [ ] Comprehensive WCAG contrast audit of every interface state and 3D view
+- [x] WCAG contrast review across UI flows, component states and 3D labels (see docs/CONTRAST_AUDIT.md)
 - [x] Line/circle/rectangle replacements for 3D playing pieces in overview
 - [x] Multiple simultaneously pending offers with independent timers, responses and cancellation
 - [x] Full keyboard placement/navigation of the 3D board
 
 - [x] Restored-room host control: wait indefinitely or make remaining players bots
+
+- [x] Host rule for full history versus current/previous-round history, including guest snapshot filtering
+- [x] Keyboard quantity selection for trading/discards and focus retention in blocking dialogs
+- [x] Reproducible browser and contrast regression commands
