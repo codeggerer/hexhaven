@@ -876,11 +876,16 @@ export function applyDiceRoll(state, d1, d2) {
   for (const res of RESOURCES) {
     const totalOwed = owedByRes[res];
     if (totalOwed === 0) continue;
+    let entries = [...owedPerPlayer[res].entries()];
     if (totalOwed > state.bank[res]) {
       shortages.push(RESOURCE_META[res].label);
-      continue;
+      if (entries.length === 1 && state.bank[res] > 0) {
+        entries = [[entries[0][0], state.bank[res]]];
+      } else {
+        continue;
+      }
     }
-    for (const [pid, amt] of owedPerPlayer[res].entries()) {
+    for (const [pid, amt] of entries) {
       takeFromBank(state.players[pid], state.bank, res, amt);
       _memAdd(state, pid, res, amt);
       if (state.stats?.perPlayer?.[pid]) {
@@ -902,10 +907,10 @@ export function applyDiceRoll(state, d1, d2) {
     })
     .join(' · ');
 
+  const shortTxt = shortages.length ? ` (Bank für ${shortages.join(', ')} knapp/leer!)` : '';
   if (summary) {
-    addLog(state, `🎲 ${roller.name} würfelt ${sum}: ${summary}`, roller.id, 'roll');
+    addLog(state, `🎲 ${roller.name} würfelt ${sum}: ${summary}${shortTxt}`, roller.id, 'roll');
   } else {
-    const shortTxt = shortages.length ? ` (Bank für ${shortages.join(', ')} leer!)` : '';
     addLog(state, `🎲 ${roller.name} würfelt ${sum}: Keine Erträge${shortTxt}.`, roller.id, 'roll');
   }
 

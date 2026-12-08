@@ -367,8 +367,8 @@ class InselbauerApp {
       const edge = mode.edges[id], a = mode.vertices[edge.u], b = mode.vertices[edge.v];
       const start = new THREE.Vector3(a.x, a.y + .35, a.z), end = new THREE.Vector3(b.x, b.y + .35, b.z);
       const direction = end.clone().sub(start), center = start.clone().add(end).multiplyScalar(.5);
-      for (const [radius, ink] of [[.53, '#fff8e7'], [.40, '#101820'], [.24, color(road.playerId)]]) {
-        const line = add(new THREE.CylinderGeometry(radius, radius, direction.length(), 8), ink, center);
+      for (const [radius, ink, yOffset] of [[.48, '#fff8e7', 0], [.38, '#101820', .16], [.28, color(road.playerId), .34]]) {
+        const line = add(new THREE.CylinderGeometry(radius, radius, direction.length(), 8), ink, center.clone().add(new THREE.Vector3(0, yOffset, 0)));
         line.quaternion.setFromUnitVectors(Y_AXIS, direction.clone().normalize());
       }
     }

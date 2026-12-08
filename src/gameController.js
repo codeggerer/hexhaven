@@ -210,6 +210,9 @@ export class GameController {
       overviewButton.setAttribute('aria-pressed', String(this.app.overviewMode));
     });
     document.querySelector('.utility-controls')?.appendChild(overviewButton);
+    this._chatMessages = [];
+    this._chatUnread = false;
+    this._initChatUI();
     window.addEventListener('pagehide', () => this._saveHostGameLocally());
     window.addEventListener('online', () => this._retryReconnectNow());
     document.addEventListener('visibilitychange', () => { if (!document.hidden) this._retryReconnectNow(); });
@@ -381,7 +384,7 @@ export class GameController {
     this.isOnline = !offline; this.isNetHost = !offline; this.isGameActive = true; this.isIntroAnimating = false; this.isRollingDice = false; this.isRevealingTokens = false;
     this._matchSeq++; this._diceHoldUntil = 0; this._starterBannerHold = null; this._visualTurnPid = null;
     this.mpRoomCode = code; this.localPlayerId = offline ? null : hostColor; this.mpView = null;
-    this._restoredRoom = !offline; this._restoredGuestMode = offline ? null : 'wait';
+    this._restoredRoom = !offline; this._restoredGuestMode = offline ? null : 'wait'; this._recoveryPanelDismissed = false;
     if (!offline) {
       this.mpHumans = [{ peerId: net.selfId, colorId: hostColor, name: this.state.players[hostColor].name, isHost: true }];
       this.mpPeerToColor.set(net.selfId, hostColor); this.mpColorToPeer.set(hostColor, net.selfId);
@@ -440,11 +443,28 @@ export class GameController {
   }
 
   _renderRecoveryRequests() {
+    if (typeof document === 'undefined') return;
     const panel = document.getElementById('recovery-requests'); if (!panel) return;
     const requests = [...this._pendingSeatRequests.entries()];
-    panel.classList.toggle('hidden', !this.isNetHost || (!requests.length && !this._restoredRoom));
+    const hasOpenHumanSeat = Boolean(
+      this.state?.playerOrder?.some((id) => id !== this.localPlayerId && !this.state.players[id]?.isBot && !this.mpColorToPeer.has(id))
+      || this.mpHumans?.some((h) => !h.isHost && h.disconnected)
+    );
+    if (this._restoredRoom && !requests.length && !hasOpenHumanSeat) {
+      this._restoredRoom = false;
+    }
+    const shouldHide = !this.isNetHost || this._recoveryPanelDismissed || (!requests.length && !this._restoredRoom);
+    panel.classList.toggle('hidden', shouldHide);
+    if (shouldHide) return;
     const receipt = this._restoredBackupInfo;
-    panel.innerHTML = `<strong>Restored room: ${this._escapeHtml(this.mpRoomCode)}</strong>${receipt ? `<p>Imported turn ${receipt.turn} · ${this._escapeHtml(receipt.phase)} · ${receipt.integrityVerified ? 'SHA-256 verified' : 'Legacy save without checksum'}. Compare the board and private hands before closing the old host tab.</p>` : ''}<p>Share the room code. Assign each returning player a color below. ${this._restoredGuestMode === 'wait' ? 'Waiting for guests without a time limit.' : 'Unoccupied saved human seats are controlled by bots.'} Returning guests can still reclaim their seats.</p>`;
+    panel.innerHTML = `<div class="recovery-head"><strong>Restored room: ${this._escapeHtml(this.mpRoomCode)}</strong><button type="button" class="icon-mini-btn recovery-close-btn" id="btn-recovery-close" aria-label="Hide recovery panel">✕</button></div>${receipt ? `<p>Imported turn ${receipt.turn} · ${this._escapeHtml(receipt.phase)} · ${receipt.integrityVerified ? 'SHA-256 verified' : 'Legacy save without checksum'}. Compare the board and private hands before closing the old host tab.</p>` : ''}<p>Share the room code. Assign each returning player a color below. ${this._restoredGuestMode === 'wait' ? 'Waiting for guests without a time limit.' : 'Unoccupied saved human seats are controlled by bots.'} Returning guests can still reclaim their seats.</p>`;
+    const closeBtn = panel.querySelector('#btn-recovery-close');
+    if (closeBtn) {
+      closeBtn.onclick = () => {
+        this._recoveryPanelDismissed = true;
+        this._renderRecoveryRequests();
+      };
+    }
     if (this._restoredRoom) {
       const controls = document.createElement('div'); controls.className = 'recovery-row';
       controls.setAttribute('role', 'group'); controls.setAttribute('aria-label', 'Unoccupied player seats');
@@ -476,6 +496,106 @@ export class GameController {
       };
       row.append(label, select, accept); panel.appendChild(row);
     }
+  }
+
+  _initChatUI() {
+    const utilBar = document.querySelector('.utility-controls');
+    if (utilBar && !document.getElementById('btn-toggle-chat')) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = 'btn-toggle-chat';
+      btn.className = 'btn btn-ghost btn-chat-toggle';
+      btn.title = 'Chat';
+      btn.setAttribute('aria-label', 'Chat');
+      btn.setAttribute('aria-expanded', 'false');
+      btn.innerHTML = '💬<span id="chat-unread-dot" class="chat-unread-dot hidden"></span>';
+      btn.addEventListener('click', () => {
+        const panel = document.getElementById('chat-panel');
+        if (!panel) return;
+        const willOpen = panel.classList.contains('hidden');
+        panel.classList.toggle('hidden', !willOpen);
+        btn.setAttribute('aria-expanded', String(willOpen));
+        if (willOpen) {
+          this._chatUnread = false;
+          document.getElementById('chat-unread-dot')?.classList.add('hidden');
+          this._renderChat();
+          document.getElementById('chat-input')?.focus();
+        }
+      });
+      utilBar.appendChild(btn);
+    }
+    document.getElementById('btn-chat-close')?.addEventListener('click', () => {
+      document.getElementById('chat-panel')?.classList.add('hidden');
+      document.getElementById('btn-toggle-chat')?.setAttribute('aria-expanded', 'false');
+    });
+    document.getElementById('chat-form')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = document.getElementById('chat-input');
+      if (!input) return;
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = '';
+      this._sendChatMessage(text);
+    });
+  }
+
+  _sendChatMessage(rawText) {
+    const text = String(rawText || '').trim().slice(0, 160);
+    if (!text || !this.isGameActive || !this.state) return;
+    if (this.isOnline && !this.isNetHost) {
+      this.net?.sendAction({ act: 'chat', text });
+      return;
+    }
+    const pid = this.localPlayerId || this.getVisualActivePlayerId();
+    const p = this.state.players?.[pid];
+    const entry = {
+      pid,
+      name: p?.name || t('defaultPlayerName'),
+      hex: p?.hex || '#e8a838',
+      text,
+    };
+    this._pushChatMessage(entry);
+    if (this.isOnline && this.isNetHost) {
+      this.net?.broadcastFx({ fx: 'chat_msg', msg: entry });
+    }
+  }
+
+  _pushChatMessage(entry) {
+    if (!entry || !entry.text) return;
+    this._chatMessages.push({
+      pid: entry.pid || null,
+      name: String(entry.name || '').slice(0, 32),
+      hex: entry.hex || '#e8a838',
+      text: String(entry.text || '').slice(0, 160),
+    });
+    if (this._chatMessages.length > 60) {
+      this._chatMessages.shift();
+    }
+    if (typeof document === 'undefined') return;
+    const panel = document.getElementById('chat-panel');
+    if (panel?.classList.contains('hidden')) {
+      this._chatUnread = true;
+      document.getElementById('chat-unread-dot')?.classList.remove('hidden');
+    } else {
+      this._renderChat();
+    }
+  }
+
+  _renderChat() {
+    if (typeof document === 'undefined') return;
+    const box = document.getElementById('chat-messages');
+    if (!box) return;
+    if (!this._chatMessages.length) {
+      box.innerHTML = '<div class="chat-msg-empty">No messages yet.</div>';
+      return;
+    }
+    box.innerHTML = this._chatMessages
+      .map(
+        (m) =>
+          `<div class="chat-msg"><span class="chat-msg-dot" style="background:${this._escapeHtml(m.hex)}"></span><span><strong>${this._escapeHtml(m.name)}:</strong> ${this._escapeHtml(m.text)}</span></div>`
+      )
+      .join('');
+    box.scrollTop = box.scrollHeight;
   }
 
   _checkUrlRoomInvite() {
@@ -2474,7 +2594,7 @@ export class GameController {
         clearTimeout(this._disconnectTimers.get(reserved.colorId)); this._waitingSeats.delete(reserved.colorId);
         this._cancelBot();
         this._mpBroadcastGameState(null, peerId);
-        this.renderAll(); this._maybeRunBotTurn();
+        this.renderAll(); this._renderRecoveryRequests(); this._maybeRunBotTurn();
         return;
       }
       const existing = this.mpHumans.find((h) => h.peerId === peerId);
@@ -2491,6 +2611,7 @@ export class GameController {
       }
       if (this._restoredRoom && this.isGameActive) {
         if (!this._pendingSeatRequests.has(peerId)) {
+          this._recoveryPanelDismissed = false;
           this._pendingSeatRequests.set(peerId, { token, name: cleanName }); this._renderRecoveryRequests();
           this.net.broadcastState({ kind: 'seat_pending', roomCode: this.mpRoomCode }, peerId);
         }
@@ -2545,6 +2666,20 @@ export class GameController {
         const lt = this._tradeRecords().get(msg.tradeId);
         if (lt?.proposerId === actorPid) this._cancelPendingTrade(lt.tradeId);
       }
+      return;
+    }
+    if (msg.act === 'chat') {
+      const text = String(msg.text || '').trim().slice(0, 160);
+      if (!text) return;
+      const p = this.state?.players?.[actorPid];
+      const entry = {
+        pid: actorPid,
+        name: p?.name || t('defaultPlayerName'),
+        hex: p?.hex || '#e8a838',
+        text,
+      };
+      this._pushChatMessage(entry);
+      this.net?.broadcastFx({ fx: 'chat_msg', msg: entry });
       return;
     }
 
@@ -2939,6 +3074,10 @@ export class GameController {
     }
     if (fx.fx === 'trade_sync') {
       this._mpApplyGuestLiveTrade(fx.liveTrade);
+      return;
+    }
+    if (fx.fx === 'chat_msg' && fx.msg) {
+      this._pushChatMessage(fx.msg);
       return;
     }
     if (fx.fx === 'dice_shake' && this.diceEngine) {
@@ -5927,6 +6066,21 @@ export class GameController {
       if (settleCntEl) settleCntEl.textContent = String((dispPlayer.availableSettlementVariants || []).length);
       const cityCntEl = document.getElementById('count-tool-city');
       if (cityCntEl) cityCntEl.textContent = String((dispPlayer.availableCityVariants || []).length);
+    }
+
+    const vpPill = document.getElementById('self-vp-pill');
+    if (vpPill) {
+      if (dispPlayer) {
+        const pubVp = getPlayerScore(state, dispPlayer.id, false);
+        const totalVp = getPlayerScore(state, dispPlayer.id, true);
+        const secretVp = totalVp - pubVp;
+        const pColor = this.app.assets.boardSlots?.playerColors?.[dispPlayer.id]?.hex || '#f2c15a';
+        vpPill.innerHTML = `<span class="vp-dot" style="background:${pColor}"></span><span class="vp-val">${secretVp > 0 ? `${pubVp} + ${secretVp} VP` : `${pubVp} VP`}</span>`;
+        vpPill.title = `${totalVp} / ${state.winVp || 10} VP`;
+        vpPill.classList.remove('hidden');
+      } else {
+        vpPill.classList.add('hidden');
+      }
     }
 
     const tradeBtn = document.getElementById('btn-open-trade');

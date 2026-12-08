@@ -283,9 +283,9 @@ export class AssetStore {
               const r = pixels.data[i], g = pixels.data[i + 1], b = pixels.data[i + 2];
               const red = r > g * 1.35 && r > b * 1.2;
               const coverage = Math.max(0, Math.min(1, 1 - g / 209));
-              pixels.data[i] = Math.round(255 + ((red ? 130 : 20) - 255) * coverage);
-              pixels.data[i + 1] = Math.round(242 + ((red ? 20 : 24) - 242) * coverage);
-              pixels.data[i + 2] = Math.round(207 + ((red ? 16 : 28) - 207) * coverage);
+              pixels.data[i] = Math.round(255 + ((red ? 172 : 20) - 255) * coverage);
+              pixels.data[i + 1] = Math.round(242 + ((red ? 24 : 24) - 242) * coverage);
+              pixels.data[i + 2] = Math.round(207 + ((red ? 24 : 28) - 207) * coverage);
             }
             ctx.putImageData(pixels, 0, 0);
             material.map = original.map.clone(); material.map.image = canvas; material.map.needsUpdate = true;

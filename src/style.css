@@ -1,4 +1,7 @@
 :root {
+  color-scheme: dark;
+  scrollbar-color: rgba(163, 181, 202, 0.45) rgba(12, 20, 32, 0.38);
+  scrollbar-width: thin;
   --bg-1: #102030;
   --bg-2: #193148;
   --surface: #233042;
@@ -4045,7 +4048,19 @@ input::placeholder, textarea::placeholder { color: #c1cede; opacity: 1; }
 .rule-toggle:checked, .toggle-chip input[type="checkbox"]:checked { border-color: #9aacc0; }
 
 .segmented::before, .botdiff-seg::before, .gameover-tabs::before { display: none; }
-.segmented button.active, .botdiff-btn.active, .go-tab-btn.active { background: var(--surface-3); color: var(--ink); }
+.segmented button.active,
+.seg-btn.active,
+.setup-mode-btn.active,
+.setup-vp-btn.active,
+.setup-terrain-btn.active,
+.pref-cam-btn.active,
+.pref-barpos-btn.active,
+.botdiff-btn.active,
+.go-tab-btn.active {
+  background: var(--surface-3);
+  color: #ffffff;
+  box-shadow: inset 0 0 0 1px rgba(232, 168, 56, 0.55), 0 1px 3px rgba(0, 0, 0, 0.35);
+}
 
 .rule-text { min-width: 0; flex: 1; }
 .rule-text small { white-space: normal; overflow-wrap: anywhere; }
@@ -4056,3 +4071,161 @@ input::placeholder, textarea::placeholder { color: #c1cede; opacity: 1; }
 .quantity-btn { min-width: 25px; min-height: 28px; padding: 2px 5px; color: #fff; background: #33465b; border: 1px solid #9aacc0; border-radius: 4px; cursor: pointer; }
 .quantity-btn[aria-disabled="true"] { cursor: default; color: #c1cede; }
 .trade-float-card, .discard-float-card { max-height: calc((100dvh - 28px) / var(--ui-scale, 1)); overflow-y: auto; }
+
+/* Dark Scrollbars (WebKit/Chromium) */
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-track { background: rgba(12, 20, 32, 0.42); border-radius: 8px; }
+*::-webkit-scrollbar-thumb { background: rgba(163, 181, 202, 0.38); border-radius: 8px; border: 1.5px solid transparent; background-clip: content-box; }
+*::-webkit-scrollbar-thumb:hover { background: rgba(163, 181, 202, 0.62); background-clip: content-box; }
+
+/* Styled Select Dropdowns (e.g. Trade Offer Switcher & Recovery) */
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-color: var(--surface-2);
+  color: var(--ink);
+  border: 1.5px solid var(--border-strong);
+  border-radius: 7px;
+  padding: 6px 30px 6px 10px;
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23f2f6fa' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 12px 12px;
+}
+select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+select option { background: #1c293a; color: #f2f6fa; }
+
+/* Recovery Panel Header & Close Button */
+.recovery-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
+.recovery-close-btn { flex-shrink: 0; }
+
+/* Own Victory Points Pill */
+.self-vp-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  background: rgba(18, 28, 42, 0.9);
+  border: 1.5px solid var(--border-strong);
+  color: var(--ink);
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+.self-vp-pill .vp-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  flex-shrink: 0;
+}
+
+/* Responsive Mobile Support */
+@media (max-width: 768px) {
+  .hud-top { flex-wrap: wrap; gap: 6px; padding: 6px 8px; }
+  .phase-banner { font-size: 0.78rem; padding: 5px 10px; max-width: calc(100vw - 24px); }
+  .utility-controls { flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+  .utility-controls .btn { padding: 5px 8px; font-size: 0.75rem; }
+  .turn-feed-panel { width: min(260px, 76vw); max-height: 28dvh; font-size: 0.74rem; right: 8px; }
+  .hud-game-bottom { padding: 4px 6px; }
+  .hud-game-dock.compact-dock { flex-wrap: wrap; justify-content: center; gap: 6px; max-width: calc(100vw - 12px); }
+  .game-build-bar { flex-wrap: wrap; justify-content: center; gap: 4px; padding: 4px 6px; }
+  .game-tool-btn.icon-build-btn { min-width: 44px; min-height: 44px; padding: 4px 6px; }
+  .setup-card, .settings-card, .modal-card { width: min(96vw, 640px); max-height: 90dvh; padding: 14px; }
+  .trade-float-card, .discard-float-card { width: min(95vw, 440px); }
+  .setup-grid, .settings-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 520px) {
+  .dice-panel { transform: scale(0.84); transform-origin: top left; }
+  .self-vp-pill { padding: 4px 8px; font-size: 0.74rem; }
+  .turn-feed-panel { display: none; }
+}
+
+/* In-Game Chat */
+.chat-panel {
+  position: fixed;
+  right: 14px;
+  bottom: 92px;
+  width: min(300px, calc(100vw - 24px));
+  z-index: 65;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  background: rgba(18, 28, 42, 0.94);
+  border: 1.5px solid var(--border-strong);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  color: var(--ink);
+  pointer-events: auto;
+}
+.chat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+.chat-messages {
+  max-height: 180px;
+  min-height: 60px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.79rem;
+  padding-right: 4px;
+}
+.chat-msg {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  line-height: 1.35;
+  word-break: break-word;
+}
+.chat-msg-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+}
+.chat-msg-empty {
+  color: var(--muted);
+  font-style: italic;
+}
+.chat-form {
+  display: flex;
+  gap: 6px;
+}
+.chat-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 9px;
+  border-radius: 7px;
+  font-size: 0.8rem;
+  user-select: text;
+}
+.btn-chat-send {
+  padding: 6px 10px;
+  font-size: 0.78rem;
+}
+.btn-chat-toggle {
+  position: relative;
+}
+.chat-unread-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
