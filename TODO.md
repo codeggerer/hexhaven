@@ -19,7 +19,7 @@
 - [x] Review relay failures and reduce discovery churn
 - [x] Restore sandbox entry point only in Vite development mode
 - [x] Engine regression tests, production build, browser verification
-- [ ] Regular commits and upstream pull request
+- [x] Regular commits and upstream pull request: https://github.com/codeggerer/hexhaven/pull/1
 - [x] Small resource symbols in overview mode
 - [x] Host Base64 export and old-version DevTools export snippet
 - [x] Paste/file import, local host autosave and seat assignment for restored rooms
