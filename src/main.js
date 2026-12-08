@@ -26,7 +26,7 @@ import {
 import { CardStage } from './cardStage.js';
 import { GameController } from './gameController.js';
 import { generateGameThumbnails } from './iconThumbnails.js';
-import { applyDOMTranslations, getLang, setLang, t, tColor, tRes, tRuleReason } from './i18n.js';
+import { applyDOMTranslations, getLang, setLang, t, tAward, tColor, tRes, tRuleReason } from './i18n.js';
 
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
@@ -301,6 +301,33 @@ class InselbauerApp {
     if (!tile) return;
     this.resourceTooltip.textContent = tRes(tile.resource).label || RESOURCE_LABELS[tile.resource] || tile.resource;
     this.resourceTooltip.style.left = `${Math.min(clientX + 16, window.innerWidth - 180)}px`;
+    this.resourceTooltip.style.top = `${Math.min(clientY + 16, window.innerHeight - 40)}px`;
+  }
+
+  _showAwardTooltip(clientX, clientY, awardType) {
+    if (!this.resourceTooltip) {
+      this.resourceTooltip = document.createElement('div');
+      this.resourceTooltip.className = 'board-tooltip';
+      this.resourceTooltip.setAttribute('role', 'tooltip');
+      document.body.appendChild(this.resourceTooltip);
+    }
+    const state = this.gameController?.isGameActive ? this.gameController.state : null;
+    if (!state) {
+      this.resourceTooltip.hidden = true;
+      return;
+    }
+    const isRoad = awardType === 'longestRoad';
+    const holderId = isRoad ? state.longestRoadPlayerId : state.largestArmyPlayerId;
+    const holder = holderId ? state.players?.[holderId] : null;
+    const len = isRoad
+      ? (state.longestRoadLength || (holderId ? state.players?.[holderId]?.roadLength : 0) || 0)
+      : (state.largestArmyCount || (holderId ? state.players?.[holderId]?.knightsPlayed : 0) || 0);
+    const title = tAward(awardType)?.title || (isRoad ? 'Longest Road' : 'Largest Army');
+    this.resourceTooltip.textContent = holder
+      ? `${title}: ${len} (${holder.name})`
+      : `${title}: ${len}`;
+    this.resourceTooltip.hidden = false;
+    this.resourceTooltip.style.left = `${Math.min(clientX + 16, window.innerWidth - 220)}px`;
     this.resourceTooltip.style.top = `${Math.min(clientY + 16, window.innerHeight - 40)}px`;
   }
 
@@ -1858,6 +1885,11 @@ class InselbauerApp {
       const cardHit = this.cardStage.handlePointerMove(clientX, clientY, this.renderer.domElement);
       this.renderer.domElement.style.cursor = cardHit ? 'pointer' : '';
       if (cardHit) {
+        if (cardHit.clickKind === 'award' && cardHit.awardType) {
+          this._showAwardTooltip(clientX, clientY, cardHit.awardType);
+        } else if (this.resourceTooltip) {
+          this.resourceTooltip.hidden = true;
+        }
         this.clearGhost();
         return;
       }
@@ -2304,6 +2336,7 @@ class InselbauerApp {
     canvas.addEventListener('pointerleave', () => {
       this.pendingPointer = null;
       if (this.cardStage) this.cardStage.clearHover();
+      if (this.resourceTooltip) this.resourceTooltip.hidden = true;
       this.clearGhost();
     });
   }
