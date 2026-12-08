@@ -23,6 +23,7 @@ export function serializeBoardConfig(boardConfig) {
 export function serializeGameStateForPlayer(state, viewerPid) {
   if (!state) return null;
   const playersOut = {};
+  const revealDevCards = state.phase === 'gameover';
   for (const pid of state.playerOrder) {
     const p = state.players[pid];
     if (!p) continue;
@@ -38,7 +39,7 @@ export function serializeGameStateForPlayer(state, viewerPid) {
       resources: isViewer
         ? { ...p.resources }
         : { holz: totalCards(p.resources), lehm: 0, schaf: 0, weizen: 0, erz: 0 },
-      devCards: isViewer
+      devCards: isViewer || revealDevCards
         ? (p.devCards || []).map((c) => ({ ...c }))
         : (p.devCards || []).map((c, idx) => ({
             id: c.id ?? `h_${pid}_${idx}`,
