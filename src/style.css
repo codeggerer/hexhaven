@@ -4007,7 +4007,7 @@ body:has(#modal-setup:not(.hidden)) #btn-reset-cam {
 .turn-feed-panel { max-height: calc(38dvh / var(--ui-scale, 1)); overflow-y: auto; pointer-events: auto; }
 .tf-turn-group.is-prev { opacity: 1; }
 .tf-item-line { color: #c1cede; }
-.trade-fan-arrows { background: transparent !important; border: 0 !important; box-shadow: none !important; pointer-events: none; }
+.pvs-arrows-badge { background: transparent !important; border: 0 !important; box-shadow: none !important; pointer-events: none; }
 .trade-guidance { margin: 4px 0; color: var(--ink); font-size: .85rem; }
 .want-minus-btn { background: #33465b; color: #fff; border: 1px solid #9aacc0; }
 .want-plus-btn { position: absolute; right: 0; bottom: 0; min-width: 28px; min-height: 28px; background: #33465b; color: #fff; border: 1px solid #9aacc0; border-radius: 6px; }
@@ -4027,3 +4027,5 @@ body:has(#modal-setup:not(.hidden)) #btn-reset-cam {
 
 :root { --ok: #237849; }
 .game-tool-btn.end-turn-btn:not(:disabled):hover { background: #237849; }
+
+.want-minus-btn:hover { background: #425970; }
