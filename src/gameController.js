@@ -214,16 +214,10 @@ export class GameController {
     window.addEventListener('online', () => this._retryReconnectNow());
     document.addEventListener('visibilitychange', () => { if (!document.hidden) this._retryReconnectNow(); });
     this._initBackupUI();
+    this._initResumeUI();
     this._bindUI();
     this._setupCardStageCallbacks();
     this._checkUrlRoomInvite();
-    try {
-      const saved = JSON.parse(localStorage.getItem('hexhaven.resumeRoom') || 'null');
-      if (saved && /^\d{6}$/.test(saved.code) && Date.now() - saved.savedAt < 86400000 && !new URLSearchParams(location.search).has('room')) {
-        this.setupPlayTab = 'online'; document.getElementById('input-mp-join-code').value = saved.code;
-        document.getElementById('mp-code-panel').classList.remove('hidden');
-      }
-    } catch { /* Storage may be disabled. */ }
 
     this.openSetupModal();
   }
@@ -301,6 +295,49 @@ export class GameController {
     };
   }
 
+  _initResumeUI() {
+    const panel = document.createElement('div'); panel.id = 'saved-session-actions';
+    panel.className = 'settings-list'; panel.setAttribute('aria-label', 'Saved games');
+    document.getElementById('setup-home-hub').appendChild(panel);
+    const room = document.createElement('button'); room.id = 'btn-current-room';
+    room.type = 'button'; room.className = 'btn btn-ghost hidden';
+    room.onclick = async () => {
+      try { await navigator.clipboard.writeText(this.mpRoomCode); room.textContent = `Room ${this.mpRoomCode} · Copied`; }
+      catch { room.textContent = `Room ${this.mpRoomCode}`; }
+    };
+    document.querySelector('.utility-controls').appendChild(room);
+  }
+
+  _renderResumeUI() {
+    const panel = document.getElementById('saved-session-actions');
+    if (!panel) return;
+    panel.replaceChildren();
+    const add = (id, label, action) => {
+      const button = document.createElement('button'); button.id = id; button.type = 'button';
+      button.className = 'btn btn-ghost'; button.textContent = label;
+      button.onclick = async () => {
+        button.disabled = true;
+        try { await action(); }
+        catch (error) { const status = document.createElement('p'); status.role = 'status'; status.textContent = error.message; panel.appendChild(status); }
+        finally { button.disabled = false; }
+      };
+      panel.appendChild(button);
+    };
+    try {
+      const guest = JSON.parse(localStorage.getItem('hexhaven.resumeRoom') || 'null');
+      if (guest && /^\d{6}$/.test(guest.code)) add('btn-resume-guest', `Reconnect to room ${guest.code}`, async () => {
+        this.setupPlayTab = 'online'; this._renderSetupModal();
+        document.getElementById('input-mp-join-code').value = guest.code;
+        document.getElementById('mp-code-panel').classList.remove('hidden');
+        await this._mpJoinByCode(guest.code);
+      });
+      const solo = localStorage.getItem('hexhaven.soloSave');
+      if (solo) add('btn-resume-solo', 'Resume offline game', () => this._restoreGameBackup(solo, null, { offline: true }));
+      const host = JSON.parse(localStorage.getItem('hexhaven.hostSession') || 'null');
+      if (host?.backup && /^\d{6}$/.test(host.code)) add('btn-resume-host', `Resume hosting room ${host.code}`, () => this._restoreGameBackup(host.backup, host.color, { session: host }));
+    } catch { /* Saved games are optional when browser storage is unavailable. */ }
+  }
+
   _setHistoryMode(full) {
     if (this.isOnline && !this.isNetHost) return;
     const mode = full ? 'full' : 'recent'; this.setupDraft.historyMode = mode;
@@ -311,7 +348,15 @@ export class GameController {
 
   _saveHostGameLocally() {
     if (!this.isGameActive || !this.state || this.isSandboxScenarioPreview || (this.isOnline && !this.isNetHost)) return;
-    try { localStorage.setItem('hexhaven.hostSave', this._exportGameBackup()); } catch { /* Export remains available if storage is full or disabled. */ }
+    try {
+      const backup = this._exportGameBackup();
+      if (!this.isOnline) localStorage.setItem('hexhaven.soloSave', backup);
+      else {
+        localStorage.setItem('hexhaven.hostSave', backup);
+        localStorage.setItem('hexhaven.hostSession', JSON.stringify({ backup, code: this.mpRoomCode,
+          color: this.localPlayerId, reservations: [...this._resumeSeats].map(([token, human]) => [token, { colorId: human.colorId, name: human.name }]) }));
+      }
+    } catch { /* Export remains available if storage is full or disabled. */ }
   }
 
   _exportGameBackup() {
@@ -319,24 +364,36 @@ export class GameController {
     return encodeBackup(createBackup(this.state, this.app.boardConfig, this.setupDraft));
   }
 
-  async _restoreGameBackup(text, hostColor) {
+  async _restoreGameBackup(text, hostColor, { offline = false, session = null } = {}) {
     if (!this.app.assetsReady) await this.app.assetsReadyPromise;
     const backup = await decodeVerifiedBackup(text, this.app.assets.boardSlots);
-    if (!backup.state.players[hostColor]) throw new Error('Choose a color present in the saved game.');
+    if (!offline && !backup.state.players[hostColor]) throw new Error('Choose a color present in the saved game.');
     if (!this.app.assetsReady) await this.app.assetsReadyPromise;
     this._cancelBot(); this._stopTurnTimer(); this._closeTradeUI(); this._mpLeaveRoom();
-    const net = this._ensureNet(), code = net.generateRoomCode();
-    await net.hostRoom(code);
+    const net = offline ? null : this._ensureNet();
+    const code = offline ? null : session?.code || net.generateRoomCode();
+    if (net) this.mpNetKind = await net.hostRoom(code);
     this._restoredBackupInfo = { turn: backup.state.turnNumber, phase: backup.state.phase, integrityVerified: backup.integrityVerified };
-    this.state = backup.state; this.state.players[hostColor].isBot = false;
+    this.state = backup.state;
+    if (!offline) this.state.players[hostColor].isBot = false;
     this.setupDraft = { ...this.setupDraft, ...backup.setupDraft, modeKey: this.state.modeKey,
       slots: this.state.playerOrder.map(id => ({ id, name: this.state.players[id].name, isBot: this.state.players[id].isBot })) };
-    this.isOnline = true; this.isNetHost = true; this.isGameActive = true; this.isIntroAnimating = false; this.isRollingDice = false; this.isRevealingTokens = false;
+    this.isOnline = !offline; this.isNetHost = !offline; this.isGameActive = true; this.isIntroAnimating = false; this.isRollingDice = false; this.isRevealingTokens = false;
     this._matchSeq++; this._diceHoldUntil = 0; this._starterBannerHold = null; this._visualTurnPid = null;
-    this.mpRoomCode = code; this.localPlayerId = hostColor; this.mpView = null; this._restoredRoom = true; this._restoredGuestMode = 'wait';
-    this.mpHumans = [{ peerId: net.selfId, colorId: hostColor, name: this.state.players[hostColor].name, isHost: true }];
-    this.mpPeerToColor.set(net.selfId, hostColor); this.mpColorToPeer.set(hostColor, net.selfId);
-    for (const id of this.state.playerOrder) if (id !== hostColor && !this.state.players[id].isBot) this._scheduleSeatBot(id);
+    this.mpRoomCode = code; this.localPlayerId = offline ? null : hostColor; this.mpView = null;
+    this._restoredRoom = !offline; this._restoredGuestMode = offline ? null : 'wait';
+    if (!offline) {
+      this.mpHumans = [{ peerId: net.selfId, colorId: hostColor, name: this.state.players[hostColor].name, isHost: true }];
+      this.mpPeerToColor.set(net.selfId, hostColor); this.mpColorToPeer.set(hostColor, net.selfId);
+      for (const [token, saved] of session?.reservations || []) {
+        if (!this.state.players[saved.colorId] || saved.colorId === hostColor) continue;
+        const human = { ...saved, peerId: null, disconnected: true, isHost: false };
+        this._resumeSeats.set(token, human); this.mpHumans.push(human);
+      }
+      for (const id of this.state.playerOrder) if (id !== hostColor && (!this.state.players[id].isBot || this.mpHumans.some(h => h.colorId === id))) {
+        this.state.players[id].isBot = false; this._scheduleSeatBot(id);
+      }
+    }
     this.closeSetupModal(); this._hideAllModals();
     if (this.app.modeKey !== this.state.modeKey) this.app.switchBoardMode(this.state.modeKey, true);
     this.app.clearPlacedPieces(false);
@@ -347,7 +404,7 @@ export class GameController {
       else this.app.animatePlaceSettlement(building.playerId, id, building.variant, false);
     }
     this.app.placeRobberAtHex(this.state.robberHexId, false);
-    this.app.setGameModeActive(true); this.app.cardStage?.setLocalPlayerId(hostColor);
+    this.app.setGameModeActive(true); this.app.cardStage?.setLocalPlayerId(this.localPlayerId);
     this.turnFeedGroups = structuredClone(this.state.publicHistory || []);
     this.diceEngine?.resetBoard(this.state.lastDice ? [this.state.lastDice.d1, this.state.lastDice.d2] : [3, 4]);
     this._syncToolForPhase(); this.renderAll(); this._renderRecoveryRequests();
@@ -1653,6 +1710,7 @@ export class GameController {
   }
 
   _renderSetupModal() {
+    this._renderResumeUI();
     this._ensureSlotsMatchMode();
     const inLobby = this.mpView === 'lobby';
     const isGuestLobby = inLobby && !this.isNetHost;
@@ -2177,10 +2235,10 @@ export class GameController {
       resumeToken ||= crypto.randomUUID();
       try {
         localStorage.setItem(`hexhaven.seat.${raw}`, resumeToken);
-        localStorage.setItem('hexhaven.resumeRoom', JSON.stringify({ code: raw, savedAt: Date.now() }));
       } catch { /* Rejoin remains available within this page. */ }
       this._guestResumeToken = resumeToken;
       const res = await n.joinRoomByCode(raw, name, 12000, resumeToken);
+      try { localStorage.setItem('hexhaven.resumeRoom', JSON.stringify({ code: raw, savedAt: Date.now() })); } catch { /* Storage disabled. */ }
       this.mpNetKind = res.kind;
       this.isOnline = true;
       this.isNetHost = false;
@@ -2221,6 +2279,7 @@ export class GameController {
   }
 
   _mpLeaveRoom() {
+    document.getElementById('btn-current-room')?.classList.add('hidden');
     clearTimeout(this._reconnectTimer); this._reconnectCode = null;
     for (const timer of this._disconnectTimers.values()) clearTimeout(timer);
     this._disconnectTimers.clear(); this._waitingSeats.clear(); this._pendingSeatRequests.clear(); this._restoredRoom = false; this._restoredGuestMode = null;
@@ -5751,6 +5810,11 @@ export class GameController {
   }
 
   renderAll() {
+    const roomButton = document.getElementById('btn-current-room');
+    if (roomButton) {
+      roomButton.classList.toggle('hidden', !this.isOnline || !this.mpRoomCode);
+      roomButton.textContent = `Room ${this.mpRoomCode} · Copy`;
+    }
     if (!this.isGameActive || !this.state) return;
     const state = this.state;
     if ((!this.isOnline || this.isNetHost) && !this.isSandboxScenarioPreview) {

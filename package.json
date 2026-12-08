@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "test": "node scripts/test_game_engine.mjs && node scripts/test_improvements.mjs",
     "test:contrast": "node scripts/audit_contrast.mjs",
-    "test:browser": "node scripts/test_browser.mjs"
+    "test:browser": "node scripts/test_browser.mjs && node scripts/test_reconnect.mjs"
   },
   "dependencies": {
     "three": "^0.174.0"

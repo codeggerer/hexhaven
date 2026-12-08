@@ -49,3 +49,5 @@ Detailed mapping of every pasted request: [request audit](docs/REQUEST_AUDIT.md)
 - [x] Reproducible browser and contrast regression commands
 
 - [x] Show board navigation hints only after keyboard use; hide hints/markers on pointer input
+
+- [x] Home-page guest reconnect, separate offline resume and same-room host recovery with saved seat credentials; visible online room codes, including public matches.

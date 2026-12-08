@@ -4,7 +4,15 @@ In Settings → **Save / restore game**, the host can export the complete game a
 
 To restore, paste the Base64 or upload the export file, choose the host's saved color, and click **Restore into a new room**. **Load last locally saved host game** loads the last automatic backup into the same form. A new room code appears on the host's board. Share it with the other players. Each arriving player appears in the host's recovery panel; select their original color and assign the seat. Restored rooms default to **Wait for guests**, with no automatic bot takeover. In the recovery panel, choose **Make remaining players bots** to continue, or switch back to **Wait for guests** to pause those absent human seats again. Connected guests and original bot seats are unaffected. Returning guests can still reclaim a seat after a bot has played it. No game resources or cards are reset. The host can also assign an original bot's seat to a person.
 
-For an ordinary connection loss, a random seat credential is kept in the guest browser's localStorage. The last room code is prefilled after reloading. A disconnected human has a 60-second grace period before a bot takes over, and the same credential reclaims the seat afterward. If the host tab is closed, restore its local save or an exported file and distribute the new room code.
+The home page offers saved-session buttons:
+
+- **Reconnect to room …** rejoins the last guest room using the browser's saved seat credential. This also works for matches found through **Join Random**; the room code is stored automatically. During online games, every player's utility controls show **Room … · Copy**.
+- **Resume offline game** restores the latest solo/hotseat game locally, including its original human/bot seats, without starting networking. Offline and hosted games have separate automatic saves.
+- **Resume hosting room …** restores the host's automatic save, reopens the original room code, and restores guest seat credentials. Returning guests can use their own reconnect buttons to reclaim their colors automatically. The host defaults to waiting indefinitely for absent players and can choose bot takeover.
+
+For an ordinary guest connection loss while the page stays open, reconnection retries automatically with backoff. Reloaded pages offer the button instead. A disconnected human normally has a 60-second grace period before a bot takes over; the same credential reclaims the seat afterward.
+
+These buttons depend on localStorage in the same browser profile and site origin. Host recovery requires the saved host browser; there is no automatic election of another guest as host. Only reopen the host session after the original host tab has closed. A crash can lose changes since the latest autosave (normally debounced by 250 ms; page exit also saves). Portable exports and older saves still use the manual **Restore into a new room** workflow and host color assignment described above. Existing saves from before these session buttons remain accessible through **Load last locally saved host game**.
 
 ## Export from the older version
 
