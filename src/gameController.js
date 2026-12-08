@@ -165,6 +165,8 @@ export class GameController {
     this.playerTradeOffer = emptyHand();
     this.playerTradeRequest = emptyHand();
     this.liveTrade = null;
+    this.pendingTrades = new Map();
+    this.isTradeComposing = false;
 
     this.devPickMode = null;
     this.devPickChosen = [];
@@ -574,8 +576,8 @@ export class GameController {
       }
 
       const tradeModal = document.getElementById('modal-trade');
-      if (tradeModal?.classList.contains('hidden') && this.state.phase === 'main' && this._isLocalHumanTurn() && !this.liveTrade) this.openTradeModal();
-      if (tradeModal && !tradeModal.classList.contains('hidden') && !this.liveTrade) {
+      if (tradeModal?.classList.contains('hidden') && this.state.phase === 'main' && this._isLocalHumanTurn() && !this.isTradeComposing) this.openTradeModal();
+      if (tradeModal && !tradeModal.classList.contains('hidden') && this.isTradeComposing) {
         const pid = getTurnOwnerId(this.state);
         const have = this.state.players[pid]?.resources[res] || 0;
         const cur = this.playerTradeOffer[res] || 0;
@@ -2310,62 +2312,35 @@ export class GameController {
   }
 
   _mpSnapshotLiveTrade() {
-    const lt = this.liveTrade;
-    if (!lt) return null;
-    return {
-      tradeId: lt.tradeId,
-      proposerId: lt.proposerId,
-      offer: { ...lt.offer },
-      request: { ...lt.request },
-      recipients: [...lt.recipients],
-      responses: { ...lt.responses },
-      remMs: lt.finished ? 0 : Math.max(0, lt.deadline - performance.now()),
-      finished: Boolean(lt.finished),
-      succeeded: Boolean(lt.succeeded),
-      acceptedBy: lt.acceptedBy || null,
+    const offers = [...this._tradeRecords().values()].map(lt => ({
+      tradeId: lt.tradeId, proposerId: lt.proposerId, offer: { ...lt.offer }, request: { ...lt.request },
+      recipients: [...lt.recipients], responses: { ...lt.responses },
+      remMs: lt.finished ? 0 : Math.max(0, lt.deadline - performance.now()), durationMs: lt.durationMs,
+      finished: Boolean(lt.finished), succeeded: Boolean(lt.succeeded), acceptedBy: lt.acceptedBy || null,
       resultText: lt.resultText || '',
-    };
+    }));
+    if (!offers.length) return null;
+    return { offers, selectedTradeId: this.liveTrade?.tradeId || offers[0].tradeId };
   }
 
   _mpApplyGuestLiveTrade(snap) {
-    if (!snap) {
-      if (this.liveTrade) {
-        this._closeTradeUI();
-      }
-      return;
-    }
-    if (this.liveTrade && this.liveTrade.intervalId) clearInterval(this.liveTrade.intervalId);
-    this.liveTrade = {
-      tradeId: snap.tradeId,
-      proposerId: snap.proposerId,
-      offer: { ...snap.offer },
-      request: { ...snap.request },
-      recipients: [...snap.recipients],
-      responses: { ...snap.responses },
-      deadline: performance.now() + (snap.remMs || 0),
-      finished: Boolean(snap.finished),
-      succeeded: Boolean(snap.succeeded),
-      acceptedBy: snap.acceptedBy || null,
-      resultText: snap.resultText || '',
-      intervalId: null,
-      botTimeouts: [],
-    };
-    const lt = this.liveTrade;
-    if (!lt.finished && snap.remMs > 0) {
-      lt.intervalId = setInterval(() => {
-        if (!this.liveTrade || this.liveTrade !== lt || lt.finished) return;
-        const rem = Math.max(0, lt.deadline - performance.now());
-        this._updateLiveTradeTimerOnly(rem);
+    const selectedId = this.liveTrade?.tradeId;
+    const awaitingNew = this._awaitingNewTrade; this._awaitingNewTrade = false;
+    const composing = this.isTradeComposing;
+    this._clearLiveTrade();
+    this.isTradeComposing = composing;
+    for (const offer of snap ? (snap.offers || [snap]) : []) {
+      const lt = { ...offer, offer: { ...offer.offer }, request: { ...offer.request },
+        recipients: [...offer.recipients], responses: { ...offer.responses },
+        durationMs: offer.durationMs || 15000, deadline: performance.now() + (offer.remMs || 0),
+        intervalId: null, botTimeouts: [] };
+      if (!lt.finished) lt.intervalId = setInterval(() => {
+        if (this.liveTrade === lt && !this.isTradeComposing) this._updateLiveTradeTimerOnly(Math.max(0, lt.deadline - performance.now()));
       }, 100);
+      this.pendingTrades.set(lt.tradeId, lt);
     }
-    const involved =
-      lt.proposerId === this.localPlayerId || lt.recipients.includes(this.localPlayerId);
-    if (involved) {
-      document.getElementById('modal-trade')?.classList.add('hidden');
-      this.app.cardStage?.setDiscardSelection(emptyHand(), false);
-      document.getElementById('trade-proposal-popup')?.classList.remove('hidden');
-      this._renderLiveTradeView();
-    }
+    this.liveTrade = (awaitingNew ? [...this.pendingTrades.values()].filter(trade => trade.proposerId === this.localPlayerId).at(-1) : null) || this.pendingTrades.get(selectedId) || this.pendingTrades.get(snap?.selectedTradeId) || [...this.pendingTrades.values()].at(-1) || null;
+    this._refreshTradeWindows();
   }
 
   _mpHandlePeerLeave(peerId) {
@@ -2473,27 +2448,17 @@ export class GameController {
     }
 
     if (msg.act === 'trade_respond') {
-      const lt = this.liveTrade;
-      if (!lt || lt.finished || lt.tradeId !== msg.tradeId || !lt.recipients.includes(actorPid)) return;
-      if (msg.accept) {
-        this._acceptLiveTrade(actorPid);
-      } else {
-        lt.responses[actorPid] = 'rejected';
-        if (lt.recipients.every((id) => lt.responses[id] === 'rejected')) {
-          this._finishLiveTrade(false, t('tradeAllRejectedBanner'));
-        } else {
-          this._renderLiveTradeView();
-          this.net.broadcastFx({ fx: 'trade_sync', liveTrade: this._mpSnapshotLiveTrade() });
-        }
-      }
+      const lt = this._tradeRecords().get(msg.tradeId);
+      if (!lt || lt.finished || !lt.recipients.includes(actorPid) || lt.responses[actorPid] !== 'pending') return;
+      if (msg.accept) this._acceptLiveTrade(actorPid, msg.tradeId);
+      else this._rejectLiveTrade(actorPid, msg.tradeId);
       return;
     }
-
     if (msg.act === 'trade_close') {
-      if (this.liveTrade && this.liveTrade.proposerId === actorPid) {
-        this._closeTradeUI();
-        this.net.broadcastFx({ fx: 'trade_sync', liveTrade: null });
-        this.renderAll();
+      if (msg.all && actorPid === getTurnOwnerId(this.state)) this._closeTradeUI();
+      else {
+        const lt = this._tradeRecords().get(msg.tradeId);
+        if (lt?.proposerId === actorPid) this._cancelPendingTrade(lt.tradeId);
       }
       return;
     }
@@ -3484,7 +3449,7 @@ export class GameController {
       return;
     }
     if (!this._isLocalHumanTurn()) return;
-    this._cancelPendingTrade();
+    this.isTradeComposing = true;
     this.tradeRecipientId = opts.recipientId || 'ALL';
     this.playerTradeOffer = emptyHand();
     this.playerTradeRequest = emptyHand();
@@ -3510,31 +3475,76 @@ export class GameController {
     this._syncActionBoxCenter('modal-trade', { minMaxH: estLiveMaxH });
   }
 
+  _tradeRecords() {
+    this.pendingTrades ||= new Map();
+    if (this.liveTrade && !this.liveTrade._removed) this.pendingTrades.set(this.liveTrade.tradeId, this.liveTrade);
+    return this.pendingTrades;
+  }
+
+  _withLiveTrade(tradeId, action) {
+    const records = this._tradeRecords(), selected = this.liveTrade;
+    const trade = records.get(tradeId); if (!trade) return;
+    this.liveTrade = trade;
+    try { return action(trade); }
+    finally {
+      this.liveTrade = records.get(selected?.tradeId) || records.get(this.liveTrade?.tradeId) || [...records.values()].at(-1) || null;
+      if (!this.isTradeComposing && this.liveTrade) this._renderLiveTradeView();
+    }
+  }
+
+  _removeLiveTrade(tradeId) {
+    const records = this._tradeRecords(), trade = records.get(tradeId);
+    if (!trade) return;
+    clearInterval(trade.intervalId); for (const timeout of trade.botTimeouts || []) clearTimeout(timeout);
+    trade._removed = true; records.delete(tradeId);
+    if (this.liveTrade === trade) this.liveTrade = [...records.values()].at(-1) || null;
+  }
+
+  _refreshTradeWindows() {
+    const involved = this.liveTrade && (!this.isOnline || this.liveTrade.proposerId === this.localPlayerId || this.liveTrade.recipients.includes(this.localPlayerId));
+    document.getElementById('modal-trade')?.classList.toggle('hidden', !this.isTradeComposing);
+    document.getElementById('trade-proposal-popup')?.classList.toggle('hidden', this.isTradeComposing || !involved);
+    if (this.isTradeComposing) this._renderTradeModal();
+    else if (involved) { this.app.cardStage?.setDiscardSelection(emptyHand(), false); this._renderLiveTradeView(); }
+  }
+
+  _closeTradeComposer() {
+    this.isTradeComposing = false;
+    this.app.cardStage?.setDiscardSelection(emptyHand(), false);
+    this._refreshTradeWindows();
+  }
+
   _closeTradeUI() {
-    if (this.liveTrade && (!this.isOnline || this.isNetHost || this.liveTrade.proposerId === this.localPlayerId)) this._cancelPendingTrade();
-    else this._clearLiveTrade();
+    this._clearLiveTrade();
+    if (this.isOnline && this.isNetHost) this.net?.broadcastFx({ fx: 'trade_sync', liveTrade: null });
     this._pendingTradeComposeMaxH = 0;
     document.getElementById('modal-trade')?.classList.add('hidden');
     document.getElementById('trade-proposal-popup')?.classList.add('hidden');
-    const discardOpen = !document.getElementById('modal-discard')?.classList.contains('hidden');
-    if (!discardOpen) {
-      this.app.cardStage?.setDiscardSelection(emptyHand(), false);
-    }
+    if (document.getElementById('modal-discard')?.classList.contains('hidden')) this.app.cardStage?.setDiscardSelection(emptyHand(), false);
   }
 
-  _cancelPendingTrade() {
-    if (this.isOnline && this.liveTrade) {
-      if (this.isNetHost) this.net?.broadcastFx({ fx: 'trade_sync', liveTrade: null });
-      else this.net?.sendGuestAction({ t: 'act', act: 'trade_close' });
-    }
-    this._clearLiveTrade();
+  _cancelPendingTrade(tradeId = this.liveTrade?.tradeId) {
+    if (this.isOnline && !this.isNetHost) this.net?.sendGuestAction({ t: 'act', act: 'trade_close', tradeId });
+    this._removeLiveTrade(tradeId);
+    if (this.isOnline && this.isNetHost) this.net?.broadcastFx({ fx: 'trade_sync', liveTrade: this._mpSnapshotLiveTrade() });
+    this._refreshTradeWindows();
   }
 
   _clearLiveTrade() {
-    if (!this.liveTrade) return;
-    if (this.liveTrade.intervalId) clearInterval(this.liveTrade.intervalId);
-    for (const t of this.liveTrade.botTimeouts) clearTimeout(t);
-    this.liveTrade = null;
+    for (const trade of this._tradeRecords().values()) {
+      clearInterval(trade.intervalId); for (const timeout of trade.botTimeouts || []) clearTimeout(timeout); trade._removed = true;
+    }
+    this.pendingTrades.clear(); this.liveTrade = null; this.isTradeComposing = false;
+  }
+
+  _rejectLiveTrade(responderId, tradeId = this.liveTrade?.tradeId) {
+    this._withLiveTrade(tradeId, lt => {
+      if (lt.finished || lt.responses[responderId] !== 'pending') return;
+      if (this.isOnline && !this.isNetHost) { this.net.sendGuestAction({ t: 'act', act: 'trade_respond', tradeId, accept: false }); return; }
+      lt.responses[responderId] = 'rejected';
+      if (lt.recipients.every(id => lt.responses[id] === 'rejected')) this._finishLiveTrade(false, t('tradeAllRejectedBanner'));
+      else if (this.isOnline && this.isNetHost) this.net.broadcastFx({ fx: 'trade_sync', liveTrade: this._mpSnapshotLiveTrade() });
+    });
   }
 
   _renderTradeModal() {
@@ -3543,7 +3553,7 @@ export class GameController {
     const rates = getPlayerTradeRates(this.state, pid);
     const thumbs = this.app.gameThumbnails?.cards || {};
 
-    if (this.liveTrade) {
+    if (this.liveTrade && !this.isTradeComposing) {
       document.getElementById('modal-trade')?.classList.add('hidden');
       this.app.cardStage?.setDiscardSelection(emptyHand(), false);
       document.getElementById('trade-proposal-popup')?.classList.remove('hidden');
@@ -3677,6 +3687,8 @@ export class GameController {
   }
 
   _editRejectedTrade() {
+    if (this.liveTrade) { this.playerTradeOffer = { ...this.liveTrade.offer }; this.playerTradeRequest = { ...this.liveTrade.request }; }
+    this.isTradeComposing = true;
     this._cancelPendingTrade();
     document.getElementById('trade-proposal-popup')?.classList.add('hidden');
     document.getElementById('modal-trade')?.classList.remove('hidden');
@@ -3686,10 +3698,12 @@ export class GameController {
   }
 
   _startLivePlayerTrade() {
+    this.isTradeComposing = false;
     const proposerId = getTurnOwnerId(this.state);
     const offer = { ...this.playerTradeOffer };
     const request = { ...this.playerTradeRequest };
     if (this.isOnline && !this.isNetHost) {
+      this._awaitingNewTrade = true;
       this.net.sendGuestAction({
         t: 'act',
         act: 'trade_start',
@@ -3704,6 +3718,12 @@ export class GameController {
 
   _startLivePlayerTradeAuthoritative(proposerId, offer, request, recipientId = 'ALL') {
     const proposer = this.state?.players?.[proposerId];
+    const validMap = map => map && Object.keys(map).every(key => RESOURCES.includes(key)) && RESOURCES.every(key => Number.isInteger(map[key] ?? 0) && (map[key] ?? 0) >= 0 && (map[key] ?? 0) <= 8);
+    if (!proposer || this.state.phase !== 'main' || getTurnOwnerId(this.state) !== proposerId || !validMap(offer) || !validMap(request) || !totalCards(offer) || !totalCards(request) || !canAfford(proposer.resources, offer) || (recipientId !== 'ALL' && (!this.state.players[recipientId] || recipientId === proposerId))) return false;
+    const records = this._tradeRecords();
+    if ([...records.values()].filter(trade => !trade.finished).length >= 8) return false;
+    for (const trade of [...records.values()]) if (trade.finished) this._removeLiveTrade(trade.tradeId);
+    this.isTradeComposing = false;
     const durationMs = proposer?.isBot ? 12000 : 15000;
     const recipients =
       recipientId === 'ALL'
@@ -3715,7 +3735,6 @@ export class GameController {
       responses[rid] = 'pending';
     }
 
-    this._clearLiveTrade();
     this.liveTrade = {
       tradeId: ++this._tradeSeq,
       proposerId,
@@ -3733,15 +3752,13 @@ export class GameController {
     };
 
     const lt = this.liveTrade;
+    this._tradeRecords().set(lt.tradeId, lt);
 
     lt.intervalId = setInterval(() => {
-      if (!this.liveTrade || this.liveTrade !== lt || lt.finished) return;
+      if (!this._tradeRecords().has(lt.tradeId) || lt.finished) return;
       const rem = Math.max(0, lt.deadline - performance.now());
-      if (rem <= 0) {
-        this._finishLiveTrade(false, t('tradeExpiredBanner'));
-      } else {
-        this._updateLiveTradeTimerOnly(rem);
-      }
+      if (rem <= 0) this._withLiveTrade(lt.tradeId, () => this._finishLiveTrade(false, t('tradeExpiredBanner')));
+      else if (this.liveTrade === lt && !this.isTradeComposing) this._updateLiveTradeTimerOnly(rem);
     }, 100);
 
     const shuffledSlots = [...recipients.keys()];
@@ -3755,7 +3772,8 @@ export class GameController {
       if (!opp || !opp.isBot || lt.responses[rid] !== 'pending') return;
       const delay = 480 + shuffledSlots[idx] * 440 + Math.floor(Math.random() * 280);
       const tId = setTimeout(() => {
-        if (!this.liveTrade || this.liveTrade !== lt || lt.finished) return;
+        if (!this._tradeRecords().has(lt.tradeId) || lt.finished) return;
+        this._withLiveTrade(lt.tradeId, () => {
         const ok = evaluateBotTradeOffer(this.state, rid, lt.offer, lt.request, lt.proposerId);
         if (ok) {
           this._acceptLiveTrade(rid);
@@ -3770,6 +3788,7 @@ export class GameController {
             }
           }
         }
+        });
       }, delay);
       lt.botTimeouts.push(tId);
     });
@@ -3780,6 +3799,13 @@ export class GameController {
     this._renderTradeModal();
   }
 
+  _tickLiveTrade() {
+    const trade = this.liveTrade; if (!trade || trade.finished) return;
+    const remaining = Math.max(0, trade.deadline - performance.now());
+    if (!remaining) this._finishLiveTrade(false, t('tradeExpiredBanner'));
+    else this._updateLiveTradeTimerOnly(remaining);
+  }
+
   _updateLiveTradeTimerOnly(remMs) {
     const badge = document.getElementById('ptrade-timer-badge');
     const fill = document.getElementById('ptrade-timer-fill');
@@ -3788,9 +3814,13 @@ export class GameController {
     if (fill) fill.style.width = `${Math.max(0, Math.min(100, (remMs / total) * 100))}%`;
   }
 
-  _acceptLiveTrade(responderId) {
+  _acceptLiveTrade(responderId, tradeId = this.liveTrade?.tradeId) {
+    return this._withLiveTrade(tradeId, () => this._acceptSelectedLiveTrade(responderId));
+  }
+
+  _acceptSelectedLiveTrade(responderId) {
     const lt = this.liveTrade;
-    if (!lt || lt.finished) return;
+    if (!lt || lt.finished || !lt.recipients.includes(responderId) || lt.responses[responderId] !== 'pending') return;
     if (lt.isSandboxPreview) {
       const sbRes = performPlayerTrade(this.state, lt.proposerId, responderId, lt.offer, lt.request);
       if (sbRes.ok) {
@@ -3802,8 +3832,8 @@ export class GameController {
       const partner = this.state.players[responderId];
       this._finishLiveTrade(true, t('tradeAcceptedBanner', { name: partner.name }));
       setTimeout(() => {
-        if (this.liveTrade === lt) {
-          this._closeTradeUI();
+        if (this._tradeRecords().get(lt.tradeId) === lt) {
+          this._removeLiveTrade(lt.tradeId); this._refreshTradeWindows();
           this.app.cardStage?.animatePlayerTrade(lt.proposerId, responderId, lt.offer, lt.request, this.state, {
             alreadyReservedPending: Boolean(sbRes.ok),
           });
@@ -3854,10 +3884,10 @@ export class GameController {
     this.renderAll();
     const seq = this._matchSeq;
     setTimeout(() => {
-      if (this.liveTrade === lt && seq === this._matchSeq) {
-        this._closeTradeUI();
+      if (this._tradeRecords().get(lt.tradeId) === lt && seq === this._matchSeq) {
+        this._removeLiveTrade(lt.tradeId); this._refreshTradeWindows();
         if (this.isOnline && this.isNetHost) {
-          this.net.broadcastFx({ fx: 'trade_sync', liveTrade: null });
+          this.net.broadcastFx({ fx: 'trade_sync', liveTrade: this._mpSnapshotLiveTrade() });
         }
         this.app.cardStage?.animatePlayerTrade(lt.proposerId, responderId, lt.offer, lt.request, this.state, {
           alreadyReservedPending: true,
@@ -3888,10 +3918,10 @@ export class GameController {
     if (!lt.succeeded && !lt.isSandboxPreview && this.state?.players?.[lt.proposerId]?.isBot) {
       const seq = this._matchSeq;
       setTimeout(() => {
-        if (this.liveTrade === lt && seq === this._matchSeq) {
-          this._closeTradeUI();
+        if (this._tradeRecords().get(lt.tradeId) === lt && seq === this._matchSeq) {
+          this._removeLiveTrade(lt.tradeId); this._refreshTradeWindows();
           if (this.isOnline && this.isNetHost) {
-            this.net.broadcastFx({ fx: 'trade_sync', liveTrade: null });
+            this.net.broadcastFx({ fx: 'trade_sync', liveTrade: this._mpSnapshotLiveTrade() });
           }
           this.renderAll();
           if (this.state && getActivePlayer(this.state)?.isBot) {
@@ -3935,6 +3965,25 @@ export class GameController {
   _renderLiveTradeView() {
     const lt = this.liveTrade;
     if (!lt) return;
+    let switcher = document.getElementById('trade-offer-switcher');
+    if (!switcher) {
+      switcher = document.createElement('div'); switcher.id = 'trade-offer-switcher'; switcher.className = 'trade-offer-switcher';
+      document.querySelector('.ptrade-live-head').after(switcher);
+    }
+    switcher.innerHTML = '';
+    const select = document.createElement('select'); select.setAttribute('aria-label', t('tradeOpenOffers'));
+    for (const trade of this._tradeRecords().values()) {
+      if (this.isOnline && trade.proposerId !== this.localPlayerId && !trade.recipients.includes(this.localPlayerId)) continue;
+      const option = document.createElement('option'); option.value = trade.tradeId;
+      option.textContent = `${t('tradeOfferNumber', { n: trade.tradeId })}${trade.finished ? ' ✓' : ''}`; option.selected = trade === lt; select.appendChild(option);
+    }
+    select.onchange = () => { this.liveTrade = this._tradeRecords().get(Number(select.value)); this._renderLiveTradeView(); };
+    switcher.appendChild(select);
+    if (this._isLocalHumanTurn() && this.state.phase === 'main') {
+      const button = document.createElement('button'); button.type = 'button'; button.id = 'btn-new-live-trade'; button.className = 'btn btn-ghost'; button.textContent = t('tradeNewOffer');
+      button.disabled = [...this._tradeRecords().values()].filter(trade => !trade.finished).length >= 8;
+      button.onclick = () => this.openTradeModal(); switcher.appendChild(button);
+    }
     const proposer = this.state.players[lt.proposerId];
     const thumbs = this.app.gameThumbnails?.cards || {};
 
@@ -4028,29 +4077,7 @@ export class GameController {
       return aSelf - bSelf;
     });
 
-    const handleRejectClick = (rid) => {
-      if (lt.isSandboxPreview) {
-        lt.responses[rid] = 'rejected';
-        this._finishLiveTrade(false, t('tradeAllRejectedBanner'));
-        setTimeout(() => {
-          if (this.liveTrade === lt) this._closeTradeUI();
-        }, 900);
-        return;
-      }
-      if (this.isOnline && !this.isNetHost) {
-        this.net.sendGuestAction({ t: 'act', act: 'trade_respond', tradeId: lt.tradeId, accept: false });
-        return;
-      }
-      lt.responses[rid] = 'rejected';
-      if (lt.recipients.every((id) => lt.responses[id] === 'rejected')) {
-        this._finishLiveTrade(false, t('tradeAllRejectedBanner'));
-      } else {
-        this._renderLiveTradeView();
-        if (this.isOnline && this.isNetHost) {
-          this.net.broadcastFx({ fx: 'trade_sync', liveTrade: this._mpSnapshotLiveTrade() });
-        }
-      }
-    };
+    const handleRejectClick = rid => this._rejectLiveTrade(rid, lt.tradeId);
 
     for (const rid of orderedRecipients) {
       const opp = this.state.players[rid];
@@ -4075,7 +4102,7 @@ export class GameController {
               <button type="button" class="btn btn-ghost" data-no="${rid}">${t('tradeRejectBtn')}</button>
             </div>
           `;
-          row.querySelector(`[data-yes="${rid}"]`)?.addEventListener('click', () => this._acceptLiveTrade(rid));
+          row.querySelector(`[data-yes="${rid}"]`)?.addEventListener('click', () => this._acceptLiveTrade(rid, lt.tradeId));
           row.querySelector(`[data-no="${rid}"]`)?.addEventListener('click', () => handleRejectClick(rid));
         } else {
           const yesBtn = row.querySelector(`[data-yes="${rid}"]`);
@@ -6647,13 +6674,7 @@ export class GameController {
 
     // Inline Trade events
     document.getElementById('btn-open-trade').addEventListener('click', () => this.openTradeModal());
-    document.getElementById('btn-close-trade').addEventListener('click', () => {
-      if (this.isOnline && !this.isNetHost && this.liveTrade?.proposerId === this.localPlayerId) {
-        this.net?.sendGuestAction({ t: 'act', act: 'trade_close' });
-      }
-      this._closeTradeUI();
-      this.renderAll();
-    });
+    document.getElementById('btn-close-trade').addEventListener('click', () => this._closeTradeComposer());
     document.getElementById('btn-exec-bank-trade').addEventListener('click', () => {
       if (!this.state || !this._isLocalHumanTurn()) return;
       const pid = getTurnOwnerId(this.state);
@@ -6669,13 +6690,7 @@ export class GameController {
     });
     document.getElementById('btn-send-player-trade').addEventListener('click', () => this._startLivePlayerTrade());
     document.getElementById('btn-edit-live-trade')?.addEventListener('click', () => this._editRejectedTrade());
-    document.getElementById('btn-cancel-live-trade').addEventListener('click', () => {
-      if (this.isOnline && !this.isNetHost && this.liveTrade?.proposerId === this.localPlayerId) {
-        this.net?.sendGuestAction({ t: 'act', act: 'trade_close' });
-      }
-      this._closeTradeUI();
-      this.renderAll();
-    });
+    document.getElementById('btn-cancel-live-trade').addEventListener('click', () => { this._cancelPendingTrade(); this.renderAll(); });
 
     // Inline Discard events (cards glide directly from center graphic slots into bank trays!)
     document.getElementById('btn-discard-auto')?.addEventListener('click', () => {

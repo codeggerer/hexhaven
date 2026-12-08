@@ -137,3 +137,31 @@ const { nextBoardTarget } = await import('../src/boardNavigation.js');
   assert.equal(nextBoardTarget([], 1, 'ArrowLeft'), null);
 }
 console.log('SPATIAL BOARD KEYBOARD NAVIGATION TESTS PASSED');
+
+{
+  const s = state(); s.phase = 'main'; s.activePlayerIndex = 0;
+  for (const p of Object.values(s.players)) { p.isBot = false; p.resources = { ...emptyHand(), holz: 0, lehm: 1, erz: 1 }; }
+  s.players.rot.resources = { ...emptyHand(), holz: 1 };
+  const c = Object.create(GameController.prototype);
+  Object.assign(c, { state: s, isOnline: false, pendingTrades: new Map(), liveTrade: null, _tradeSeq: 0, _matchSeq: 1, app: { cardStage: { holdPendingPlayerTrade() {} } } });
+  for (const name of ['_renderTradeModal','_renderLiveTradeView','_refreshTradeWindows','renderAll','_pushEventToTurnFeed']) c[name] = () => {};
+  c._startLivePlayerTradeAuthoritative('rot', { holz: 1 }, { lehm: 1 }, 'blau');
+  const first = c.liveTrade.tradeId;
+  c._startLivePlayerTradeAuthoritative('rot', { holz: 1 }, { erz: 1 }, 'gelb');
+  const second = c.liveTrade.tradeId;
+  assert.equal(c.pendingTrades.size, 2, 'Starting a new offer preserves the first pending offer');
+  c._acceptLiveTrade('blau', first);
+  assert.equal(c.liveTrade.tradeId, second, 'Responding to another offer preserves selected offer');
+  assert.equal(c.pendingTrades.get(first).succeeded, true);
+  assert.equal(c.pendingTrades.get(second).finished, false);
+  assert.equal(s.players.rot.resources.holz, 0);
+  c._acceptLiveTrade('gelb', second);
+  assert.equal(c.pendingTrades.get(second).succeeded, false, 'Overlapping offers cannot spend the same resources twice');
+  assert.equal(s.players.gelb.resources.erz, 1);
+  assert.equal(c._mpSnapshotLiveTrade().offers.length, 2);
+  c._cancelPendingTrade(first);
+  assert.equal(c.pendingTrades.has(second), true, 'Cancelling one offer leaves the other offer intact');
+  c._clearLiveTrade();
+  assert.equal(c.pendingTrades.size, 0);
+}
+console.log('CONCURRENT TRADE ROUTING AND DOUBLE-SPEND TESTS PASSED');

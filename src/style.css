@@ -4031,3 +4031,6 @@ body:has(#modal-setup:not(.hidden)) #btn-reset-cam {
 .want-minus-btn:hover { background: #425970; }
 
 .board-keyboard-status { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 85; max-width: min(600px, 85vw); padding: 10px 14px; border: 2px solid #ffdd00; border-radius: 8px; background: #142235; color: #fff; pointer-events: none; }
+
+.trade-offer-switcher { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.trade-offer-switcher select { flex: 1; min-width: 120px; }

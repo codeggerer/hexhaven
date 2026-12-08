@@ -21,7 +21,7 @@ Rechecked against the complete pasted request list on 2026-12-08. “Implemented
 | Quick trading from cards | Implemented by clicking a hand card, which opens the composer and selects it. Dragging cards upward is **not implemented**; clicking was the alternative requested. |
 | Build through opponents' cities | Implemented in engine and sandbox placement. Foreign buildings still interrupt longest-road scoring. |
 | Harbor rates | Implemented: upright enlarged 3:1 / resource-specific 2:1 markings placed outward beyond harbor decorations. |
-| New offer while current is pending | **Scoped**: a proposer can edit/replace an unfinished offer. Multiple simultaneously active offers are **not implemented**; replacing cancels the previous offer. |
+| New offer while current is pending | Implemented: up to eight offers can remain active, each with its own deadline, recipients and responses. The offer selector and New offer button let the proposer compose another without cancelling existing offers. Acceptance revalidates resources, preventing double spending. |
 | Public VP + unknown points | Implemented next to player names via public-score calculation and `VP + ?`. |
 | Scale +/- buttons | Implemented in the UI-scale preview, alongside the slider. |
 | Highlight log locations | Implemented for road, settlement, city and robber entries, on hover or keyboard focus. |

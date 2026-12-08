@@ -39,7 +39,7 @@ Detailed mapping of every pasted request: [request audit](docs/REQUEST_AUDIT.md)
 - [x] Add verified export/download and upstream legacy-save compatibility coverage
 - [ ] Comprehensive WCAG contrast audit of every interface state and 3D view
 - [x] Line/circle/rectangle replacements for 3D playing pieces in overview
-- [ ] Multiple simultaneously pending offers (current edits replace the previous offer)
+- [x] Multiple simultaneously pending offers with independent timers, responses and cancellation
 - [x] Full keyboard placement/navigation of the 3D board
 
 - [x] Restored-room host control: wait indefinitely or make remaining players bots
