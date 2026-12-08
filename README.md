@@ -46,4 +46,4 @@ node scripts/test_game_engine.mjs
 
 ## Legal Disclaimer
 
-Hexhaven is an independent, non-commercial hobby project created with no monetization or revenue. It is not affiliated with, endorsed by, sponsored by, or associated with the trademark holders of *The Settlers of Catan*, *LEGO®*, or any other board game or interlocking-brick brand.
+Independent, non-commercial hobby project with no monetization. Hexhaven is not affiliated with, endorsed by, or sponsored by any board game or interlocking-brick brand.

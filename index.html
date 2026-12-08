@@ -112,7 +112,7 @@
             </div>
 
             <p class="settings-legal-note" data-i18n="settingsLegalNote">
-              Independent, non-commercial hobby project with no monetization. Hexhaven is not affiliated with, endorsed by, or sponsored by the trademark holders of The Settlers of Catan, LEGO®, or any other board game or interlocking-brick brand.
+              Independent, non-commercial hobby project with no monetization. Hexhaven is not affiliated with, endorsed by, or sponsored by any board game or interlocking-brick brand.
             </p>
           </div>
 
@@ -189,7 +189,7 @@
       <div id="turn-timer-box" class="turn-timer-box is-hidden" aria-live="polite"></div>
 
       <!-- Compact 2-Turn Activity Feed (Top-Right, optional via Personal Settings) -->
-      <aside id="turn-feed-panel" class="turn-feed-panel hidden" aria-live="polite"></aside>
+      <aside tabindex="0" id="turn-feed-panel" class="turn-feed-panel hidden" aria-live="polite"></aside>
 
       <!-- Right Sandbox Panel (visible only in Sandbox Mode) -->
       <aside id="sandbox-players-panel" class="hud-players hidden">
@@ -512,6 +512,8 @@
             <div id="trade-partner-list" class="partner-chips"></div>
           </div>
 
+          <p class="trade-guidance" data-i18n="tradePlainYouGive">You give</p><p class="trade-guidance" id="trade-hand-hint"></p>
+          <strong data-i18n="tradeYouWant">You want</strong>
           <div id="ite-want-picker" class="ite-want-picker"></div>
 
           <div class="tf-actions trade-exec-actions">
@@ -683,7 +685,7 @@
             <span class="usp-limit">50%</span>
             <div class="usp-track-wrap">
               <span id="usp-live-val" class="usp-live-bubble">100%</span>
-              <input type="range" id="range-ui-scale" class="usp-range" min="50" max="200" step="1" value="100" />
+              <button type="button" id="btn-scale-minus" aria-label="Decrease UI scale">−</button><button type="button" id="btn-scale-plus" aria-label="Increase UI scale">+</button><input type="range" id="range-ui-scale" class="usp-range" min="50" max="200" step="1" value="100" />
             </div>
             <span class="usp-limit">200%</span>
           </div>

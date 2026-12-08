@@ -461,8 +461,7 @@ export function canBuildRoadAt(state, playerId, edgeId, { isFounding = false, fo
     const occ = state.settlements.get(endVid);
     if (occ) {
       if (occ.playerId === playerId) return true;
-      // Gegnerische Siedlung blockiert Weiterbau über diesen Knoten
-      continue;
+      // Building may continue through an occupied vertex; longest-road scoring still stops here.
     }
     if (isVertexConnectedToPlayer(state, playerId, endVid)) return true;
   }
@@ -919,14 +918,14 @@ export function performDiscard(state, playerId, discardMap) {
   if (state.phase !== 'discard' || state.discardQueue.length === 0) {
     return { ok: false, reason: 'Gerade muss niemand abwerfen.' };
   }
-  const head = state.discardQueue[0];
-  if (head.playerId !== playerId) return { ok: false, reason: 'Anderer Spieler ist beim Abwerfen dran.' };
+  const head = state.discardQueue.find((entry) => entry.playerId === playerId);
+  if (!head) return { ok: false, reason: 'Anderer Spieler ist beim Abwerfen dran.' };
 
   const player = state.players[playerId];
   let sum = 0;
   for (const r of RESOURCES) {
     const n = discardMap[r] || 0;
-    if (n < 0 || n > player.resources[r]) return { ok: false, reason: 'Ungültige Kartenanzahl.' };
+    if (!Number.isInteger(n) || n < 0 || n > player.resources[r]) return { ok: false, reason: 'Ungültige Kartenanzahl.' };
     sum += n;
   }
   if (sum !== head.required) {
@@ -938,7 +937,7 @@ export function performDiscard(state, playerId, discardMap) {
   if (state.stats?.perPlayer?.[playerId]) {
     state.stats.perPlayer[playerId].lostToSeven += sum;
   }
-  state.discardQueue.shift();
+  state.discardQueue = state.discardQueue.filter((entry) => entry.playerId !== playerId);
   addLog(state, `${player.name} wirft ${sum} Karten ab.`, playerId, 'robber');
 
   if (state.discardQueue.length === 0) {

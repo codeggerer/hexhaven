@@ -3997,3 +3997,23 @@ body:has(#modal-setup:not(.hidden)) #btn-reset-cam {
   cursor: pointer;
   margin: 0;
 }
+
+/* Accessible controls remain reachable at every supported zoom level. */
+.settings-modal-card { max-height: calc((100dvh - 24px) / var(--ui-scale, 1)); display: flex; flex-direction: column; overflow: hidden; }
+.settings-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px 2px; }
+.settings-modal-card > .modal-head, .settings-modal-card > .modal-actions { flex-shrink: 0; }
+:root { --muted: #c1cede; --border-strong: #718499; }
+:focus-visible { outline: 3px solid #facc15; outline-offset: 3px; }
+.turn-feed-panel { max-height: calc(38dvh / var(--ui-scale, 1)); overflow-y: auto; pointer-events: auto; }
+.tf-turn-group.is-prev { opacity: 1; }
+.tf-item-line { color: #c1cede; }
+.trade-fan-arrows { background: transparent !important; border: 0 !important; box-shadow: none !important; pointer-events: none; }
+.trade-guidance { margin: 4px 0; color: var(--ink); font-size: .85rem; }
+.want-minus-btn { background: #33465b; color: #fff; border: 1px solid #9aacc0; }
+.want-plus-btn { position: absolute; right: 0; bottom: 0; min-width: 28px; min-height: 28px; background: #33465b; color: #fff; border: 1px solid #9aacc0; border-radius: 6px; }
+.board-tooltip { position: fixed; z-index: 80; pointer-events: none; padding: 6px 10px; border-radius: 6px; background: #142235; color: #fff; border: 1px solid #a9bacd; font-size: 14px; }
+.robber-required::before { content: '⚠ '; color: #facc15; animation: robber-notice 1.4s ease-in-out infinite; }
+@keyframes robber-notice { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .robber-required::before { animation: none; } }
+
+.gtool-cost { font-size: 1rem; line-height: 1.4; background: #24354a; color: #fff; padding: 3px 5px; border-radius: 5px; }

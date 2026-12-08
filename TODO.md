@@ -1,0 +1,21 @@
+# Gameplay and accessibility improvements
+
+- [ ] Resource hover names and harbor rate labels
+- [x] Scrollable settings at high scale; scale step buttons
+- [x] Generic board game / interlocking brick disclaimer in all languages
+- [x] Larger build cost icons; stronger interface and number chip contrast
+- [ ] Muted translucent board overview; distinguish coast from blue player
+- [ ] Chronological complete log with turn labels and map hover highlights
+- [x] Prominent pending robber action notice
+- [x] Trade give/want labels, hand guidance, explicit quantity controls
+- [x] Keyboard shortcuts for dice, building, trades and dismissal
+- [x] Cancel and replace pending trade offers
+- [x] Quick trade by clicking hand cards
+- [x] Roads may extend through opponents' buildings
+- [ ] Public VP plus unknown hidden VP indication
+- [x] Dice authority and cup interaction synchronization
+- [ ] Simultaneous multiplayer discards
+- [ ] Persistent authenticated guest rejoin
+- [ ] Review relay failures and reduce discovery churn
+- [ ] Engine regression tests, production build, browser verification
+- [ ] Regular commits and upstream pull request

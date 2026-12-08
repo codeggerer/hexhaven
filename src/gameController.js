@@ -363,6 +363,7 @@ export class GameController {
       }
 
       const tradeModal = document.getElementById('modal-trade');
+      if (tradeModal?.classList.contains('hidden') && this.state.phase === 'main' && this._isLocalHumanTurn() && !this.liveTrade) this.openTradeModal();
       if (tradeModal && !tradeModal.classList.contains('hidden') && !this.liveTrade) {
         const pid = getTurnOwnerId(this.state);
         const have = this.state.players[pid]?.resources[res] || 0;
@@ -2598,11 +2599,7 @@ export class GameController {
       this._renderPhaseBanner();
       this.app.cardStage?.syncState(this.state, this.getVisualActivePlayerId());
       this._syncDiceStage();
-      if (this.diceEngine.mode === 'interactive_cup') {
-        this.diceEngine.throwCup(null, fx.seed);
-      } else {
-        this.diceEngine.quickRoll([false, false], fx.shakeDuration || 0.44, null, fx.seed);
-      }
+      this.diceEngine.quickRoll([false, false], fx.shakeDuration || 0.44, null, fx.seed);
       return;
     }
     if (fx.fx === 'dice_roll_result') {
@@ -2889,11 +2886,7 @@ export class GameController {
       }, holdMs);
     };
 
-    if (this.diceEngine.mode === 'interactive_cup') {
-      this.diceEngine.throwCup(handleSettled, seed);
-    } else {
-      this.diceEngine.quickRoll([false, false], shakeDuration, handleSettled, seed);
-    }
+    this.diceEngine.quickRoll([false, false], shakeDuration, handleSettled, seed);
   }
 
   _syncDiceStage() {
@@ -3187,7 +3180,8 @@ export class GameController {
       this._closeTradeUI();
       return;
     }
-    this._clearLiveTrade();
+    if (!this._isLocalHumanTurn()) return;
+    this._cancelPendingTrade();
     this.tradeRecipientId = opts.recipientId || 'ALL';
     this.playerTradeOffer = emptyHand();
     this.playerTradeRequest = emptyHand();
@@ -3214,7 +3208,8 @@ export class GameController {
   }
 
   _closeTradeUI() {
-    this._clearLiveTrade();
+    if (this.liveTrade && (!this.isOnline || this.isNetHost || this.liveTrade.proposerId === this.localPlayerId)) this._cancelPendingTrade();
+    else this._clearLiveTrade();
     this._pendingTradeComposeMaxH = 0;
     document.getElementById('modal-trade')?.classList.add('hidden');
     document.getElementById('trade-proposal-popup')?.classList.add('hidden');
@@ -3222,6 +3217,14 @@ export class GameController {
     if (!discardOpen) {
       this.app.cardStage?.setDiscardSelection(emptyHand(), false);
     }
+  }
+
+  _cancelPendingTrade() {
+    if (this.isOnline && this.liveTrade) {
+      if (this.isNetHost) this.net?.broadcastFx({ fx: 'trade_sync', liveTrade: null });
+      else this.net?.sendGuestAction({ t: 'act', act: 'trade_close' });
+    }
+    this._clearLiveTrade();
   }
 
   _clearLiveTrade() {
@@ -3280,6 +3283,7 @@ export class GameController {
     const harbors = getPlayerHarbors(this.state, pid);
     const generalRate = harbors.has('3:1') ? 3 : 4;
     const offerSum = totalCards(this.playerTradeOffer);
+    document.getElementById('trade-hand-hint').textContent = t('tradeHandHint');
     const wantEl = document.getElementById('ite-want-picker');
     wantEl.innerHTML = '';
     for (const r of RESOURCES) {
@@ -3306,6 +3310,14 @@ export class GameController {
         }
       });
       cardStageBox.appendChild(cardBtn);
+      const plusBtn = document.createElement('button');
+      plusBtn.type = 'button';
+      plusBtn.className = 'want-plus-btn';
+      plusBtn.textContent = '+';
+      plusBtn.title = cardBtn.title;
+      plusBtn.disabled = cnt >= 8;
+      plusBtn.addEventListener('click', () => cardBtn.click());
+      cardStageBox.appendChild(plusBtn);
 
       if (cnt > 0) {
         const badge = document.createElement('span');
@@ -3362,7 +3374,7 @@ export class GameController {
   }
 
   _editRejectedTrade() {
-    this._clearLiveTrade();
+    this._cancelPendingTrade();
     document.getElementById('trade-proposal-popup')?.classList.add('hidden');
     document.getElementById('modal-trade')?.classList.remove('hidden');
     this._renderTradeModal();
@@ -3400,6 +3412,7 @@ export class GameController {
       responses[rid] = 'pending';
     }
 
+    this._clearLiveTrade();
     this.liveTrade = {
       tradeId: ++this._tradeSeq,
       proposerId,
@@ -3679,7 +3692,7 @@ export class GameController {
       !proposer?.isBot &&
       !lt.isSandboxPreview &&
       (!this.isOnline || lt.proposerId === this.localPlayerId);
-    const canEditTrade = lt.finished && !lt.succeeded && isMyProposal;
+    const canEditTrade = !lt.succeeded && isMyProposal;
     editBtn?.classList.toggle('hidden', !canEditTrade);
     cancelBtn?.classList.toggle('hidden', !canEditTrade);
 
@@ -4702,7 +4715,9 @@ export class GameController {
 
     const visId = this.getVisualActivePlayerId();
     const active = (visId && this.state.players[visId]) || getActivePlayer(this.state);
-    const activeHint = this.state.phase === 'robber_move' ? (this._robberHint || this._hoverRobberHint) : '';
+    const mustMove = this.state.phase === 'robber_move' && this._isLocalHumanTurn();
+    const activeHint = this.state.phase === 'robber_move' ? (this._robberHint || this._hoverRobberHint || (mustMove ? t('phaseRobberMove') : '')) : '';
+    banner.classList.toggle('robber-required', mustMove);
 
     if (!activeHint) {
       banner.classList.add('hidden');
@@ -5892,6 +5907,27 @@ export class GameController {
   // --- UI Event Bindings ----------------------------------------------------
 
   _bindUI() {
+    document.addEventListener('keydown', (event) => {
+      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+      const click = (selector) => {
+        const button = document.querySelector(selector);
+        if (!button || button.disabled || button.closest('.hidden') || !button.getClientRects().length) return false;
+        event.preventDefault(); button.click(); return true;
+      };
+      if (event.key === 'Escape') {
+        if (click('#btn-close-settings') || click('#btn-cancel-live-trade') || click('#btn-close-trade')) return;
+      }
+      if (!this.isGameActive) return;
+      if (!document.getElementById('trade-proposal-popup').classList.contains('hidden')) {
+        if (event.key.toLowerCase() === 'a') click('[data-yes]');
+        if (event.key.toLowerCase() === 'd') click('[data-no]');
+        return;
+      }
+      if (document.querySelector('.modal-backdrop:not(.hidden)')) return;
+      const keys = { ' ': '#btn-dice-roll', '1': '[data-game-tool="road"]', '2': '[data-game-tool="settlement"]', '3': '[data-game-tool="city"]', '4': '#btn-buy-dev', t: '#btn-open-trade', e: '#btn-end-turn', Enter: '#btn-discard-confirm' };
+      if (keys[event.key]) click(keys[event.key]);
+    });
+
     document.getElementById('btn-home-bots')?.addEventListener('click', () => {
       if (this.mpView === 'lobby') return;
       this.setupPlayTab = 'solo';
@@ -6029,6 +6065,12 @@ export class GameController {
     document.getElementById('modal-settings')?.addEventListener('click', (e) => {
       if (e.target.id === 'modal-settings') this.closeSettingsModal();
     });
+    for (const [id, delta] of [['btn-scale-minus', -5], ['btn-scale-plus', 5]]) {
+      document.getElementById(id)?.addEventListener('click', () => {
+        this._updateUiScalePreview(this._previewScaleDraft + delta);
+        document.getElementById('range-ui-scale').value = String(this._previewScaleDraft);
+      });
+    }
     document.getElementById('btn-open-scale-preview')?.addEventListener('click', () => this.openUiScalePreview());
     document.getElementById('range-ui-scale')?.addEventListener('input', (e) => {
       this._updateUiScalePreview(Number(e.target.value));

@@ -52,10 +52,6 @@ export function canPlaceRoad(state, modeData, playerId, edgeId, enforceRules) {
     if (occ && occ.playerId === playerId) {
       return { ok: true };
     }
-    if (occ && occ.playerId !== playerId) {
-      // Opponent settlement/city blocks continuation through this vertex
-      continue;
-    }
     const vtx = modeData.vertices[vid];
     for (const adjEid of vtx.edgeIds) {
       if (adjEid === edgeId) continue;
