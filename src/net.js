@@ -5,11 +5,26 @@
    ============================================================================ */
 
 const APP_ID = 'hexhaven-p2p-room-v2';
-const PUBLIC_DIR_ROOM = 'islebuilder-public-directory-v1';
+const PUBLIC_DIR_ROOM = 'hexhaven-public-directory-v2';
 const TRYSTERO_URLS = [
   'https://esm.run/trystero@0.26.0',
   'https://cdn.jsdelivr.net/npm/trystero@0.26.0/+esm',
 ];
+
+export function roomConfig(env = import.meta.env || {}) {
+  const config = { appId: APP_ID, relayConfig: { redundancy: 3 } };
+  if (env.VITE_SIGNALING_RELAYS) {
+    const urls = JSON.parse(env.VITE_SIGNALING_RELAYS);
+    if (!Array.isArray(urls) || !urls.length || urls.some(url => !/^wss:\/\//.test(url))) throw new Error('VITE_SIGNALING_RELAYS must be a JSON array of wss:// URLs.');
+    config.relayConfig.urls = urls;
+  }
+  if (env.VITE_WEBRTC_ICE_SERVERS) {
+    const iceServers = JSON.parse(env.VITE_WEBRTC_ICE_SERVERS);
+    if (!Array.isArray(iceServers) || !iceServers.length || iceServers.some(server => !server.urls)) throw new Error('VITE_WEBRTC_ICE_SERVERS must be a JSON array of RTCIceServer objects.');
+    config.rtcConfig = { iceServers, iceCandidatePoolSize: 2 };
+  }
+  return config;
+}
 
 function makePeerId() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
@@ -137,7 +152,7 @@ async function resolveProvider() {
       (location.protocol === 'https:' || location.protocol === 'http:') &&
       (typeof navigator === 'undefined' || navigator.onLine !== false);
 
-    const localDev = import.meta.env?.DEV && typeof location !== 'undefined' && ['localhost', '127.0.0.1'].includes(location.hostname);
+    const localDev = import.meta.env?.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).get('transport') === 'local';
     if (canTryRemote && !localDev) {
       for (const url of TRYSTERO_URLS) {
         try {
@@ -150,7 +165,7 @@ async function resolveProvider() {
               kind: 'online',
               selfId: mod.selfId || makePeerId(),
               joinRoom: (cfg, id) => {
-                const room = mod.joinRoom({ ...cfg, relayConfig: { redundancy: 3 } }, id);
+                const room = mod.joinRoom({ ...cfg, ...roomConfig() }, id);
                 return {
                   makeAction: (...args) => room.makeAction(...args),
                   getPeers: () => room.getPeers(),
@@ -204,6 +219,40 @@ export class IslandNet {
     this.roomCode = null;
     this.selfId = null;
     this.hostPeerId = null;
+    this._lastSeen = new Map(); this._heartbeatTimer = null; this._sendHello = null;
+    const wake = () => {
+      if (!this.room) return;
+      if (this.isHost) { this._lastSeen.clear(); Object.keys(this.room.getPeers()).forEach(id => this._lastSeen.set(id, Date.now())); }
+      else this._lastHostSeen = Date.now();
+      this._sendHeartbeat?.(); this._sendHello?.(this.hostPeerId);
+    };
+    if (typeof window !== 'undefined') window.addEventListener('online', wake);
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); });
+  }
+
+  _bindHeartbeat() {
+    const room = this.room, heartbeat = bindAction(room, 'heartbeat');
+    this._lastHostSeen = Date.now();
+    Object.keys(room.getPeers()).forEach(id => this._lastSeen.set(id, Date.now()));
+    heartbeat.listen((msg, peerId) => {
+      if (this.isHost) this._lastSeen.set(peerId, Date.now());
+      else if (peerId === this.hostPeerId) this._lastHostSeen = Date.now();
+      if (msg?.ping) heartbeat.send({ pong: 1 }, peerId);
+    });
+    this._sendHeartbeat = () => heartbeat.send({ ping: 1 }, this.isHost ? undefined : this.hostPeerId);
+    this._heartbeatTimer = setInterval(() => {
+      if (this.room !== room) return;
+      const now = Date.now();
+      const timeout = typeof document !== 'undefined' && document.hidden ? 120000 : 45000;
+      if (this.isHost) {
+        for (const [peerId, seen] of this._lastSeen) if (now - seen > timeout) {
+          this._lastSeen.delete(peerId); this.cb.onPeerLeave?.(peerId);
+        }
+      } else if (this.hostPeerId && now - this._lastHostSeen > timeout) {
+        this._lastHostSeen = now; this.cb.onHostLost?.(); return;
+      }
+      this._sendHeartbeat();
+    }, 5000);
   }
 
   async init() {
@@ -234,18 +283,22 @@ export class IslandNet {
     this.sendFX = fx.send;
 
     c2h.listen((msg, peerId) => {
+      this._lastSeen.set(peerId, Date.now());
       if (this.cb.onHostReceive) this.cb.onHostReceive(msg, peerId);
     });
     fx.listen((msg, peerId) => {
       if (this.cb.onRemoteFx) this.cb.onRemoteFx(msg, peerId);
     });
     this.room.onPeerJoin((peerId) => {
+      this._lastSeen.set(peerId, Date.now());
       if (this.cb.onPeerJoin) this.cb.onPeerJoin(peerId);
     });
     this.room.onPeerLeave((peerId) => {
+      this._lastSeen.delete(peerId);
       if (this.cb.onPeerLeave) this.cb.onPeerLeave(peerId);
     });
 
+    this._bindHeartbeat();
     this.updateDirectoryAd(adInfo);
     return this.provider.kind;
   }
@@ -269,7 +322,7 @@ export class IslandNet {
         seek.listen((_req, peerId) => sendAd(peerId));
         this.dirRoom.onPeerJoin((peerId) => sendAd(peerId));
         sendAd();
-        this.dirTimer = setInterval(() => sendAd(), 3500);
+        this.dirTimer = setInterval(() => sendAd(), 15000);
       } else if (this._dirPubSend) {
         this._dirPubSend({ ...this.dirAdPayload, ts: Date.now() });
       }
@@ -312,6 +365,10 @@ export class IslandNet {
       let settled = false;
       let helloTimer = null;
       let timeoutId = null;
+      this._cancelJoin = () => {
+        if (settled) return;
+        settled = true; clearInterval(helloTimer); clearTimeout(timeoutId); reject(new Error('cancelled'));
+      };
 
       this.room = this.provider.joinRoom({ appId: APP_ID }, `room-${code}`);
       const c2h = bindAction(this.room, 'c2h');
@@ -326,6 +383,7 @@ export class IslandNet {
         }
       };
 
+      this._sendHello = sendHello;
       this.room.onPeerJoin((peerId) => {
         sendHello(peerId);
       });
@@ -349,11 +407,12 @@ export class IslandNet {
           return;
         }
         if (msg && msg.t === 'state') {
-          this.hostPeerId = peerId;
+          this.hostPeerId = peerId; this._lastHostSeen = Date.now();
           if (!settled) {
             settled = true;
             clearInterval(helloTimer);
             clearTimeout(timeoutId);
+            this._cancelJoin = null;
             resolve({ kind: this.provider.kind, state: msg });
           }
           if (this.cb.onGuestState) this.cb.onGuestState(msg);
@@ -365,8 +424,9 @@ export class IslandNet {
         if (this.cb.onRemoteFx) this.cb.onRemoteFx(msg, peerId);
       });
 
+      this._bindHeartbeat();
       sendHello();
-      helloTimer = setInterval(() => sendHello(), 1200);
+      helloTimer = setInterval(() => sendHello(), 2500);
       timeoutId = setTimeout(() => {
         if (!settled) {
           settled = true;
@@ -445,6 +505,8 @@ export class IslandNet {
   }
 
   leaveAll() {
+    this._cancelJoin?.(); this._cancelJoin = null;
+    clearInterval(this._heartbeatTimer); this._heartbeatTimer = null; this._lastSeen.clear(); this._sendHeartbeat = null; this._sendHello = null;
     this._closeDirectory();
     if (this.room) {
       try {

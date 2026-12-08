@@ -78,6 +78,7 @@ class InselbauerApp {
     this.ghostGroup = new THREE.Group();
     this.mapLabelGroup = new THREE.Group();
     this.overviewResourceGroup = new THREE.Group();
+    this.overviewTileGroup = new THREE.Group();
     this.logHighlightGroup = new THREE.Group();
 
     this.hexMeshes = new Map(); // hexId -> Object3D
@@ -192,7 +193,7 @@ class InselbauerApp {
       this.exitGroup,
       this.colliderGroup,
       this.indicatorGroup,
-      this.ghostGroup, this.mapLabelGroup, this.overviewResourceGroup, this.logHighlightGroup
+      this.ghostGroup, this.mapLabelGroup, this.overviewResourceGroup, this.overviewTileGroup, this.logHighlightGroup
     );
     this.scene.add(this.boardGroup);
 
@@ -304,13 +305,13 @@ class InselbauerApp {
     const canvas = document.createElement('canvas');
     canvas.width = 512; canvas.height = 128;
     const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#fff8e7'; ctx.font = 'bold 64px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fff8e7'; ctx.font = 'bold 96px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.strokeStyle = '#172531'; ctx.lineWidth = 10; ctx.strokeText(text, 256, 65, 490);
     ctx.fillText(text, 256, 65, 490);
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     const sprite = new THREE.Mesh(new THREE.PlaneGeometry(width, width / 4), new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
-    sprite.rotation.x = -Math.PI / 2; sprite.rotation.z = Math.PI / 2;
+    sprite.rotation.x = -Math.PI / 2; sprite.rotation.z = -Math.PI / 2;
     sprite.position.set(x, y, z);
     group.add(sprite);
     return sprite;
@@ -320,16 +321,23 @@ class InselbauerApp {
     for (const group of [this.mapLabelGroup, this.overviewResourceGroup]) for (const label of [...group.children]) {
       label.geometry.dispose(); label.material.map.dispose(); label.material.dispose(); group.remove(label);
     }
+    for (const mesh of [...this.overviewTileGroup.children]) {
+      mesh.geometry.dispose(); mesh.material.dispose(); this.overviewTileGroup.remove(mesh);
+    }
     const resourceIcons = { holz: '🌲', lehm: '🧱', schaf: '🐑', weizen: '🌾', erz: '⛰', wueste: '☀' };
     for (const tile of this.boardConfig.tiles) {
-      const pos = this.getTokenWorldPos(tile.hexId);
-      this._mapLabel(resourceIcons[tile.resource], pos.x, pos.y + .5, pos.z, 3.2, this.overviewResourceGroup);
+      const slot = this.getModeData().hexes[tile.hexId];
+      const geometry = new THREE.CylinderGeometry(5.75, 5.75, .12, 6);
+      const plate = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: '#b8c2c7', transparent: true, opacity: .38, depthWrite: false }));
+      plate.position.set(slot.x, 3.1, slot.z); this.overviewTileGroup.add(plate);
+      this._mapLabel(resourceIcons[tile.resource], slot.x - 1.8, 3.25, slot.z, 8, this.overviewResourceGroup);
     }
     this.overviewResourceGroup.visible = Boolean(this.overviewMode);
+    this.overviewTileGroup.visible = Boolean(this.overviewMode);
     for (const harbor of this.getModeData().harbors || []) {
       const icons = { holz: '🌲', lehm: '🧱', schaf: '🐑', weizen: '🌾', erz: '⛰' };
       const text = harbor.type === '3:1' ? '3:1' : `${icons[harbor.type] || ''} 2:1`;
-      this._mapLabel(text, harbor.x, 3.3, harbor.z, harbor.type === '3:1' ? 3 : 4);
+      this._mapLabel(text, harbor.x * 1.055, 3.4, harbor.z * 1.055, harbor.type === '3:1' ? 7 : 9);
     }
 
   }
@@ -337,6 +345,8 @@ class InselbauerApp {
   setOverviewMode(enabled) {
     this.overviewMode = enabled;
     this.overviewResourceGroup.visible = enabled;
+    this.overviewTileGroup.visible = enabled;
+    this.hexGroup.visible = !enabled;
     this._overviewMaterials ||= new WeakMap();
     const groups = [this.hexGroup, this.assets.layouts.get(this.modeKey)];
     for (const group of groups) group?.traverse((mesh) => {
@@ -354,6 +364,10 @@ class InselbauerApp {
       mesh.material = enabled ? materials.muted : materials.original;
       mesh.castShadow = !enabled;
     });
+    if (this.boardConfig) {
+      for (const [hexId, mesh] of this.tokenMeshes) mesh.position.copy(this.getTokenWorldPos(hexId));
+      this.placeRobberAtHex(this.boardConfig.robberHexId, false);
+    }
   }
 
   highlightLogTarget(target) {
@@ -379,6 +393,7 @@ class InselbauerApp {
   getTokenWorldPos(hexId) {
     const mode = this.getModeData();
     const slot = mode.hexes[hexId];
+    if (this.overviewMode) return new THREE.Vector3(slot.x + 1.8, 3.25, slot.z);
     const tile = this.boardConfig.tiles[hexId];
     const anchor = this.assets.boardSlots.tokenAnchors[tile.resource];
     const vec = new THREE.Vector3(anchor[0], anchor[1], anchor[2]);

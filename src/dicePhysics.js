@@ -1062,6 +1062,8 @@
 
     applySettledSnapshot(values, heldMask, poses) {
       this._stopLoop();
+      this._pendingSettledCb = null;
+      this.dragState = null;
       this.mode = 'idle';
       this.cupVisible = false;
       this.cupAlpha = 0;
@@ -1071,6 +1073,7 @@
         d.exitedCup = true;
         d.vel = [0, 0, 0];
         d.angVel = [0, 0, 0];
+        d.visRelQ = [1, 0, 0, 0];
         if (heldMask) d.held = !!heldMask[i];
         if (poses && poses[i]) {
           d.pos = poses[i].pos.slice();
@@ -1219,6 +1222,9 @@
 
     // Convenience one-shot roll: load unheld dice into cup -> vigorous shake -> spill onto tray
     quickRoll(heldMask, shakeDurationSec = 0.45, onSettled, seed = null, targetValues = null) {
+      this.dragState = null;
+      this.accumDt = 0;
+      this.cupAngVel = [0, 0, 0];
       const effectiveSeed = typeof seed === 'number' ? seed : ((Math.random() * 0xFFFFFFFF) >>> 0);
       this._pendingSettledCb = onSettled || null;
       this.loadCup(heldMask, false, effectiveSeed);

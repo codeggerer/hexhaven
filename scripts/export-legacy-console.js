@@ -1,12 +1,10 @@
-// Paste this entire snippet into the HOST's Chrome/Edge DevTools console.
+// After locating the controller array, paste this snippet into the HOST's Chrome/Edge DevTools console.
 // Keep the game tab open. DevTools' queryObjects and copy helpers are required.
 {
-  const constructors = queryObjects(Function);
-  const Controller = constructors.find(fn => fn.prototype &&
-    typeof fn.prototype._mpBroadcastGameState === 'function' &&
-    typeof fn.prototype._executePhysicsRoll === 'function');
-  if (!Controller) throw new Error('Hexhaven controller not found. Run this in the game tab’s main console context.');
-  const host = queryObjects(Controller).find(controller => controller.state &&
+  // First follow the two queryObjects / Store as global variable steps in docs/RECOVERY.md.
+  const controllers = globalThis.hexhavenControllers || (typeof temp2 !== 'undefined' ? temp2 : null);
+  if (!Array.isArray(controllers)) throw new Error('First store the controller array as temp2 (see docs/RECOVERY.md).');
+  const host = controllers.find(controller => controller.state &&
     controller.isGameActive && (!controller.isOnline || controller.isNetHost));
   if (!host) throw new Error('No active host game found. Run this on the host’s game tab.');
   const backup = {

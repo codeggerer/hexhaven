@@ -206,6 +206,9 @@ export class GameController {
       overviewButton.setAttribute('aria-pressed', String(this.app.overviewMode));
     });
     document.querySelector('.utility-controls')?.appendChild(overviewButton);
+    window.addEventListener('pagehide', () => this._saveHostGameLocally());
+    window.addEventListener('online', () => this._retryReconnectNow());
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) this._retryReconnectNow(); });
     this._initBackupUI();
     this._bindUI();
     this._setupCardStageCallbacks();
@@ -282,6 +285,11 @@ export class GameController {
     };
   }
 
+  _saveHostGameLocally() {
+    if (!this.isGameActive || !this.state || this.isSandboxScenarioPreview || (this.isOnline && !this.isNetHost)) return;
+    try { localStorage.setItem('hexhaven.hostSave', this._exportGameBackup()); } catch { /* Export remains available if storage is full or disabled. */ }
+  }
+
   _exportGameBackup() {
     if (this.isOnline && !this.isNetHost) throw new Error('Only the host can export the full game.');
     return encodeBackup(createBackup(this.state, this.app.boardConfig, this.setupDraft));
@@ -348,6 +356,8 @@ export class GameController {
         const id = select.value; if (!id || this.mpColorToPeer.has(id)) return;
         clearTimeout(this._disconnectTimers.get(id)); this._waitingSeats.delete(id);
         const human = { peerId, colorId: id, name: this.state.players[id].name, isHost: false };
+        this.mpHumans = this.mpHumans.filter(person => person.colorId !== id);
+        for (const [token, person] of this._resumeSeats) if (person.colorId === id) this._resumeSeats.delete(token);
         this.mpHumans.push(human); if (request.token) this._resumeSeats.set(request.token, human);
         this.mpPeerToColor.set(peerId, id); this.mpColorToPeer.set(id, peerId); this.state.players[id].isBot = false;
         this._pendingSeatRequests.delete(peerId); this._cancelBot(); this._mpBroadcastGameState(null, peerId); this._mpBroadcastGameState(); this.renderAll(); this._renderRecoveryRequests(); this._maybeRunBotTurn();
@@ -1970,7 +1980,7 @@ export class GameController {
         this.mpView = null;
         this.openSetupModal();
         this._mpSetHubStatus(t('mpErrHostLeft'), true);
-        if (resumeCode) this._reconnectTimer = setTimeout(() => this._mpJoinByCode(resumeCode), 2500);
+        if (resumeCode) { this._reconnectCode = resumeCode; this._reconnectAttempt = 0; this._queueReconnect(); }
       },
     });
     return this.net;
@@ -2068,12 +2078,27 @@ export class GameController {
     }
   }
 
+  _queueReconnect() {
+    clearTimeout(this._reconnectTimer);
+    if (!this._reconnectCode) return;
+    const delay = Math.min(30000, 2500 * 2 ** (this._reconnectAttempt || 0));
+    this._reconnectAttempt = (this._reconnectAttempt || 0) + 1;
+    this._reconnectTimer = setTimeout(() => this._mpJoinByCode(this._reconnectCode), delay);
+  }
+
+  _retryReconnectNow() {
+    if (!this._reconnectCode || this._mpJoining) return;
+    clearTimeout(this._reconnectTimer); this._mpJoinByCode(this._reconnectCode);
+  }
+
   async _mpJoinByCode(explicitCode = null) {
+    if (this._mpJoining) return;
     const raw = String(explicitCode || document.getElementById('input-mp-join-code')?.value || '').replace(/\D/g, '');
     if (!/^\d{6}$/.test(raw)) {
       this._mpSetHubStatus(t('mpErrInvalidCode'), true);
       return;
     }
+    this._mpJoining = true;
     const name = this._mpGetSavedPlayerName();
     this._mpSetHubStatus(t('mpConnecting'), false);
     const joinBtn = document.getElementById('btn-mp-join');
@@ -2091,18 +2116,20 @@ export class GameController {
         localStorage.setItem('hexhaven.resumeRoom', JSON.stringify({ code: raw, savedAt: Date.now() }));
       } catch { /* Rejoin remains available within this page. */ }
       this._guestResumeToken = resumeToken;
-      const res = await n.joinRoomByCode(raw, name, 90000, resumeToken);
+      const res = await n.joinRoomByCode(raw, name, 12000, resumeToken);
       this.mpNetKind = res.kind;
       this.isOnline = true;
       this.isNetHost = false;
       this.mpRoomCode = raw;
-      this._mpSetHubStatus('', false);
-      this._mpHandleGuestState(res.state);
+      this._mpSetHubStatus(res.state.kind === 'seat_pending' ? 'Connected. Waiting for the host to assign your saved color.' : '', false);
+      this._reconnectCode = null; this._reconnectAttempt = 0;
     } catch (err) {
       const m = err?.message;
       const key = m === 'full' ? 'mpErrFull' : m === 'started' ? 'mpErrStarted' : 'mpErrTimeout';
       this._mpSetHubStatus(t(key), true);
+      if (this._reconnectCode) this._queueReconnect();
     } finally {
+      this._mpJoining = false;
       if (joinBtn) joinBtn.disabled = false;
       if (randBtn) randBtn.disabled = false;
     }
@@ -2130,7 +2157,7 @@ export class GameController {
   }
 
   _mpLeaveRoom() {
-    clearTimeout(this._reconnectTimer);
+    clearTimeout(this._reconnectTimer); this._reconnectCode = null;
     for (const timer of this._disconnectTimers.values()) clearTimeout(timer);
     this._disconnectTimers.clear(); this._waitingSeats.clear(); this._pendingSeatRequests.clear(); this._restoredRoom = false;
     document.getElementById('recovery-requests')?.classList.add('hidden');
@@ -2307,6 +2334,7 @@ export class GameController {
 
   _mpHandlePeerLeave(peerId) {
     if (!this.isNetHost || !peerId) return;
+    if (this._pendingSeatRequests.delete(peerId)) this._renderRecoveryRequests();
     if (this.mpView === 'lobby') {
       const idx = this.mpHumans.findIndex((h) => h.peerId === peerId);
       if (idx >= 0 && !this.mpHumans[idx].isHost) {
@@ -2368,6 +2396,7 @@ export class GameController {
       if (this._restoredRoom && this.isGameActive) {
         if (!this._pendingSeatRequests.has(peerId)) {
           this._pendingSeatRequests.set(peerId, { token, name: cleanName }); this._renderRecoveryRequests();
+          this.net.broadcastState({ kind: 'seat_pending', roomCode: this.mpRoomCode }, peerId);
         }
         return;
       }
@@ -2483,6 +2512,11 @@ export class GameController {
 
   async _mpHandleGuestState(msg) {
     if (!msg || this.isNetHost) return;
+    if (msg.kind === 'seat_pending') {
+      this.isOnline = true; this.isNetHost = false; this.mpView = 'pending'; this.mpRoomCode = msg.roomCode;
+      this._mpSetHubStatus('Connected. Waiting for the host to assign your saved color.', false);
+      return;
+    }
     if (msg.kind === 'game_state' && !this.isGameActive && msg.boardConfig && msg.state) {
       await this._mpHandleGuestState({ ...msg, kind: 'match_start', modeKey: msg.state.modeKey, resume: true });
       return;
@@ -2599,6 +2633,16 @@ export class GameController {
       }
       this.state = deserializeGameState(msg.state);
       this.state.modeData = this.app.getModeData();
+      if (msg.boardConfig) {
+        this.app.clearPlacedPieces(false);
+        for (const [id, road] of this.state.roads) this.app.animatePlaceRoad(road.playerId, id, false);
+        for (const [id, building] of this.state.settlements) {
+          if (building.kind === 'city') this.app.animateUpgradeCity(building.playerId, id, building.variant, false);
+          else this.app.animatePlaceSettlement(building.playerId, id, building.variant, false);
+        }
+        this.app.placeRobberAtHex(this.state.robberHexId, false);
+        this.app.setTokensHidden(!this.state.tokensRevealed);
+      }
       if (msg.ev) this._mpApplyRemoteEvent(msg.ev);
       if (msg.state.publicHistory) this.turnFeedGroups = structuredClone(msg.state.publicHistory);
       if (msg.liveTrade !== undefined) {
@@ -5580,7 +5624,7 @@ export class GameController {
       clearTimeout(this._autoSaveTimer);
       this._autoSaveTimer = setTimeout(() => {
         if (!this.isGameActive || !this.state) return;
-        try { localStorage.setItem('hexhaven.hostSave', this._exportGameBackup()); } catch { /* Export remains available if storage is full or disabled. */ }
+        this._saveHostGameLocally();
       }, 250);
     }
     const active = getActivePlayer(state);
@@ -6175,6 +6219,7 @@ export class GameController {
     });
     document.getElementById('btn-setup-back')?.addEventListener('click', () => {
       if (this.mpView === 'lobby') return;
+      if (this.mpView === 'pending') this._mpLeaveRoom();
       this.setupPlayTab = 'home';
       this._mpSetHubStatus('');
       this._renderSetupModal();

@@ -74,3 +74,9 @@ const { createBackup, encodeBackup, decodeBackup } = await import('../src/sessio
   assert.equal(decodeBackup(encodeBackup(legacy), slots).state.settlements.get(0).kind, 'city');
 }
 console.log('ALL IMPROVEMENT REGRESSION TESTS PASSED');
+const { roomConfig } = await import('../src/net.js');
+assert.equal(roomConfig({}).relayConfig.redundancy, 3);
+assert.deepEqual(roomConfig({ VITE_SIGNALING_RELAYS: '["wss://relay.example"]' }).relayConfig.urls, ['wss://relay.example']);
+assert.equal(roomConfig({ VITE_WEBRTC_ICE_SERVERS: '[{"urls":"turns:turn.example"}]' }).rtcConfig.iceCandidatePoolSize, 2);
+assert.throws(() => roomConfig({ VITE_SIGNALING_RELAYS: '["http://wrong.example"]' }), /wss/);
+console.log('NETWORK CONFIGURATION TESTS PASSED');

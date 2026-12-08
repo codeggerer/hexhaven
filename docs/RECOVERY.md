@@ -8,10 +8,34 @@ For an ordinary connection loss, a random seat credential is kept in the guest b
 
 ## Export from the older version
 
-On the **host's still-open game tab**, open Chrome or Edge DevTools → Console, choose the main page context, then paste the contents of [`scripts/export-legacy-console.js`](../scripts/export-legacy-console.js). It uses the console-only `queryObjects` helper to locate the existing controller even in the minified production bundle, and `copy` to put the Base64 save on the clipboard. It leaves the running game untouched. Paste that export into the new version's restore form. This helper needs the live game; it cannot recover state after the old host tab has closed.
+On the **host's still-open game tab**, open Chrome or Edge DevTools → Console and choose the main page context. The old bundle does not expose its game controller globally. Chrome's console-only `queryObjects` displays an array but returns `undefined`, so use these steps:
+
+1. Run `queryObjects(Function)`. Right-click the resulting array and choose **Store as global variable**. Chrome normally names it `temp1`.
+2. Run this command (replace `temp1` if Chrome chose a different name):
+
+   ```js
+   queryObjects(temp1.find(fn => fn.prototype &&
+     typeof fn.prototype._mpBroadcastGameState === 'function' &&
+     typeof fn.prototype._executePhysicsRoll === 'function'))
+   ```
+
+   Right-click the resulting controller array → **Store as global variable**. Chrome normally names it `temp2`. If it chose another name, run `globalThis.hexhavenControllers = YOUR_VARIABLE`.
+3. Paste the contents of [`scripts/export-legacy-console.js`](../scripts/export-legacy-console.js). It copies a complete Base64 host save to the clipboard. Paste it into the new version's restore form.
+
+This works with the minified production bundle because its prototype method names are preserved. It leaves the running game untouched. The helper needs the live game; it cannot recover state after the old host tab has closed.
 
 ## Network configuration
 
-The app pins Trystero 0.26.0, using its updated default Nostr relays, reconnection fixes and relay backoff. The protocol is isolated from older Hexhaven clients with a versioned app ID, so everyone in a room must use the same release. Failed signaling initialization is reported instead of silently turning an online room into a same-browser-only session. `npm run dev` on localhost uses BroadcastChannel for repeatable multi-tab testing.
+The app pins Trystero 0.26.0, using its updated default Nostr relays, reconnection fixes and relay backoff. The protocol is isolated from older Hexhaven clients with a versioned app ID, so everyone in a room must use the same release. Failed signaling initialization is reported instead of silently turning an online room into a same-browser-only session. Development and production both default to WebRTC, including localhost, so separate browsers can connect. For repeatable same-browser multi-tab tests only, development URLs can explicitly opt into `?transport=local` to use BroadcastChannel; that transport does not cross browser profiles.
 
 PokerChipApp's PeerJS transport was reviewed as a reference: its useful patterns are persistent identities, host-authoritative state, JOIN retries, visibility-based recovery and heartbeat/reconnect handling. Switching signaling providers alone cannot guarantee connectivity through cellular or restrictive NATs. A deployment can configure its own signaling endpoints and TURN infrastructure; public community relays have no uptime guarantee.
+
+The transport now checks application heartbeats every 5 seconds, retries guest reconnection with bounded backoff, and retries immediately on network-online or tab-visible events. A fresh host snapshot repairs board visuals missed during sleep. See [`.env.example`](../.env.example) for optional `VITE_SIGNALING_RELAYS` and `VITE_WEBRTC_ICE_SERVERS` deployment settings; these can point to controlled relays and TURN servers instead of relying entirely on community infrastructure.
+
+## Keyboard shortcuts
+
+Space rolls dice; 1/2/3 select road/settlement/city; 4 buys a development card; T opens trade; E ends the turn; Enter confirms a complete discard. In incoming trades, A accepts and D declines. Escape closes settings, saves or the active trade. Shortcuts respect text inputs, open dialogs and disabled actions.
+
+## Contrast verification
+
+Core muted text (`#c1cede`) against the lightest standard surface (`#384b64`) has a 5.58:1 contrast ratio. Chip artwork keeps the original numbers and pips, with dark red ink (`#821410`) against warm paper (`#fff2cf`), a 9.17:1 texture-color ratio. Neutral chip ink reaches 16.02:1. These are source color checks; lighting, distance and perspective affect actual 3D readability, so they are not a claim of whole-app WCAG conformance.

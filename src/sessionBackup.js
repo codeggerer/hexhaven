@@ -26,15 +26,18 @@ export function decodeBackup(text, boardSlots) {
   const s = raw.state, board = raw.boardConfig, mode = boardSlots.modes[s?.modeKey];
   const phases = ['determine_starter','founding_settlement','founding_road','roll','main','discard','robber_move','robber_steal','free_roads','year_of_plenty','monopoly','special_build','gameover'];
   if (!mode || !phases.includes(s.phase) || !Array.isArray(s.playerOrder) || s.playerOrder.length < 3 || s.playerOrder.length > 6 || new Set(s.playerOrder).size !== s.playerOrder.length || !Number.isInteger(s.activePlayerIndex) || s.activePlayerIndex < 0 || s.activePlayerIndex >= s.playerOrder.length || !Number.isInteger(s.turnNumber) || s.turnNumber < 1) throw new Error('Invalid game state.');
+  if (!Array.isArray(s.devDeck) || !Array.isArray(s.discardQueue) || !Array.isArray(s.founding?.order) || !s.bank || !['holz','lehm','schaf','weizen','erz'].every(r => Number.isInteger(s.bank[r]) && s.bank[r] >= 0)) throw new Error('Incomplete game state.');
   for (const id of s.playerOrder) {
     const player = s.players?.[id];
+    if (!Array.isArray(player?.availableSettlementVariants) || !Array.isArray(player?.availableCityVariants) || !Number.isInteger(player?.availableRoads)) throw new Error('Invalid piece inventory.');
     if (!boardSlots.playerColors[id] || !player || player.id !== id || !Array.isArray(player.devCards) || player.devCards.some(c => c.type === 'hidden') || !['holz','lehm','schaf','weizen','erz'].every(r => Number.isInteger(player.resources?.[r]) && player.resources[r] >= 0)) throw new Error('Save must contain complete host player hands.');
   }
   if (!board || !Array.isArray(board.tiles) || board.tiles.length !== mode.hexes.length || new Set(board.tiles.map(tile => tile.hexId)).size !== mode.hexes.length || board.tiles.some(tile => !mode.hexes[tile.hexId] || !['holz','lehm','schaf','weizen','erz','wueste'].includes(tile.resource)) || !mode.hexes[s.robberHexId]) throw new Error('Invalid board in save.');
   for (const [key, slots] of [['roads',mode.edges],['settlements',mode.vertices]]) {
     if (!(s[key] instanceof Map)) { if (!Array.isArray(s[key])) throw new Error('Invalid pieces in save.'); s[key] = new Map(s[key]); }
-    for (const [id, piece] of s[key]) if (!slots[id] || !s.players[piece.playerId]) throw new Error('Invalid piece location or owner.');
+    for (const [id, piece] of s[key]) if (!Number.isInteger(id) || !slots[id] || !s.players[piece.playerId] || (key === 'settlements' && (!['city','settlement'].includes(piece.kind) || !Number.isInteger(piece.variant) || piece.variant < 0 || piece.variant > (piece.kind === 'city' ? 3 : 4)))) throw new Error('Invalid piece location or owner.');
   }
+  if (s.discardQueue.some(entry => !s.players[entry.playerId] || !Number.isInteger(entry.required) || entry.required < 1)) throw new Error('Invalid discard queue.');
   s.modeData = mode; s.boardConfig = board; s.tileByHex = new Map(board.tiles.map(tile => [tile.hexId, tile]));
   return raw;
 }
