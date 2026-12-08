@@ -47,3 +47,5 @@ Detailed mapping of every pasted request: [request audit](docs/REQUEST_AUDIT.md)
 - [x] Host rule for full history versus current/previous-round history, including guest snapshot filtering
 - [x] Keyboard quantity selection for trading/discards and focus retention in blocking dialogs
 - [x] Reproducible browser and contrast regression commands
+
+- [x] Show board navigation hints only after keyboard use; hide hints/markers on pointer input

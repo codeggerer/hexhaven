@@ -2020,8 +2020,21 @@ class InselbauerApp {
     this.keyboardStatus.textContent = message;
   }
 
+  _setBoardKeyboardInput(active) {
+    this._boardKeyboardInput = active;
+    if (!this.keyboardStatus) return;
+    const visible = active && document.activeElement === this.renderer.domElement;
+    this.keyboardStatus.classList.toggle('hidden', !visible);
+    if (!visible) this._showKeyboardTarget(null);
+    else if (!this.keyboardTarget || this.keyboardTarget.tool !== this.activeTool) {
+      this._showKeyboardTarget(nextBoardTarget(this._keyboardTargets(), null, 'Home'));
+    }
+  }
+
   focusKeyboardBoard() {
+    this._boardKeyboardInput = true;
     this.renderer.domElement.focus({ preventScroll: true });
+    this._setBoardKeyboardInput(true);
     this._showKeyboardTarget(nextBoardTarget(this._keyboardTargets(), null, 'Home'));
   }
 
@@ -2233,8 +2246,11 @@ class InselbauerApp {
     canvas.tabIndex = 0; canvas.setAttribute('role', 'group'); canvas.setAttribute('aria-label', t('boardKeyboardLabel'));
     this.keyboardStatus = document.createElement('p'); this.keyboardStatus.className = 'board-keyboard-status hidden';
     this.keyboardStatus.setAttribute('role', 'status'); document.body.appendChild(this.keyboardStatus);
-    canvas.addEventListener('focus', () => { this.keyboardStatus.classList.remove('hidden'); this._showKeyboardTarget(nextBoardTarget(this._keyboardTargets(), null, 'Home')); });
-    canvas.addEventListener('blur', () => { this._showKeyboardTarget(null); this.keyboardStatus.classList.add('hidden'); });
+    // Pointer focus (including OrbitControls dragging) is not keyboard navigation.
+    window.addEventListener('keydown', event => { if (event.key === 'Tab') this._boardKeyboardInput = true; }, true);
+    for (const type of ['pointerdown', 'pointermove']) window.addEventListener(type, () => this._setBoardKeyboardInput(false), { capture: true, passive: true });
+    canvas.addEventListener('focus', () => this._setBoardKeyboardInput(Boolean(this._boardKeyboardInput)));
+    canvas.addEventListener('blur', () => this._setBoardKeyboardInput(false));
     canvas.addEventListener('keydown', event => {
       if (event.ctrlKey || event.metaKey || event.altKey || document.querySelector('.modal-backdrop:not(.hidden)')) return;
       if (this.isSandboxMode && ['0', '1', '2', '3', '4'].includes(event.key)) {
@@ -2243,8 +2259,12 @@ class InselbauerApp {
       }
       if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'Enter', 'Escape'].includes(event.key)) return;
       event.preventDefault(); event.stopPropagation();
+      if (event.key === 'Escape') { this._setBoardKeyboardInput(false); canvas.blur(); return; }
+      const hadKeyboardTarget = this._boardKeyboardInput && this.keyboardTarget?.tool === this.activeTool;
+      this._setBoardKeyboardInput(true);
       const targets = this._keyboardTargets();
-      if (event.key === 'Escape') { this._showKeyboardTarget(null); canvas.blur(); return; }
+      // First Enter after mouse use reveals the target; it must not place an unseen piece.
+      if (event.key === 'Enter' && !hadKeyboardTarget) return;
       const currentId = this.keyboardTarget?.tool === this.activeTool ? this.keyboardTarget.id : null;
       if (event.key === 'Enter') {
         const target = targets.find(target => target.id === currentId);
