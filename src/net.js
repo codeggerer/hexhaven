@@ -4,11 +4,11 @@
    - Offline / Same-origin fallback (Localhost / multi-tab testing): BroadcastChannel bus
    ============================================================================ */
 
-const APP_ID = 'islebuilder-p2p-room-v1';
+const APP_ID = 'hexhaven-p2p-room-v2';
 const PUBLIC_DIR_ROOM = 'islebuilder-public-directory-v1';
 const TRYSTERO_URLS = [
-  'https://esm.run/trystero@0.22.0',
-  'https://cdn.jsdelivr.net/npm/trystero@0.22.0/+esm',
+  'https://esm.run/trystero@0.26.0',
+  'https://cdn.jsdelivr.net/npm/trystero@0.26.0/+esm',
 ];
 
 function makePeerId() {
@@ -25,18 +25,21 @@ function createLocalBusProvider() {
   function joinRoom(_config, roomId) {
     const bc = hasBC ? new BroadcastChannel(`islebuilder_local_${roomId}`) : null;
     const peers = new Set();
+    const lastSeen = new Map();
     const joinCbs = new Set();
     const leaveCbs = new Set();
     const actionHandlers = new Map();
     let closed = false;
 
     const emitJoin = (pid) => {
+      lastSeen.set(pid, Date.now());
       if (!peers.has(pid)) {
         peers.add(pid);
         joinCbs.forEach((cb) => cb(pid));
       }
     };
     const emitLeave = (pid) => {
+      lastSeen.delete(pid);
       if (peers.delete(pid)) {
         leaveCbs.forEach((cb) => cb(pid));
       }
@@ -69,7 +72,10 @@ function createLocalBusProvider() {
 
     const heartbeat = bc
       ? setInterval(() => {
-          if (!closed) bc.postMessage({ sys: 'hello', from: localSelfId });
+          if (!closed) {
+            bc.postMessage({ sys: 'hello', from: localSelfId });
+            for (const [peerId, seen] of lastSeen) if (Date.now() - seen > 10000) emitLeave(peerId);
+          }
         }, 2200)
       : null;
 
@@ -131,7 +137,8 @@ async function resolveProvider() {
       (location.protocol === 'https:' || location.protocol === 'http:') &&
       (typeof navigator === 'undefined' || navigator.onLine !== false);
 
-    if (canTryRemote) {
+    const localDev = import.meta.env?.DEV && typeof location !== 'undefined' && ['localhost', '127.0.0.1'].includes(location.hostname);
+    if (canTryRemote && !localDev) {
       for (const url of TRYSTERO_URLS) {
         try {
           const mod = await Promise.race([
@@ -142,7 +149,16 @@ async function resolveProvider() {
             return {
               kind: 'online',
               selfId: mod.selfId || makePeerId(),
-              joinRoom: (cfg, id) => mod.joinRoom(cfg, id),
+              joinRoom: (cfg, id) => {
+                const room = mod.joinRoom({ ...cfg, relayConfig: { redundancy: 3 } }, id);
+                return {
+                  makeAction: (...args) => room.makeAction(...args),
+                  getPeers: () => room.getPeers(),
+                  onPeerJoin: (callback) => { room.onPeerJoin = callback; Object.keys(room.getPeers()).forEach(callback); },
+                  onPeerLeave: (callback) => { room.onPeerLeave = callback; },
+                  leave: () => room.leave(),
+                };
+              },
             };
           }
         } catch {
@@ -150,8 +166,9 @@ async function resolveProvider() {
         }
       }
     }
+    if (canTryRemote && !localDev) throw new Error('signaling_unavailable');
     return createLocalBusProvider();
-  })();
+  })().catch((error) => { cachedProviderPromise = null; throw error; });
   return cachedProviderPromise;
 }
 
@@ -284,7 +301,7 @@ export class IslandNet {
     }
   }
 
-  async joinRoomByCode(code, playerName, timeoutMs = 9500) {
+  async joinRoomByCode(code, playerName, timeoutMs = 9500, resumeToken = null) {
     this.leaveAll();
     await this.init();
     this.isHost = false;
@@ -305,7 +322,7 @@ export class IslandNet {
 
       const sendHello = (target) => {
         if (this.sendC2H) {
-          this.sendC2H({ t: 'hello', name: playerName, clientId: this.selfId }, target);
+          this.sendC2H({ t: 'hello', name: playerName, clientId: this.selfId, resumeToken }, target);
         }
       };
 
@@ -320,6 +337,7 @@ export class IslandNet {
       });
 
       h2c.listen((msg, peerId) => {
+        if (this.hostPeerId && peerId !== this.hostPeerId) return;
         if (msg && msg.t === 'reject') {
           if (!settled) {
             settled = true;
@@ -343,6 +361,7 @@ export class IslandNet {
       });
 
       fx.listen((msg, peerId) => {
+        if (peerId !== this.hostPeerId) return;
         if (this.cb.onRemoteFx) this.cb.onRemoteFx(msg, peerId);
       });
 
@@ -389,7 +408,7 @@ export class IslandNet {
         seek.send({ ask: 1 }, peerId);
       });
       seek.send({ ask: 1 });
-      const seekTimer = setInterval(() => seek.send({ ask: 1 }), 1000);
+      const seekTimer = setInterval(() => seek.send({ ask: 1 }), 2500);
       const timer = setTimeout(() => {
         if (!done) {
           done = true;

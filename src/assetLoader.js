@@ -267,7 +267,33 @@ export class AssetStore {
 
     for (const n of [2, 3, 4, 5, 6, 8, 9, 10, 11, 12]) {
       register(`Zahlenchip ${n}`, loadGLTF(`./assets/models/token_${n}.glb`).then((g) => {
-        this.tokens.set(n, configureStandardModel(g.scene));
+        const token = configureStandardModel(g.scene);
+        // Preserve the model's printed number and pips; strengthen their ink/paper contrast.
+        token.traverse((mesh) => {
+          if (!mesh.isMesh) return;
+          const materials = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map((original) => {
+            if (!original.map?.image) return original;
+            const material = original.clone();
+            const image = original.map.image;
+            const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height;
+            const ctx = canvas.getContext('2d'); ctx.drawImage(image, 0, 0);
+            const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            for (let i = 0; i < pixels.data.length; i += 4) {
+              const r = pixels.data[i], g = pixels.data[i + 1], b = pixels.data[i + 2];
+              const red = r > g * 1.35 && r > b * 1.2;
+              const coverage = Math.max(0, Math.min(1, 1 - g / 209));
+              pixels.data[i] = Math.round(255 + ((red ? 130 : 20) - 255) * coverage);
+              pixels.data[i + 1] = Math.round(242 + ((red ? 20 : 24) - 242) * coverage);
+              pixels.data[i + 2] = Math.round(207 + ((red ? 16 : 28) - 207) * coverage);
+            }
+            ctx.putImageData(pixels, 0, 0);
+            material.map = original.map.clone(); material.map.image = canvas; material.map.needsUpdate = true;
+            material.roughness = .9; material.metalness = 0; material.envMapIntensity = .2;
+            return material;
+          });
+          mesh.material = Array.isArray(mesh.material) ? materials : materials[0];
+        });
+        this.tokens.set(n, token);
       }));
     }
 

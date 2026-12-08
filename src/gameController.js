@@ -183,6 +183,7 @@ export class GameController {
     this.mpPeerToColor = new Map();
     this.mpColorToPeer = new Map();
     this.mpGuestInfo = null;
+    this._resumeSeats = new Map();
     this._tradeSeq = 0;
 
     this._initDiceEngine();
@@ -204,6 +205,14 @@ export class GameController {
     this._bindUI();
     this._setupCardStageCallbacks();
     this._checkUrlRoomInvite();
+    try {
+      const saved = JSON.parse(localStorage.getItem('hexhaven.resumeRoom') || 'null');
+      if (saved && /^\d{6}$/.test(saved.code) && Date.now() - saved.savedAt < 86400000 && !new URLSearchParams(location.search).has('room')) {
+        this.setupPlayTab = 'online'; document.getElementById('input-mp-join-code').value = saved.code;
+        document.getElementById('mp-code-panel').classList.remove('hidden');
+      }
+    } catch { /* Storage may be disabled. */ }
+
     this.openSetupModal();
   }
 
@@ -1809,6 +1818,7 @@ export class GameController {
       onRemoteFx: (fx, peerId) => this._mpHandleRemoteFx(fx, peerId),
       onHostLost: () => {
         if (!this.isOnline || this.isNetHost) return;
+        const resumeCode = this.mpRoomCode;
         this._mpLeaveRoom();
         this.isGameActive = false;
         this.state = null;
@@ -1819,6 +1829,7 @@ export class GameController {
         this.mpView = null;
         this.openSetupModal();
         this._mpSetHubStatus(t('mpErrHostLeft'), true);
+        if (resumeCode) this._reconnectTimer = setTimeout(() => this._mpJoinByCode(resumeCode), 2500);
       },
     });
     return this.net;
@@ -1931,7 +1942,15 @@ export class GameController {
     try {
       const n = this._ensureNet();
       await n.init();
-      const res = await n.joinRoomByCode(raw, name, 8500);
+      let resumeToken;
+      try { resumeToken = localStorage.getItem(`hexhaven.seat.${raw}`); } catch { /* Storage disabled. */ }
+      resumeToken ||= crypto.randomUUID();
+      try {
+        localStorage.setItem(`hexhaven.seat.${raw}`, resumeToken);
+        localStorage.setItem('hexhaven.resumeRoom', JSON.stringify({ code: raw, savedAt: Date.now() }));
+      } catch { /* Rejoin remains available within this page. */ }
+      this._guestResumeToken = resumeToken;
+      const res = await n.joinRoomByCode(raw, name, 12000, resumeToken);
       this.mpNetKind = res.kind;
       this.isOnline = true;
       this.isNetHost = false;
@@ -1970,6 +1989,7 @@ export class GameController {
   }
 
   _mpLeaveRoom() {
+    clearTimeout(this._reconnectTimer);
     if (this.net) {
       this.net.leaveAll();
     }
@@ -1980,6 +2000,7 @@ export class GameController {
     this.mpView = null;
     this.mpRoomCode = null;
     this.mpHumans = [];
+    this._resumeSeats.clear();
     this.mpPeerToColor.clear();
     this.mpColorToPeer.clear();
     this.mpGuestInfo = null;
@@ -2062,7 +2083,7 @@ export class GameController {
   _mpBroadcastGameState(ev = null, targetPeerId = null, extra = {}) {
     if (!this.isOnline || !this.isNetHost || !this.net || !this.state) return;
     for (const h of this.mpHumans) {
-      if (h.isHost || !h.peerId) continue;
+      if (h.isHost || !h.peerId || h.disconnected) continue;
       if (targetPeerId && h.peerId !== targetPeerId) continue;
       const colorId = this.mpPeerToColor.get(h.peerId) || h.colorId;
       this.net.broadcastState(
@@ -2156,9 +2177,9 @@ export class GameController {
       if (colorId && this.state.players[colorId]) {
         const p = this.state.players[colorId];
         p.isBot = true;
-        if (!p.name.includes('Bot')) p.name = `${p.name} (Bot)`;
+
         const idx = this.mpHumans.findIndex((h) => h.peerId === peerId);
-        if (idx >= 0) this.mpHumans.splice(idx, 1);
+        if (idx >= 0) this.mpHumans[idx].disconnected = true;
         this.mpPeerToColor.delete(peerId);
         this.mpColorToPeer.delete(colorId);
         this._mpBroadcastGameState();
@@ -2175,6 +2196,19 @@ export class GameController {
   _mpHandleHostReceive(msg, peerId) {
     if (!this.isNetHost || !msg) return;
     if (msg.t === 'hello') {
+      const token = typeof msg.resumeToken === 'string' && /^[a-f0-9-]{36}$/i.test(msg.resumeToken) ? msg.resumeToken : null;
+      const reserved = token && this._resumeSeats.get(token);
+      if (reserved && this.isGameActive && this.state?.players[reserved.colorId]) {
+        const oldPeer = reserved.peerId;
+        this.mpPeerToColor.delete(oldPeer);
+        reserved.peerId = peerId; reserved.disconnected = false;
+        this.mpPeerToColor.set(peerId, reserved.colorId); this.mpColorToPeer.set(reserved.colorId, peerId);
+        this.state.players[reserved.colorId].isBot = false;
+        this._cancelBot();
+        this._mpBroadcastGameState(null, peerId);
+        this.renderAll(); this._maybeRunBotTurn();
+        return;
+      }
       const existing = this.mpHumans.find((h) => h.peerId === peerId);
       const cleanName = sanitizePlayerName(msg.name, t('defaultPlayerName'));
       if (existing) {
@@ -2198,7 +2232,9 @@ export class GameController {
       }
       const used = new Set(this.mpHumans.map((h) => h.colorId));
       const nextColor = COLOR_ORDER.find((c) => !used.has(c)) || 'weiss';
-      this.mpHumans.push({ peerId, name: cleanName, colorId: nextColor, isHost: false });
+      const human = { peerId, name: cleanName, colorId: nextColor, isHost: false };
+      this.mpHumans.push(human);
+      if (token) this._resumeSeats.set(token, human);
       this._renderSetupModal();
       this._mpBroadcastLobby();
       return;
@@ -2297,6 +2333,10 @@ export class GameController {
 
   async _mpHandleGuestState(msg) {
     if (!msg || this.isNetHost) return;
+    if (msg.kind === 'game_state' && !this.isGameActive && msg.boardConfig && msg.state) {
+      await this._mpHandleGuestState({ ...msg, kind: 'match_start', modeKey: msg.state.modeKey, resume: true });
+      return;
+    }
     if (msg.kind === 'lobby') {
       const wasActive = this.isGameActive;
       if (wasActive) {
@@ -2364,8 +2404,8 @@ export class GameController {
 
       this.app.shuffleIsland(false, {
         boardConfig: msg.boardConfig,
-        animateIntro: true,
-        hideTokens: this.state.hideTokensInFounding,
+        animateIntro: !msg.resume,
+        hideTokens: !this.state.tokensRevealed,
         onIntroComplete: () => {
           if (!this.isGameActive || !this.state) return;
           this.isIntroAnimating = false;
@@ -2374,6 +2414,18 @@ export class GameController {
         },
       });
 
+      if (msg.resume) {
+        this.isIntroAnimating = false;
+        for (const [edgeId, road] of this.state.roads) this.app.animatePlaceRoad(road.playerId, edgeId, false);
+        for (const [vertexId, building] of this.state.settlements) {
+          if (building.kind === 'city') this.app.animateUpgradeCity(building.playerId, vertexId, building.variant, false);
+          else this.app.animatePlaceSettlement(building.playerId, vertexId, building.variant, false);
+        }
+        this.app.placeRobberAtHex(this.state.robberHexId, false);
+        this.turnFeedGroups = structuredClone(this.state.publicHistory || []);
+        this._mpSyncGuestPrompts();
+        this._mpApplyGuestLiveTrade(msg.liveTrade);
+      }
       this.app.setGameModeActive(true);
       if (this.diceEngine) this.diceEngine.resetBoard([3, 4]);
       this._syncToolForPhase();
@@ -2691,7 +2743,7 @@ export class GameController {
   _mpBroadcastPerPeerFx(buildPayloadForColorId) {
     if (!this.isOnline || !this.isNetHost || !this.net) return;
     for (const h of this.mpHumans) {
-      if (h.isHost || !h.peerId) continue;
+      if (h.isHost || !h.peerId || h.disconnected) continue;
       const colorId = this.mpPeerToColor.get(h.peerId) || h.colorId;
       this.net.broadcastFx(buildPayloadForColorId(colorId), h.peerId);
     }

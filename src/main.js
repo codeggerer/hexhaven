@@ -303,31 +303,28 @@ class InselbauerApp {
     const canvas = document.createElement('canvas');
     canvas.width = 512; canvas.height = 128;
     const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#fff8e7'; ctx.fillRect(0, 0, 512, 128);
-    ctx.strokeStyle = '#182333'; ctx.lineWidth = 8; ctx.strokeRect(4, 4, 504, 120);
-    ctx.fillStyle = '#182333'; ctx.font = 'bold 64px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fff8e7'; ctx.font = 'bold 64px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.strokeStyle = '#172531'; ctx.lineWidth = 10; ctx.strokeText(text, 256, 65, 490);
     ctx.fillText(text, 256, 65, 490);
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
-    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: false }));
-    sprite.position.set(x, y, z); sprite.scale.set(width, width / 4, 1); sprite.renderOrder = 8;
+    const sprite = new THREE.Mesh(new THREE.PlaneGeometry(width, width / 4), new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+    sprite.rotation.x = -Math.PI / 2; sprite.rotation.z = Math.PI / 2;
+    sprite.position.set(x, y, z);
     this.mapLabelGroup.add(sprite);
     return sprite;
   }
 
   _rebuildMapLabels(hideTokens = false) {
     for (const label of [...this.mapLabelGroup.children]) {
-      label.material.map.dispose(); label.material.dispose(); this.mapLabelGroup.remove(label);
+      label.geometry.dispose(); label.material.map.dispose(); label.material.dispose(); this.mapLabelGroup.remove(label);
     }
     for (const harbor of this.getModeData().harbors || []) {
-      const text = harbor.type === '3:1' ? '3:1' : `2:1 ${tRes(harbor.type).label}`;
-      this._mapLabel(text, harbor.x, 4.5, harbor.z, harbor.type === '3:1' ? 3.5 : 6);
+      const icons = { holz: '🌲', lehm: '🧱', schaf: '🐑', weizen: '🌾', erz: '⛰' };
+      const text = harbor.type === '3:1' ? '3:1' : `${icons[harbor.type] || ''} 2:1`;
+      this._mapLabel(text, harbor.x, 3.3, harbor.z, harbor.type === '3:1' ? 3 : 4);
     }
-    if (!hideTokens) for (const tile of this.boardConfig.tiles) {
-      if (!tile.token || tile.hexId === this.boardConfig.robberHexId) continue;
-      const pos = this.getTokenWorldPos(tile.hexId);
-      this._mapLabel(String(tile.token), pos.x, pos.y + .8, pos.z, 2.4);
-    }
+
   }
 
   setOverviewMode(enabled) {
@@ -2516,4 +2513,5 @@ class InselbauerApp {
   }
 }
 
-new InselbauerApp();
+const app = new InselbauerApp();
+if (import.meta.env.DEV) window.__hexhaven = app;
