@@ -337,7 +337,9 @@ class InselbauerApp {
     for (const harbor of this.getModeData().harbors || []) {
       const icons = { holz: '🌲', lehm: '🧱', schaf: '🐑', weizen: '🌾', erz: '⛰' };
       const text = harbor.type === '3:1' ? '3:1' : `${icons[harbor.type] || ''} 2:1`;
-      this._mapLabel(text, harbor.x * 1.055, 3.4, harbor.z * 1.055, harbor.type === '3:1' ? 7 : 9);
+      const distance = Math.hypot(harbor.x, harbor.z) || 1;
+      const outward = 6.5 / distance;
+      this._mapLabel(text, harbor.x * (1 + outward), 3.4, harbor.z * (1 + outward), harbor.type === '3:1' ? 7 : 9);
     }
 
   }
@@ -841,7 +843,8 @@ class InselbauerApp {
       }
     } else if (sandBot && !sandBot.classList.contains('hidden')) {
       const r = sandBot.getBoundingClientRect();
-      if (r.height > 0) bottomPx = Math.min(bottomPx, r.top - 14);
+      // A vertical tool rail occupies the left edge, not the bottom half of the board.
+      if (r.height > 0 && r.width >= r.height) bottomPx = Math.min(bottomPx, r.top - 14);
     }
 
     topPx = Math.min(vh * 0.28, Math.max(16, topPx));
@@ -899,25 +902,37 @@ class InselbauerApp {
     const elevSin = viewMode === 'top' ? 0.99999 : 0.75;
     const elevCos = viewMode === 'top' ? 0.0004 : 0.6614;
 
+    // Sandbox has two side rails; fit between them without changing gameplay framing.
+    const fitSandboxRails = this.isSandboxMode && !previewStage && window.innerWidth >= 960;
+    const leftRail = document.getElementById('hud-sandbox-bottom')?.getBoundingClientRect();
+    const rightRail = document.getElementById('sandbox-players-panel')?.getBoundingClientRect();
+    const safeLeft = fitSandboxRails ? (leftRail?.right || 0) + 16 : 0;
+    const safeRight = fitSandboxRails ? (rightRail?.left || window.innerWidth) - 16 : window.innerWidth;
+    const centerX = (safeLeft + safeRight) / window.innerWidth - 1;
+    const halfW = Math.max(.25, (safeRight - safeLeft) / window.innerWidth) * .96;
+    let xShift = 0;
     let d = 100;
     let zShift = 2.0;
     for (let it = 0; it < 14; it++) {
       let minY = Infinity;
       let maxY = -Infinity;
-      let maxAbsX = 0;
+      let maxAbsX = 0, minX = Infinity, maxX = -Infinity;
       for (const [px, py, pz] of pts) {
         const dy = py - 1.8;
         const dz = pz - zShift;
         const zc = d - dy * elevSin - dz * elevCos;
         const yc = dy * elevCos - dz * elevSin;
-        const nx = Math.abs(px) / (zc * tanHalfH);
+        const signedX = (px - xShift) / (zc * tanHalfH);
+        const nx = Math.abs(signedX);
+        minX = Math.min(minX, signedX); maxX = Math.max(maxX, signedX);
         const ny = yc / (zc * tanHalfV);
         if (ny < minY) minY = ny;
         if (ny > maxY) maxY = ny;
         if (nx > maxAbsX) maxAbsX = nx;
       }
       const curHalfH = (maxY - minY) * 0.5;
-      d *= Math.max(curHalfH / targetHalfH, maxAbsX / maxAbsLimit);
+      d *= Math.max(curHalfH / targetHalfH, fitSandboxRails ? (maxX - minX) / (2 * halfW) : maxAbsX / maxAbsLimit);
+      if (fitSandboxRails) xShift += ((minX + maxX) / 2 - centerX) * d * tanHalfH;
       const curCenter = (minY + maxY) * 0.5;
       zShift += ((ndcCenter - curCenter) * (d * tanHalfV)) / elevSin;
     }
@@ -926,8 +941,8 @@ class InselbauerApp {
     }
 
     this.camViewMode = viewMode;
-    const endPos = new THREE.Vector3(0, 1.8 + d * elevSin, zShift + d * elevCos);
-    const endTarget = new THREE.Vector3(0, 1.8, zShift);
+    const endPos = new THREE.Vector3(xShift, 1.8 + d * elevSin, zShift + d * elevCos);
+    const endTarget = new THREE.Vector3(xShift, 1.8, zShift);
     if (lerpDuration > 0 && !immediate) {
       this.camLerpAnim = {
         startPos: this.camera.position.clone(),

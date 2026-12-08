@@ -39,3 +39,13 @@ Space rolls dice; 1/2/3 select road/settlement/city; 4 buys a development card; 
 ## Contrast verification
 
 Core muted text (`#c1cede`) against the lightest standard surface (`#384b64`) has a 5.58:1 contrast ratio. Chip artwork keeps the original numbers and pips, with dark red ink (`#821410`) against warm paper (`#fff2cf`), a 9.17:1 texture-color ratio. Neutral chip ink reaches 16.02:1. These are source color checks; lighting, distance and perspective affect actual 3D readability, so they are not a claim of whole-app WCAG conformance.
+
+## Validation for this change
+
+- `npm test`: existing engine/bot simulations plus road continuation, concurrent discard validation, complete history, private-card redaction, credential rejoin, Unicode Base64 round trips, legacy array-map imports and transport configuration checks.
+- `npm run build`: production bundle generated successfully; Vite retains its existing large-chunk advisory.
+- Chromium integration: simultaneous human discard prompts, guest-first discard, page reload and complete seat/board restoration.
+- Chromium recovery integration: old-console controller discovery, Base64 import into a new room, host seat reassignment, local host autosave and settings scrolling at 200%.
+- Production preview: no sandbox entry point or developer application hook.
+- Live Nostr/WebRTC signaling: two disposable peers exchanged an authoritative state over the real pinned transport on localhost. This does not establish reliability on every NAT or cellular network.
+- Dice simulation: independent engines with different prior cup interactions produced matching seeded results and identical final host snapshots.

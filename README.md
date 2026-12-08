@@ -36,6 +36,12 @@ npm run build
 node scripts/test_game_engine.mjs
 ```
 
+## Development and recovery
+
+The **Sandbox · Dev** entry point is available only with `npm run dev`. Both development and production use WebRTC by default, including connections between separate browsers on the same device. Add `?transport=local` only for isolated same-browser multi-tab tests.
+
+Hosts can export, import, or recover their last locally saved game through **Settings → Save / restore game**. See [game recovery, the old-version console exporter, networking configuration and keyboard shortcuts](docs/RECOVERY.md).
+
 ## Project Structure
 
 - `index.html` — Application shell, lobby/match setup, settings, and tabletop HUD overlays
