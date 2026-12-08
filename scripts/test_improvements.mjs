@@ -80,3 +80,23 @@ assert.deepEqual(roomConfig({ VITE_SIGNALING_RELAYS: '["wss://relay.example"]' }
 assert.equal(roomConfig({ VITE_WEBRTC_ICE_SERVERS: '[{"urls":"turns:turn.example"}]' }).rtcConfig.iceCandidatePoolSize, 2);
 assert.throws(() => roomConfig({ VITE_SIGNALING_RELAYS: '["http://wrong.example"]' }), /wss/);
 console.log('NETWORK CONFIGURATION TESTS PASSED');
+
+const { encodeVerifiedBackup, decodeVerifiedBackup } = await import('../src/sessionBackup.js');
+const oldSave = JSON.parse(fs.readFileSync(new URL('./fixtures/legacy-host-save.json', import.meta.url)));
+// This fixture was produced with the unmodified upstream game engine during discard.
+// Compare the entire persisted state, not just a few visible fields.
+const oldRestored = await decodeVerifiedBackup(encodeBackup(oldSave), slots);
+assert.equal(oldRestored.integrityVerified, false);
+assert.deepEqual(createBackup(oldRestored.state, oldRestored.boardConfig, oldRestored.setupDraft).state, oldSave.state);
+assert.deepEqual(oldRestored.boardConfig, oldSave.boardConfig);
+assert.equal(oldRestored.state.players.blau.devCards[0].type, 'vp');
+assert.equal(oldRestored.state.phase, 'discard');
+const checkedExport = await encodeVerifiedBackup(oldSave);
+const checkedImport = await decodeVerifiedBackup(checkedExport, slots);
+assert.equal(checkedImport.integrityVerified, true);
+assert.deepEqual(createBackup(checkedImport.state, checkedImport.boardConfig, checkedImport.setupDraft).state, oldSave.state);
+const damaged = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(checkedExport), char => char.charCodeAt(0))));
+damaged.state.players.rot.resources.holz += 1;
+await assert.rejects(() => decodeVerifiedBackup(encodeBackup(damaged), slots), /integrity check failed/);
+await assert.rejects(() => decodeVerifiedBackup(checkedExport.slice(0, -20), slots), /Invalid save/);
+console.log('UPSTREAM LEGACY SAVE AND SHA-256 INTEGRITY TESTS PASSED');

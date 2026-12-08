@@ -1,6 +1,6 @@
 # Save and recover a game
 
-In Settings → **Save / restore game**, the host can export the complete game as Base64, copy it, or download a text file. The latest host game is also saved locally after state changes. Saves include private resource hands, development cards, board placement, founding progress, robber/discard phases, scores and logs. They do not include an in-flight trade offer or dice animation.
+In Settings → **Save / restore game**, the host can export the complete game as Base64, copy it, or download a text file. The latest host game is also saved locally after state changes. Explicit exports include a SHA-256 checksum, which import verifies before replacing the game; earlier saves without a checksum remain supported. Saves include private resource hands, development cards, board placement, founding progress, robber/discard phases, scores and logs. They do not include an in-flight trade offer or dice animation.
 
 To restore, paste the Base64 or upload the export file, choose the host's saved color, and click **Restore into a new room**. **Load last locally saved host game** loads the last automatic backup into the same form. A new room code appears on the host's board. Share it with the other players. Each arriving player appears in the host's recovery panel; select their original color and assign the seat. No game resources or cards are reset. The host can also assign an original bot's seat to a person.
 
@@ -20,7 +20,7 @@ On the **host's still-open game tab**, open Chrome or Edge DevTools → Console 
    ```
 
    Right-click the resulting controller array → **Store as global variable**. Chrome normally names it `temp2`. If it chose another name, run `globalThis.hexhavenControllers = YOUR_VARIABLE`.
-3. Paste the contents of [`scripts/export-legacy-console.js`](../scripts/export-legacy-console.js). It copies a complete Base64 host save to the clipboard. Paste it into the new version's restore form.
+3. Paste the contents of [`scripts/export-legacy-console.js`](../scripts/export-legacy-console.js). The revised helper requests a text-file download, adds a SHA-256 checksum, verifies the Base64 round trip, and copies the save to the clipboard. Check that the file exists in your Downloads folder, then paste or upload it into the new version's restore form. If you already exported with the earlier clipboard-only helper, that save remains supported.
 
 This works with the minified production bundle because its prototype method names are preserved. It leaves the running game untouched. The helper needs the live game; it cannot recover state after the old host tab has closed.
 
@@ -28,7 +28,7 @@ This works with the minified production bundle because its prototype method name
 
 The app pins Trystero 0.26.0, using its updated default Nostr relays, reconnection fixes and relay backoff. The protocol is isolated from older Hexhaven clients with a versioned app ID, so everyone in a room must use the same release. Failed signaling initialization is reported instead of silently turning an online room into a same-browser-only session. Development and production both default to WebRTC, including localhost, so separate browsers can connect. For repeatable same-browser multi-tab tests only, development URLs can explicitly opt into `?transport=local` to use BroadcastChannel; that transport does not cross browser profiles.
 
-PokerChipApp's PeerJS transport was reviewed as a reference: its useful patterns are persistent identities, host-authoritative state, JOIN retries, visibility-based recovery and heartbeat/reconnect handling. Switching signaling providers alone cannot guarantee connectivity through cellular or restrictive NATs. A deployment can configure its own signaling endpoints and TURN infrastructure; public community relays have no uptime guarantee.
+[PokerChips](https://github.com/RythenGlyth/PokerChips)' PeerJS transport was reviewed as a reference: its useful patterns are persistent identities, host-authoritative state, JOIN retries, visibility-based recovery and heartbeat/reconnect handling. Switching signaling providers alone cannot guarantee connectivity through cellular or restrictive NATs. A deployment can configure its own signaling endpoints and TURN infrastructure; public community relays have no uptime guarantee.
 
 The transport now checks application heartbeats every 5 seconds, retries guest reconnection with bounded backoff, and retries immediately on network-online or tab-visible events. A fresh host snapshot repairs board visuals missed during sleep. See [`.env.example`](../.env.example) for optional `VITE_SIGNALING_RELAYS` and `VITE_WEBRTC_ICE_SERVERS` deployment settings; these can point to controlled relays and TURN servers instead of relying entirely on community infrastructure.
 
@@ -49,3 +49,9 @@ Core muted text (`#c1cede`) against the lightest standard surface (`#384b64`) ha
 - Production preview: no sandbox entry point or developer application hook.
 - Live Nostr/WebRTC signaling: two disposable peers exchanged an authoritative state over the real pinned transport on localhost. This does not establish reliability on every NAT or cellular network.
 - Dice simulation: independent engines with different prior cup interactions produced matching seeded results and identical final host snapshots.
+
+## Before closing the old host tab
+
+Do not rely only on a clipboard value. Keep a downloaded save outside the browser, import it in the new version, and compare the board, player hands/development cards and current turn/phase. Confirm returning players can reclaim their seats. Only then close the old host tab. A successful checksum check establishes that the saved payload has not changed; it cannot guarantee correctness of every game state or network connection.
+
+For the implementation status of every original suggestion, see [the request audit](REQUEST_AUDIT.md). Some optional/scoped suggestions remain open rather than being marked complete.

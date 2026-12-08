@@ -1,4 +1,4 @@
-import { createBackup, encodeBackup, decodeBackup } from './sessionBackup.js';
+import { createBackup, encodeBackup, encodeVerifiedBackup, decodeVerifiedBackup } from './sessionBackup.js';
 // Game Controller für Phase 2: Startwurf, Fragezeichen-Aufdecken, 2W6-Fokuswürfel, 15s-Handel & Bot-KI
 import { DicePhysicsEngine } from './dicePhysics.js';
 import { playDiceImpact, playRobberThud, playToneChime, setSoundEnabled, isSoundEnabled } from './sound.js';
@@ -256,8 +256,13 @@ export class GameController {
       modal.classList.remove('hidden'); status(this.isNetHost && this.mpRoomCode ? `Room: ${this.mpRoomCode}` : '');
     });
     document.getElementById('btn-close-save').onclick = () => modal.classList.add('hidden');
-    document.getElementById('btn-export-save').onclick = () => {
-      try { data.value = this._exportGameBackup(); status('Full host save exported. Copy it or download the file.'); } catch (error) { status(error.message); }
+    document.getElementById('btn-export-save').onclick = async () => {
+      try {
+        if (this.isOnline && !this.isNetHost) throw new Error('Only the host can export the full game.');
+        data.value = await encodeVerifiedBackup(createBackup(this.state, this.app.boardConfig, this.setupDraft));
+        await decodeVerifiedBackup(data.value, this.app.assets.boardSlots);
+        status('Export generated and SHA-256 verified. Download the file and verify a restore before closing the old host tab.');
+      } catch (error) { status(error.message); }
     };
     document.getElementById('btn-copy-save').onclick = async () => {
       try { await navigator.clipboard.writeText(data.value); status('Copied.'); }
@@ -297,12 +302,13 @@ export class GameController {
 
   async _restoreGameBackup(text, hostColor) {
     if (!this.app.assetsReady) await this.app.assetsReadyPromise;
-    const backup = decodeBackup(text, this.app.assets.boardSlots);
+    const backup = await decodeVerifiedBackup(text, this.app.assets.boardSlots);
     if (!backup.state.players[hostColor]) throw new Error('Choose a color present in the saved game.');
     if (!this.app.assetsReady) await this.app.assetsReadyPromise;
     this._cancelBot(); this._stopTurnTimer(); this._closeTradeUI(); this._mpLeaveRoom();
     const net = this._ensureNet(), code = net.generateRoomCode();
     await net.hostRoom(code);
+    this._restoredBackupInfo = { turn: backup.state.turnNumber, phase: backup.state.phase, integrityVerified: backup.integrityVerified };
     this.state = backup.state; this.state.players[hostColor].isBot = false;
     this.setupDraft = { ...this.setupDraft, ...backup.setupDraft, modeKey: this.state.modeKey,
       slots: this.state.playerOrder.map(id => ({ id, name: this.state.players[id].name, isBot: this.state.players[id].isBot })) };
@@ -343,7 +349,8 @@ export class GameController {
     const panel = document.getElementById('recovery-requests'); if (!panel) return;
     const requests = [...this._pendingSeatRequests.entries()];
     panel.classList.toggle('hidden', !this.isNetHost || (!requests.length && !this._restoredRoom));
-    panel.innerHTML = `<strong>Restored room: ${this._escapeHtml(this.mpRoomCode)}</strong><p>Share the room code. Assign each returning player a color below. Waiting seats become bots after 60 seconds and can still be reclaimed.</p>`;
+    const receipt = this._restoredBackupInfo;
+    panel.innerHTML = `<strong>Restored room: ${this._escapeHtml(this.mpRoomCode)}</strong>${receipt ? `<p>Imported turn ${receipt.turn} · ${this._escapeHtml(receipt.phase)} · ${receipt.integrityVerified ? 'SHA-256 verified' : 'Legacy save without checksum'}. Compare the board and private hands before closing the old host tab.</p>` : ''}<p>Share the room code. Assign each returning player a color below. Waiting seats become bots after 60 seconds and can still be reclaimed.</p>`;
     for (const [peerId, request] of requests) {
       const row = document.createElement('div'); row.className = 'recovery-row';
       const label = document.createElement('span'); label.textContent = request.name;

@@ -1,0 +1,809 @@
+{
+  "format": "hexhaven-host-save",
+  "version": 1,
+  "savedAt": "2026-12-08T19:00:00.000Z",
+  "boardConfig": {
+    "modeKey": "3-4",
+    "robberHexId": 0,
+    "tiles": [
+      {
+        "hexId": 0,
+        "resource": "wueste",
+        "token": null,
+        "rotationY": 0
+      },
+      {
+        "hexId": 1,
+        "resource": "lehm",
+        "token": 8,
+        "rotationY": 0
+      },
+      {
+        "hexId": 2,
+        "resource": "schaf",
+        "token": 5,
+        "rotationY": 0
+      },
+      {
+        "hexId": 3,
+        "resource": "weizen",
+        "token": 9,
+        "rotationY": 0
+      },
+      {
+        "hexId": 4,
+        "resource": "erz",
+        "token": 10,
+        "rotationY": 0
+      },
+      {
+        "hexId": 5,
+        "resource": "holz",
+        "token": 6,
+        "rotationY": 0
+      },
+      {
+        "hexId": 6,
+        "resource": "lehm",
+        "token": 8,
+        "rotationY": 0
+      },
+      {
+        "hexId": 7,
+        "resource": "schaf",
+        "token": 5,
+        "rotationY": 0
+      },
+      {
+        "hexId": 8,
+        "resource": "weizen",
+        "token": 9,
+        "rotationY": 0
+      },
+      {
+        "hexId": 9,
+        "resource": "erz",
+        "token": 10,
+        "rotationY": 0
+      },
+      {
+        "hexId": 10,
+        "resource": "holz",
+        "token": 6,
+        "rotationY": 0
+      },
+      {
+        "hexId": 11,
+        "resource": "lehm",
+        "token": 8,
+        "rotationY": 0
+      },
+      {
+        "hexId": 12,
+        "resource": "schaf",
+        "token": 5,
+        "rotationY": 0
+      },
+      {
+        "hexId": 13,
+        "resource": "weizen",
+        "token": 9,
+        "rotationY": 0
+      },
+      {
+        "hexId": 14,
+        "resource": "erz",
+        "token": 10,
+        "rotationY": 0
+      },
+      {
+        "hexId": 15,
+        "resource": "holz",
+        "token": 6,
+        "rotationY": 0
+      },
+      {
+        "hexId": 16,
+        "resource": "lehm",
+        "token": 8,
+        "rotationY": 0
+      },
+      {
+        "hexId": 17,
+        "resource": "schaf",
+        "token": 5,
+        "rotationY": 0
+      },
+      {
+        "hexId": 18,
+        "resource": "weizen",
+        "token": 9,
+        "rotationY": 0
+      }
+    ]
+  },
+  "setupDraft": {
+    "modeKey": "3-4",
+    "slots": [
+      {
+        "id": "rot",
+        "name": "Jörg 🧱",
+        "isBot": false
+      },
+      {
+        "id": "blau",
+        "name": "Blue",
+        "isBot": false
+      },
+      {
+        "id": "gelb",
+        "name": "Yellow",
+        "isBot": true
+      }
+    ]
+  },
+  "state": {
+    "modeKey": "3-4",
+    "boardConfig": {
+      "modeKey": "3-4",
+      "robberHexId": 0,
+      "tiles": [
+        {
+          "hexId": 0,
+          "resource": "wueste",
+          "token": null,
+          "rotationY": 0
+        },
+        {
+          "hexId": 1,
+          "resource": "lehm",
+          "token": 8,
+          "rotationY": 0
+        },
+        {
+          "hexId": 2,
+          "resource": "schaf",
+          "token": 5,
+          "rotationY": 0
+        },
+        {
+          "hexId": 3,
+          "resource": "weizen",
+          "token": 9,
+          "rotationY": 0
+        },
+        {
+          "hexId": 4,
+          "resource": "erz",
+          "token": 10,
+          "rotationY": 0
+        },
+        {
+          "hexId": 5,
+          "resource": "holz",
+          "token": 6,
+          "rotationY": 0
+        },
+        {
+          "hexId": 6,
+          "resource": "lehm",
+          "token": 8,
+          "rotationY": 0
+        },
+        {
+          "hexId": 7,
+          "resource": "schaf",
+          "token": 5,
+          "rotationY": 0
+        },
+        {
+          "hexId": 8,
+          "resource": "weizen",
+          "token": 9,
+          "rotationY": 0
+        },
+        {
+          "hexId": 9,
+          "resource": "erz",
+          "token": 10,
+          "rotationY": 0
+        },
+        {
+          "hexId": 10,
+          "resource": "holz",
+          "token": 6,
+          "rotationY": 0
+        },
+        {
+          "hexId": 11,
+          "resource": "lehm",
+          "token": 8,
+          "rotationY": 0
+        },
+        {
+          "hexId": 12,
+          "resource": "schaf",
+          "token": 5,
+          "rotationY": 0
+        },
+        {
+          "hexId": 13,
+          "resource": "weizen",
+          "token": 9,
+          "rotationY": 0
+        },
+        {
+          "hexId": 14,
+          "resource": "erz",
+          "token": 10,
+          "rotationY": 0
+        },
+        {
+          "hexId": 15,
+          "resource": "holz",
+          "token": 6,
+          "rotationY": 0
+        },
+        {
+          "hexId": 16,
+          "resource": "lehm",
+          "token": 8,
+          "rotationY": 0
+        },
+        {
+          "hexId": 17,
+          "resource": "schaf",
+          "token": 5,
+          "rotationY": 0
+        },
+        {
+          "hexId": 18,
+          "resource": "weizen",
+          "token": 9,
+          "rotationY": 0
+        }
+      ]
+    },
+    "playerOrder": [
+      "rot",
+      "blau",
+      "gelb"
+    ],
+    "players": {
+      "rot": {
+        "id": "rot",
+        "name": "Jörg 🧱",
+        "hex": "#C91A09",
+        "isBot": false,
+        "availableRoads": 13,
+        "availableSettlementVariants": [
+          2,
+          3,
+          4
+        ],
+        "availableCityVariants": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "resources": {
+          "holz": 8,
+          "lehm": 3,
+          "schaf": 2,
+          "weizen": 2,
+          "erz": 1
+        },
+        "devCards": [],
+        "knightsPlayed": 0,
+        "roadLength": 1
+      },
+      "blau": {
+        "id": "blau",
+        "name": "Blue",
+        "hex": "#0055BF",
+        "isBot": false,
+        "availableRoads": 13,
+        "availableSettlementVariants": [
+          2,
+          3,
+          4
+        ],
+        "availableCityVariants": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "resources": {
+          "holz": 8,
+          "lehm": 3,
+          "schaf": 2,
+          "weizen": 2,
+          "erz": 1
+        },
+        "devCards": [
+          {
+            "id": "legacy-secret",
+            "type": "vp",
+            "boughtTurn": 0
+          }
+        ],
+        "knightsPlayed": 0,
+        "roadLength": 2
+      },
+      "gelb": {
+        "id": "gelb",
+        "name": "Yellow",
+        "hex": "#F2CD37",
+        "isBot": true,
+        "availableRoads": 13,
+        "availableSettlementVariants": [
+          2,
+          3,
+          4
+        ],
+        "availableCityVariants": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "resources": {
+          "holz": 8,
+          "lehm": 3,
+          "schaf": 2,
+          "weizen": 2,
+          "erz": 1
+        },
+        "devCards": [],
+        "knightsPlayed": 0,
+        "roadLength": 1
+      }
+    },
+    "settlements": {
+      "$map": [
+        [
+          0,
+          {
+            "playerId": "rot",
+            "variant": 0,
+            "kind": "settlement"
+          }
+        ],
+        [
+          2,
+          {
+            "playerId": "blau",
+            "variant": 0,
+            "kind": "settlement"
+          }
+        ],
+        [
+          4,
+          {
+            "playerId": "gelb",
+            "variant": 0,
+            "kind": "settlement"
+          }
+        ],
+        [
+          6,
+          {
+            "playerId": "gelb",
+            "variant": 1,
+            "kind": "settlement"
+          }
+        ],
+        [
+          8,
+          {
+            "playerId": "blau",
+            "variant": 1,
+            "kind": "settlement"
+          }
+        ],
+        [
+          10,
+          {
+            "playerId": "rot",
+            "variant": 1,
+            "kind": "settlement"
+          }
+        ]
+      ]
+    },
+    "roads": {
+      "$map": [
+        [
+          0,
+          {
+            "playerId": "rot"
+          }
+        ],
+        [
+          3,
+          {
+            "playerId": "blau"
+          }
+        ],
+        [
+          2,
+          {
+            "playerId": "gelb"
+          }
+        ],
+        [
+          9,
+          {
+            "playerId": "gelb"
+          }
+        ],
+        [
+          5,
+          {
+            "playerId": "blau"
+          }
+        ],
+        [
+          8,
+          {
+            "playerId": "rot"
+          }
+        ]
+      ]
+    },
+    "robberHexId": 0,
+    "bank": {
+      "holz": 19,
+      "lehm": 18,
+      "schaf": 17,
+      "weizen": 17,
+      "erz": 19
+    },
+    "devDeck": [
+      "knight",
+      "knight",
+      "vp",
+      "knight",
+      "knight",
+      "roadBuilding",
+      "monopoly",
+      "knight",
+      "monopoly",
+      "vp",
+      "vp",
+      "knight",
+      "roadBuilding",
+      "yearOfPlenty",
+      "vp",
+      "vp",
+      "knight",
+      "yearOfPlenty",
+      "knight",
+      "knight",
+      "knight",
+      "knight",
+      "knight",
+      "knight",
+      "knight"
+    ],
+    "turnNumber": 1,
+    "activePlayerIndex": 0,
+    "phase": "discard",
+    "hideTokensInFounding": true,
+    "tokensRevealed": true,
+    "starterRoll": {
+      "contenders": [
+        "rot",
+        "blau",
+        "gelb"
+      ],
+      "scores": {
+        "rot": 12,
+        "blau": 4,
+        "gelb": 2
+      },
+      "round": 1,
+      "index": 3,
+      "lastTieNotice": ""
+    },
+    "returnPhaseAfterRobber": "main",
+    "founding": {
+      "order": [
+        "rot",
+        "blau",
+        "gelb",
+        "gelb",
+        "blau",
+        "rot"
+      ],
+      "index": 6,
+      "pendingVertexId": null
+    },
+    "discardQueue": [
+      {
+        "playerId": "rot",
+        "required": 8
+      },
+      {
+        "playerId": "blau",
+        "required": 8
+      },
+      {
+        "playerId": "gelb",
+        "required": 8
+      }
+    ],
+    "freeRoadsRemaining": 0,
+    "playedDevThisTurn": false,
+    "botTradeAttemptsThisTurn": 0,
+    "botDifficulty": "medium",
+    "lastDice": {
+      "d1": 3,
+      "d2": 4,
+      "sum": 7
+    },
+    "longestRoadPlayerId": null,
+    "longestRoadLength": 0,
+    "largestArmyPlayerId": null,
+    "largestArmyCount": 0,
+    "specialBuildQueue": [],
+    "specialBuildIndex": 0,
+    "useSpecialBuildPhase": false,
+    "friendlyRobber": false,
+    "hideBankCounts": false,
+    "discardLimit": 7,
+    "turnTimerSec": 0,
+    "winVp": 10,
+    "winnerId": null,
+    "stats": {
+      "startedAtMs": 1796760331342,
+      "endedAtMs": null,
+      "diceCounts": {
+        "2": 0,
+        "3": 0,
+        "4": 0,
+        "5": 0,
+        "6": 0,
+        "7": 1,
+        "8": 0,
+        "9": 0,
+        "10": 0,
+        "11": 0,
+        "12": 0
+      },
+      "perPlayer": {
+        "rot": {
+          "resourcesGained": 0,
+          "diceGained": 0,
+          "byRes": {
+            "holz": 0,
+            "lehm": 0,
+            "schaf": 0,
+            "weizen": 0,
+            "erz": 0
+          },
+          "robberGained": 0,
+          "robberLost": 0,
+          "monoLost": 0,
+          "devResGained": 0,
+          "tradeGained": 0,
+          "tradeGiven": 0,
+          "playerTradesCount": 0,
+          "bankTradesCount": 0,
+          "roadsBuilt": 2,
+          "settlementsBuilt": 2,
+          "citiesBuilt": 0,
+          "devCardsBought": 0,
+          "devCardsPlayed": 0,
+          "progressPlayed": 0,
+          "lostToSeven": 0,
+          "turnCount": 0,
+          "totalTurnMs": 0
+        },
+        "blau": {
+          "resourcesGained": 0,
+          "diceGained": 0,
+          "byRes": {
+            "holz": 0,
+            "lehm": 0,
+            "schaf": 0,
+            "weizen": 0,
+            "erz": 0
+          },
+          "robberGained": 0,
+          "robberLost": 0,
+          "monoLost": 0,
+          "devResGained": 0,
+          "tradeGained": 0,
+          "tradeGiven": 0,
+          "playerTradesCount": 0,
+          "bankTradesCount": 0,
+          "roadsBuilt": 2,
+          "settlementsBuilt": 2,
+          "citiesBuilt": 0,
+          "devCardsBought": 0,
+          "devCardsPlayed": 0,
+          "progressPlayed": 0,
+          "lostToSeven": 0,
+          "turnCount": 0,
+          "totalTurnMs": 0
+        },
+        "gelb": {
+          "resourcesGained": 0,
+          "diceGained": 0,
+          "byRes": {
+            "holz": 0,
+            "lehm": 0,
+            "schaf": 0,
+            "weizen": 0,
+            "erz": 0
+          },
+          "robberGained": 0,
+          "robberLost": 0,
+          "monoLost": 0,
+          "devResGained": 0,
+          "tradeGained": 0,
+          "tradeGiven": 0,
+          "playerTradesCount": 0,
+          "bankTradesCount": 0,
+          "roadsBuilt": 2,
+          "settlementsBuilt": 2,
+          "citiesBuilt": 0,
+          "devCardsBought": 0,
+          "devCardsPlayed": 0,
+          "progressPlayed": 0,
+          "lostToSeven": 0,
+          "turnCount": 0,
+          "totalTurnMs": 0
+        }
+      }
+    },
+    "memory": {
+      "rollHistory": [
+        7
+      ],
+      "rollFreq": {
+        "2": 0,
+        "3": 0,
+        "4": 0,
+        "5": 0,
+        "6": 0,
+        "7": 1,
+        "8": 0,
+        "9": 0,
+        "10": 0,
+        "11": 0,
+        "12": 0
+      },
+      "hands": {
+        "rot": {
+          "holz": 0,
+          "lehm": 1,
+          "schaf": 1,
+          "weizen": 0,
+          "erz": 0
+        },
+        "blau": {
+          "holz": 0,
+          "lehm": 0,
+          "schaf": 1,
+          "weizen": 2,
+          "erz": 0
+        },
+        "gelb": {
+          "holz": 0,
+          "lehm": 0,
+          "schaf": 0,
+          "weizen": 0,
+          "erz": 0
+        }
+      },
+      "builtHistory": [],
+      "lastStealBy": {}
+    },
+    "logs": [
+      {
+        "id": 14,
+        "turn": 1,
+        "playerId": "rot",
+        "kind": "robber",
+        "text": "🎲 Jörg 🧱 würfelt 7! Jörg 🧱 muss 8 Karten abwerfen."
+      },
+      {
+        "id": 13,
+        "turn": 1,
+        "playerId": "rot",
+        "kind": "phase",
+        "text": "Gründungsphase abgeschlossen! Jörg 🧱 würfelt als Erstes."
+      },
+      {
+        "id": 12,
+        "turn": 1,
+        "playerId": "rot",
+        "kind": "build",
+        "text": "Jörg 🧱 gründet Siedlung · Startrohstoffe: Wolle, Lehm."
+      },
+      {
+        "id": 11,
+        "turn": 1,
+        "playerId": "rot",
+        "kind": "phase",
+        "text": "Jörg 🧱 setzt die 2. Siedlung."
+      },
+      {
+        "id": 10,
+        "turn": 1,
+        "playerId": "blau",
+        "kind": "build",
+        "text": "Blue gründet Siedlung · Startrohstoffe: Getreide, Wolle, Getreide."
+      },
+      {
+        "id": 9,
+        "turn": 1,
+        "playerId": "blau",
+        "kind": "phase",
+        "text": "Blue setzt die 2. Siedlung."
+      },
+      {
+        "id": 8,
+        "turn": 1,
+        "playerId": "gelb",
+        "kind": "build",
+        "text": "Yellow gründet Siedlung."
+      },
+      {
+        "id": 7,
+        "turn": 1,
+        "playerId": "gelb",
+        "kind": "phase",
+        "text": "Yellow setzt die 2. Siedlung."
+      },
+      {
+        "id": 6,
+        "turn": 1,
+        "playerId": "gelb",
+        "kind": "build",
+        "text": "Yellow gründet Siedlung."
+      },
+      {
+        "id": 5,
+        "turn": 1,
+        "playerId": "gelb",
+        "kind": "phase",
+        "text": "Yellow setzt die 1. Siedlung."
+      },
+      {
+        "id": 4,
+        "turn": 1,
+        "playerId": "blau",
+        "kind": "build",
+        "text": "Blue gründet Siedlung."
+      },
+      {
+        "id": 3,
+        "turn": 1,
+        "playerId": "blau",
+        "kind": "phase",
+        "text": "Blue setzt die 1. Siedlung."
+      },
+      {
+        "id": 2,
+        "turn": 1,
+        "playerId": "rot",
+        "kind": "build",
+        "text": "Jörg 🧱 gründet Siedlung."
+      },
+      {
+        "id": 1,
+        "turn": 1,
+        "playerId": "rot",
+        "kind": "phase",
+        "text": "Startspieler wird ausgewürfelt · Jörg 🧱 würfelt zuerst."
+      }
+    ],
+    "_logSeq": 14,
+    "_devCardSeq": 0
+  }
+}

@@ -41,3 +41,35 @@ export function decodeBackup(text, boardSlots) {
   s.modeData = mode; s.boardConfig = board; s.tileByHex = new Map(board.tiles.map(tile => [tile.hexId, tile]));
   return raw;
 }
+
+// SHA-256 detects accidental export corruption. It does not authenticate the save's author.
+async function backupDigest(payload) {
+  const bytes = new TextEncoder().encode(JSON.stringify(payload));
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+export async function encodeVerifiedBackup(backup) {
+  const { integrity: _integrity, integrityVerified: _verified, ...payload } = backup;
+  const value = await backupDigest(payload);
+  return encodeBackup({ ...payload, integrity: { algorithm: 'SHA-256', value } });
+}
+
+export async function decodeVerifiedBackup(text, boardSlots) {
+  const input = String(text).trim();
+  if (input.length > 10_000_000) throw new Error('Save exceeds 10 MB.');
+  let parsed;
+  try {
+    const json = input.startsWith('{') ? input : new TextDecoder().decode(Uint8Array.from(atob(input.replace(/\s/g, '')), c => c.charCodeAt(0)));
+    parsed = JSON.parse(json);
+  } catch { throw new Error('Invalid save: paste the complete Base64 export or upload its file.'); }
+  let integrityVerified = false;
+  if (parsed?.integrity) {
+    const { integrity, ...payload } = parsed;
+    if (integrity.algorithm !== 'SHA-256' || typeof integrity.value !== 'string' || integrity.value !== await backupDigest(payload)) {
+      throw new Error('Save integrity check failed. Use the original downloaded file or export again; keep the old host tab open.');
+    }
+    integrityVerified = true;
+  }
+  return { ...decodeBackup(text, boardSlots), integrityVerified };
+}
