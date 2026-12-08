@@ -1,3 +1,4 @@
+import { nextBoardTarget } from './boardNavigation.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -79,6 +80,8 @@ class InselbauerApp {
     this.mapLabelGroup = new THREE.Group();
     this.overviewResourceGroup = new THREE.Group();
     this.overviewTileGroup = new THREE.Group();
+    this.overviewPieceGroup = new THREE.Group();
+    this.keyboardFocusGroup = new THREE.Group();
     this.logHighlightGroup = new THREE.Group();
 
     this.hexMeshes = new Map(); // hexId -> Object3D
@@ -193,7 +196,7 @@ class InselbauerApp {
       this.exitGroup,
       this.colliderGroup,
       this.indicatorGroup,
-      this.ghostGroup, this.mapLabelGroup, this.overviewResourceGroup, this.overviewTileGroup, this.logHighlightGroup
+      this.ghostGroup, this.mapLabelGroup, this.overviewResourceGroup, this.overviewTileGroup, this.overviewPieceGroup, this.keyboardFocusGroup, this.logHighlightGroup
     );
     this.scene.add(this.boardGroup);
 
@@ -344,6 +347,43 @@ class InselbauerApp {
 
   }
 
+  _refreshOverviewPieces() {
+    for (const mesh of [...this.overviewPieceGroup.children]) {
+      mesh.geometry.dispose(); mesh.material.map?.dispose(); mesh.material.dispose(); this.overviewPieceGroup.remove(mesh);
+    }
+    this.overviewPieceGroup.visible = Boolean(this.overviewMode);
+    for (const mesh of [...this.placedEdgeMeshes.values(), ...this.placedVertexMeshes.values()]) mesh.visible = !this.overviewMode;
+    if (this.robberMesh) this.robberMesh.visible = !this.overviewMode;
+    if (!this.overviewMode || !this.boardConfig) return;
+    const mode = this.getModeData();
+    const state = this.gameController?.isGameActive ? this.gameController.state : this.boardState;
+    if (!state) return;
+    const add = (geometry, color, position) => {
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color }));
+      mesh.position.copy(position); this.overviewPieceGroup.add(mesh); return mesh;
+    };
+    const color = id => this.assets.boardSlots.playerColors[id]?.hex || '#ffffff';
+    for (const [id, road] of state.roads) {
+      const edge = mode.edges[id], a = mode.vertices[edge.u], b = mode.vertices[edge.v];
+      const start = new THREE.Vector3(a.x, a.y + .35, a.z), end = new THREE.Vector3(b.x, b.y + .35, b.z);
+      const direction = end.clone().sub(start), center = start.clone().add(end).multiplyScalar(.5);
+      for (const [radius, ink] of [[.42, '#101820'], [.25, color(road.playerId)]]) {
+        const line = add(new THREE.CylinderGeometry(radius, radius, direction.length(), 8), ink, center);
+        line.quaternion.setFromUnitVectors(Y_AXIS, direction.clone().normalize());
+      }
+    }
+    for (const [id, building] of state.settlements) {
+      const vertex = mode.vertices[id], city = building.kind === 'city';
+      const position = new THREE.Vector3(vertex.x, vertex.y + .65, vertex.z);
+      add(city ? new THREE.BoxGeometry(2.5, .2, 2.5) : new THREE.CylinderGeometry(1.25, 1.25, .2, 32), '#101820', position);
+      position.y += .15;
+      add(city ? new THREE.BoxGeometry(1.95, .2, 1.95) : new THREE.CylinderGeometry(.95, .95, .2, 32), color(building.playerId), position);
+    }
+    const robber = this.getTokenWorldPos(this.boardConfig.robberHexId);
+    add(new THREE.CylinderGeometry(1, 1, .3, 32), '#101820', robber.clone().add(new THREE.Vector3(0, .3, 0)));
+    this._mapLabel('!', robber.x, robber.y + .5, robber.z, 5, this.overviewPieceGroup);
+  }
+
   setOverviewMode(enabled) {
     this.overviewMode = enabled;
     this.overviewResourceGroup.visible = enabled;
@@ -370,6 +410,7 @@ class InselbauerApp {
       for (const [hexId, mesh] of this.tokenMeshes) mesh.position.copy(this.getTokenWorldPos(hexId));
       this.placeRobberAtHex(this.boardConfig.robberHexId, false);
     }
+    this._refreshOverviewPieces();
   }
 
   highlightLogTarget(target) {
@@ -1178,6 +1219,7 @@ class InselbauerApp {
     mesh.rotation.y = edge.yaw;
     this.pieceGroup.add(mesh);
     this.placedEdgeMeshes.set(edgeId, mesh);
+    this._refreshOverviewPieces();
     if (animate) {
       this.startDropAnim({
         mesh,
@@ -1203,6 +1245,7 @@ class InselbauerApp {
     mesh.rotation.y = this.getVertexOrientation(vertexId);
     this.pieceGroup.add(mesh);
     this.placedVertexMeshes.set(vertexId, mesh);
+    this._refreshOverviewPieces();
     if (animate) {
       this.startDropAnim({
         mesh,
@@ -1238,6 +1281,7 @@ class InselbauerApp {
     mesh.rotation.y = this.getVertexOrientation(vertexId);
     this.pieceGroup.add(mesh);
     this.placedVertexMeshes.set(vertexId, mesh);
+    this._refreshOverviewPieces();
     if (animate) {
       this.startDropAnim({
         mesh,
@@ -1598,6 +1642,7 @@ class InselbauerApp {
 
     this.boardConfig.robberHexId = hexId;
     this._rebuildMapLabels(Boolean(this.gameController?.state && !this.gameController.state.tokensRevealed));
+    this._refreshOverviewPieces();
     const targetPos = this.getTokenWorldPos(hexId);
     if (animate) {
       const dx = targetPos.x - this.robberMesh.position.x;
@@ -1932,6 +1977,48 @@ class InselbauerApp {
     }
   }
 
+  _keyboardTargets() {
+    if (!this.boardConfig || !this.assetsReady) return [];
+    const tool = this.activeTool, mode = this.getModeData(), game = this.gameHooks?.isGameActive();
+    const kind = tool === 'road' ? 'edge' : ['settlement', 'city'].includes(tool) ? 'vertex' : 'hex';
+    const slots = kind === 'edge' ? mode.edges : kind === 'vertex' ? mode.vertices : mode.hexes;
+    return slots.filter(slot => {
+      if (tool === 'inspect') return true;
+      if (game) return this.gameHooks.validateHover(tool, slot.id).ok;
+      if (!this.isSandboxMode) return false;
+      if (tool === 'road') return canPlaceRoad(this.boardState, mode, this.activePlayerId, slot.id, this.enforceRules).ok;
+      if (tool === 'settlement') return canPlaceSettlement(this.boardState, mode, this.activePlayerId, slot.id, this.enforceRules).ok;
+      if (tool === 'city') return canUpgradeCity(this.boardState, this.activePlayerId, slot.id).ok;
+      return slot.id !== this.boardConfig.robberHexId;
+    }).map(slot => {
+      const world = kind === 'edge' ? new THREE.Vector3(slot.mx, slot.my, slot.mz)
+        : kind === 'hex' ? this.getTokenWorldPos(slot.id) : new THREE.Vector3(slot.x, slot.y, slot.z);
+      const screen = this.boardGroup.localToWorld(world.clone()).project(this.camera);
+      return { id: slot.id, kind, world, x: screen.x, y: -screen.y };
+    });
+  }
+
+  _showKeyboardTarget(target) {
+    for (const mesh of [...this.keyboardFocusGroup.children]) {
+      mesh.geometry.dispose(); mesh.material.dispose(); this.keyboardFocusGroup.remove(mesh);
+    }
+    this.keyboardTarget = target ? { id: target.id, tool: this.activeTool } : null;
+    if (!target) return;
+    const geometry = new THREE.RingGeometry(1.35, 1.75, 32); geometry.rotateX(-Math.PI / 2);
+    const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: '#ffdd00', side: THREE.DoubleSide, depthTest: false }));
+    mesh.position.copy(target.world); mesh.position.y += .6; mesh.renderOrder = 20; this.keyboardFocusGroup.add(mesh);
+    const tile = target.kind === 'hex' && this.boardConfig.tiles.find(tile => tile.hexId === target.id);
+    const name = tile ? tRes(tile.resource).label : t(`sb${this.activeTool === 'road' ? 'Road' : this.activeTool === 'city' ? 'City' : 'Settle'}`);
+    const visibleNumber = tile && !this.gameController?.state?.hideTokensInFounding || this.gameController?.state?.tokensRevealed;
+    const message = `${name}${tile?.token && visibleNumber ? ` ${tile.token}` : ''} · ${target.id + 1}. ${this.activeTool === 'inspect' ? t('boardInspectKeys') : t('boardPlaceKeys')}`;
+    this.keyboardStatus.textContent = message;
+  }
+
+  focusKeyboardBoard() {
+    this.renderer.domElement.focus({ preventScroll: true });
+    this._showKeyboardTarget(nextBoardTarget(this._keyboardTargets(), null, 'Home'));
+  }
+
   handleBoardClick(clientX, clientY) {
     if (this.cardStage && this.cardStage.active) {
       if (this.cardStage.handleClick(clientX, clientY, this.renderer.domElement)) {
@@ -1943,6 +2030,10 @@ class InselbauerApp {
     if (!this.hoveredTarget) return;
 
     const { id } = this.hoveredTarget;
+    this.activateBoardTarget(id);
+  }
+
+  activateBoardTarget(id) {
     if (this.gameHooks && this.gameHooks.isGameActive()) {
       this.gameHooks.onClickTarget(this.activeTool, id);
       return;
@@ -2017,6 +2108,7 @@ class InselbauerApp {
   }
 
   renderInventory() {
+    this._refreshOverviewPieces();
     const el = document.getElementById('inventory-card');
     if (!this.boardState) return;
     const p = this.boardState.players[this.activePlayerId];
@@ -2132,6 +2224,28 @@ class InselbauerApp {
     });
 
     const canvas = this.renderer.domElement;
+    canvas.tabIndex = 0; canvas.setAttribute('role', 'group'); canvas.setAttribute('aria-label', t('boardKeyboardLabel'));
+    this.keyboardStatus = document.createElement('p'); this.keyboardStatus.className = 'board-keyboard-status hidden';
+    this.keyboardStatus.setAttribute('role', 'status'); document.body.appendChild(this.keyboardStatus);
+    canvas.addEventListener('focus', () => { this.keyboardStatus.classList.remove('hidden'); this._showKeyboardTarget(nextBoardTarget(this._keyboardTargets(), null, 'Home')); });
+    canvas.addEventListener('blur', () => { this._showKeyboardTarget(null); this.keyboardStatus.classList.add('hidden'); });
+    canvas.addEventListener('keydown', event => {
+      if (event.ctrlKey || event.metaKey || event.altKey || document.querySelector('.modal-backdrop:not(.hidden)')) return;
+      if (this.isSandboxMode && ['0', '1', '2', '3', '4'].includes(event.key)) {
+        event.preventDefault(); event.stopPropagation();
+        document.querySelector(`[data-tool="${['inspect', 'road', 'settlement', 'city', 'robber'][Number(event.key)]}"]`)?.click(); this.focusKeyboardBoard(); return;
+      }
+      if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'Enter', 'Escape'].includes(event.key)) return;
+      event.preventDefault(); event.stopPropagation();
+      const targets = this._keyboardTargets();
+      if (event.key === 'Escape') { this._showKeyboardTarget(null); canvas.blur(); return; }
+      const currentId = this.keyboardTarget?.tool === this.activeTool ? this.keyboardTarget.id : null;
+      if (event.key === 'Enter') {
+        const target = targets.find(target => target.id === currentId);
+        if (target && this.activeTool !== 'inspect') this.activateBoardTarget(target.id);
+        this._showKeyboardTarget(nextBoardTarget(this._keyboardTargets(), currentId, 'ArrowRight'));
+      } else this._showKeyboardTarget(nextBoardTarget(targets, currentId, event.key));
+    });
     canvas.addEventListener('pointerdown', (e) => {
       this.pointerDownPos = { x: e.clientX, y: e.clientY };
       this.pendingPointer = null;

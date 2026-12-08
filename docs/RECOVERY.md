@@ -34,7 +34,7 @@ The transport now checks application heartbeats every 5 seconds, retries guest r
 
 ## Keyboard shortcuts
 
-Space rolls dice; 1/2/3 select road/settlement/city; 4 buys a development card; T opens trade; E ends the turn; Enter confirms a complete discard. In incoming trades, A accepts and D declines. Escape closes settings, saves or the active trade. Shortcuts respect text inputs, open dialogs and disabled actions.
+Space rolls dice; 1/2/3 select road/settlement/city; 4 buys a development card; T opens trade; E ends the turn; Enter confirms a complete discard. In incoming trades, A accepts and D declines. Escape closes settings, saves or the active trade. Shortcuts respect text inputs, open dialogs and disabled actions. Focus the board or use a build shortcut, then use arrow keys to navigate legal positions, Home/End to jump, Enter to place, and Escape to leave the board. In the dev sandbox, 0–4 select inspect/road/settlement/city/robber.
 
 ## Contrast verification
 

@@ -124,3 +124,16 @@ console.log('UPSTREAM LEGACY SAVE AND SHA-256 INTEGRITY TESTS PASSED');
   assert.equal(c._restoredGuestMode, 'bots', 'Only the host can change recovery policy');
 }
 console.log('RESTORED ROOM WAIT/BOT POLICY TESTS PASSED');
+
+const { nextBoardTarget } = await import('../src/boardNavigation.js');
+{
+  const targets = [{ id: 1, x: 0, y: 0 }, { id: 2, x: 1, y: 0 }, { id: 3, x: 0, y: 1 }, { id: 4, x: -1, y: 0 }];
+  assert.equal(nextBoardTarget(targets, 1, 'ArrowRight').id, 2);
+  assert.equal(nextBoardTarget(targets, 1, 'ArrowLeft').id, 4);
+  assert.equal(nextBoardTarget(targets, 1, 'ArrowDown').id, 3);
+  assert.equal(nextBoardTarget(targets, 3, 'ArrowUp').id, 1);
+  assert.equal(nextBoardTarget(targets, 2, 'ArrowRight').id, 2);
+  assert.equal(nextBoardTarget(targets, null, 'Home').id, 4);
+  assert.equal(nextBoardTarget([], 1, 'ArrowLeft'), null);
+}
+console.log('SPATIAL BOARD KEYBOARD NAVIGATION TESTS PASSED');

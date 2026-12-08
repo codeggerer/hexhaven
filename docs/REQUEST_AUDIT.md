@@ -8,7 +8,7 @@ Rechecked against the complete pasted request list on 2026-12-08. “Implemented
 | Settings scroll at high scale | Implemented: constrained settings height and a scrolling body retain the header/close button. Browser checked at 200%. |
 | Generic brand disclaimer | Implemented in the application shell, README and all six interface languages. |
 | Larger, clearer build prices | Implemented: larger cost symbols with a neutral background in `.gtool-cost`. |
-| Muted/minimal overview | Implemented: terrain is replaced by flat hexes, with small resource symbols; surroundings are muted/translucent. Roads and buildings retain their 3D models. The optional line/circle/rectangle piece replacement is **not implemented**. |
+| Muted/minimal overview | Implemented: terrain is replaced by flat hexes, with small resource symbols; surroundings are muted/translucent. Roads are colored lines, settlements circles, cities squares, and the robber a marked disc. Original 3D models return when overview is disabled. |
 | Distinguish blue player from border | Implemented: layout blue materials are recolored independently of player materials. |
 | Complete chronological history | Implemented: previous turns and repeated actions are retained, labeled by turn, scrollable and synchronized to guests. Full public history is always available when the log is enabled; there is **no host-only history-permission option**. |
 | General WCAG contrast check | **Scoped**: core UI text and chip source colors were measured and improved. A complete audit of every state, composited background and 3D viewpoint is **not complete**. See `RECOVERY.md` for measured ratios. |
@@ -16,7 +16,7 @@ Rechecked against the complete pasted request list on 2026-12-08. “Implemented
 | Pending robber reminder | Implemented: localized pending-action banner and blinking warning symbol; reduced-motion users get a static symbol. |
 | Trade give/want labels and hand instructions | Implemented in the composer, with localized text. |
 | Trade quantity +/- | Implemented: separate increment/decrement controls and a passive count badge. Decrement controls now remain neutral when hovered too. |
-| Keyboard navigation | Requested shortcuts implemented: Space, number row 1–4, T, E, Enter, A/D and Escape. Native controls are tabbable. Full keyboard placement/navigation of the 3D map is **not implemented**. |
+| Keyboard navigation | Requested shortcuts implemented: Space, number row 1–4, T, E, Enter, A/D and Escape. Native controls are tabbable. The board is also tabbable: arrow keys navigate valid positions relative to the camera, Home/End select endpoints, Enter places, and Escape exits. A visible live status announces the target. |
 | Cancel trade | Implemented: proposer can cancel while an offer is pending, with cancellation synchronized to guests. |
 | Quick trading from cards | Implemented by clicking a hand card, which opens the composer and selects it. Dragging cards upward is **not implemented**; clicking was the alternative requested. |
 | Build through opponents' cities | Implemented in engine and sandbox placement. Foreign buildings still interrupt longest-road scoring. |

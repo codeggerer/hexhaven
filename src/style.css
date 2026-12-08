@@ -4029,3 +4029,5 @@ body:has(#modal-setup:not(.hidden)) #btn-reset-cam {
 .game-tool-btn.end-turn-btn:not(:disabled):hover { background: #237849; }
 
 .want-minus-btn:hover { background: #425970; }
+
+.board-keyboard-status { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 85; max-width: min(600px, 85vw); padding: 10px 14px; border: 2px solid #ffdd00; border-radius: 8px; background: #142235; color: #fff; pointer-events: none; }

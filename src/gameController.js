@@ -5677,6 +5677,7 @@ export class GameController {
 
     // 1. Sync 3D Tabletop Card Trays, Opponent Floating Stations, Bottom Hand & Colored Station Badges
     this.app.cardStage?.syncState(state, this.getVisualActivePlayerId());
+    if (this.app.overviewMode) this.app._refreshOverviewPieces();
 
     // 2. Contextual robber hint / timer sync
     this._renderPhaseBanner();
@@ -6236,7 +6237,7 @@ export class GameController {
       }
       if (document.querySelector('.modal-backdrop:not(.hidden)')) return;
       const keys = { ' ': '#btn-dice-roll', '1': '[data-game-tool="road"]', '2': '[data-game-tool="settlement"]', '3': '[data-game-tool="city"]', '4': '#btn-buy-dev', t: '#btn-open-trade', e: '#btn-end-turn', Enter: '#btn-discard-confirm' };
-      if (keys[event.key]) click(keys[event.key]);
+      if (keys[event.key] && click(keys[event.key]) && ['1', '2', '3'].includes(event.key)) this.app.focusKeyboardBoard();
     });
 
     document.getElementById('btn-home-bots')?.addEventListener('click', () => {
