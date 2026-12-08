@@ -77,6 +77,7 @@ class InselbauerApp {
     this.indicatorGroup = new THREE.Group();
     this.ghostGroup = new THREE.Group();
     this.mapLabelGroup = new THREE.Group();
+    this.overviewResourceGroup = new THREE.Group();
     this.logHighlightGroup = new THREE.Group();
 
     this.hexMeshes = new Map(); // hexId -> Object3D
@@ -191,7 +192,7 @@ class InselbauerApp {
       this.exitGroup,
       this.colliderGroup,
       this.indicatorGroup,
-      this.ghostGroup, this.mapLabelGroup, this.logHighlightGroup
+      this.ghostGroup, this.mapLabelGroup, this.overviewResourceGroup, this.logHighlightGroup
     );
     this.scene.add(this.boardGroup);
 
@@ -299,7 +300,7 @@ class InselbauerApp {
     this.resourceTooltip.style.top = `${Math.min(clientY + 16, window.innerHeight - 40)}px`;
   }
 
-  _mapLabel(text, x, y, z, width = 5) {
+  _mapLabel(text, x, y, z, width = 5, group = this.mapLabelGroup) {
     const canvas = document.createElement('canvas');
     canvas.width = 512; canvas.height = 128;
     const ctx = canvas.getContext('2d');
@@ -311,14 +312,20 @@ class InselbauerApp {
     const sprite = new THREE.Mesh(new THREE.PlaneGeometry(width, width / 4), new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
     sprite.rotation.x = -Math.PI / 2; sprite.rotation.z = Math.PI / 2;
     sprite.position.set(x, y, z);
-    this.mapLabelGroup.add(sprite);
+    group.add(sprite);
     return sprite;
   }
 
   _rebuildMapLabels(hideTokens = false) {
-    for (const label of [...this.mapLabelGroup.children]) {
-      label.geometry.dispose(); label.material.map.dispose(); label.material.dispose(); this.mapLabelGroup.remove(label);
+    for (const group of [this.mapLabelGroup, this.overviewResourceGroup]) for (const label of [...group.children]) {
+      label.geometry.dispose(); label.material.map.dispose(); label.material.dispose(); group.remove(label);
     }
+    const resourceIcons = { holz: '🌲', lehm: '🧱', schaf: '🐑', weizen: '🌾', erz: '⛰', wueste: '☀' };
+    for (const tile of this.boardConfig.tiles) {
+      const pos = this.getTokenWorldPos(tile.hexId);
+      this._mapLabel(resourceIcons[tile.resource], pos.x, pos.y + .5, pos.z, 3.2, this.overviewResourceGroup);
+    }
+    this.overviewResourceGroup.visible = Boolean(this.overviewMode);
     for (const harbor of this.getModeData().harbors || []) {
       const icons = { holz: '🌲', lehm: '🧱', schaf: '🐑', weizen: '🌾', erz: '⛰' };
       const text = harbor.type === '3:1' ? '3:1' : `${icons[harbor.type] || ''} 2:1`;
@@ -329,6 +336,7 @@ class InselbauerApp {
 
   setOverviewMode(enabled) {
     this.overviewMode = enabled;
+    this.overviewResourceGroup.visible = enabled;
     this._overviewMaterials ||= new WeakMap();
     const groups = [this.hexGroup, this.assets.layouts.get(this.modeKey)];
     for (const group of groups) group?.traverse((mesh) => {

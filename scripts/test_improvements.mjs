@@ -48,11 +48,29 @@ function state() {
   const s = state(); const c = Object.create(GameController.prototype);
   const token = 'f7aa960e-c30e-4945-9555-7068f55aef01';
   const human = { peerId: 'old', colorId: 'blau', disconnected: true };
-  Object.assign(c, { state: s, isNetHost: true, isGameActive: true, _resumeSeats: new Map([[token, human]]), mpPeerToColor: new Map(), mpColorToPeer: new Map() });
+  Object.assign(c, { state: s, isNetHost: true, isGameActive: true, _resumeSeats: new Map([[token, human]]), _disconnectTimers: new Map(), _waitingSeats: new Set(), mpPeerToColor: new Map(), mpColorToPeer: new Map() });
   for (const method of ['_cancelBot', '_mpBroadcastGameState', 'renderAll', '_maybeRunBotTurn']) c[method] = () => {};
   s.players.blau.isBot = true;
   c._mpHandleHostReceive({ t: 'hello', resumeToken: token }, 'new');
   assert.equal(c.mpPeerToColor.get('new'), 'blau'); assert.equal(s.players.blau.isBot, false);
   assert.equal(human.disconnected, false);
+}
+const { createBackup, encodeBackup, decodeBackup } = await import('../src/sessionBackup.js');
+{
+  const s = state(); s.players.rot.name = 'Jörg 🧱'; s.phase = 'main';
+  s.roads.set(0, { playerId: 'rot' }); s.settlements.set(0, { playerId: 'blau', kind: 'city', variant: 0 });
+  s.players.blau.devCards = [{ id: 'secret', type: 'vp' }];
+  const encoded = encodeBackup(createBackup(s, s.boardConfig, {}));
+  const restored = decodeBackup(encoded, slots);
+  assert.equal(restored.state.players.rot.name, 'Jörg 🧱');
+  assert.equal(restored.state.players.blau.devCards[0].type, 'vp');
+  assert.equal(restored.state.roads.get(0).playerId, 'rot');
+  assert.equal(restored.state.tileByHex.get(0).resource, 'holz');
+  assert.equal(restored.state.modeData, slots.modes['3-4']);
+  assert.throws(() => decodeBackup('broken', slots), /Invalid save/);
+  const invalid = createBackup(s, s.boardConfig); invalid.state.players.blau.devCards[0].type = 'hidden';
+  assert.throws(() => decodeBackup(encodeBackup(invalid), slots), /complete host/);
+  const legacy = createBackup(s, s.boardConfig); legacy.state.roads = [...s.roads]; legacy.state.settlements = [...s.settlements];
+  assert.equal(decodeBackup(encodeBackup(legacy), slots).state.settlements.get(0).kind, 'city');
 }
 console.log('ALL IMPROVEMENT REGRESSION TESTS PASSED');

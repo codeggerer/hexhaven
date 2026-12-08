@@ -1,0 +1,40 @@
+// Full host backups contain every hand and development card. Never send these to guests.
+export const BACKUP_FORMAT = 'hexhaven-host-save';
+export function createBackup(state, boardConfig, setupDraft = {}) {
+  if (!state || !boardConfig) throw new Error('No active game to export.');
+  return { format: BACKUP_FORMAT, version: 1, savedAt: new Date().toISOString(), boardConfig, setupDraft,
+    state: JSON.parse(JSON.stringify(state, (key, value) => {
+      if (key === 'modeData' || key === 'tileByHex') return undefined;
+      return value instanceof Map ? { $map: [...value] } : value;
+    })) };
+}
+export function encodeBackup(backup) {
+  const bytes = new TextEncoder().encode(JSON.stringify(backup));
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(binary);
+}
+export function decodeBackup(text, boardSlots) {
+  const input = String(text).trim();
+  if (input.length > 10_000_000) throw new Error('Save exceeds 10 MB.');
+  let raw;
+  try {
+    const json = input.startsWith('{') ? input : new TextDecoder().decode(Uint8Array.from(atob(input.replace(/\s/g, '')), c => c.charCodeAt(0)));
+    raw = JSON.parse(json, (_key, value) => value && typeof value === 'object' && Array.isArray(value.$map) ? new Map(value.$map) : value);
+  } catch { throw new Error('Invalid save: paste the complete Base64 export or upload its file.'); }
+  if (raw?.format !== BACKUP_FORMAT || raw.version !== 1) throw new Error('Unsupported save format or version.');
+  const s = raw.state, board = raw.boardConfig, mode = boardSlots.modes[s?.modeKey];
+  const phases = ['determine_starter','founding_settlement','founding_road','roll','main','discard','robber_move','robber_steal','free_roads','year_of_plenty','monopoly','special_build','gameover'];
+  if (!mode || !phases.includes(s.phase) || !Array.isArray(s.playerOrder) || s.playerOrder.length < 3 || s.playerOrder.length > 6 || new Set(s.playerOrder).size !== s.playerOrder.length || !Number.isInteger(s.activePlayerIndex) || s.activePlayerIndex < 0 || s.activePlayerIndex >= s.playerOrder.length || !Number.isInteger(s.turnNumber) || s.turnNumber < 1) throw new Error('Invalid game state.');
+  for (const id of s.playerOrder) {
+    const player = s.players?.[id];
+    if (!boardSlots.playerColors[id] || !player || player.id !== id || !Array.isArray(player.devCards) || player.devCards.some(c => c.type === 'hidden') || !['holz','lehm','schaf','weizen','erz'].every(r => Number.isInteger(player.resources?.[r]) && player.resources[r] >= 0)) throw new Error('Save must contain complete host player hands.');
+  }
+  if (!board || !Array.isArray(board.tiles) || board.tiles.length !== mode.hexes.length || new Set(board.tiles.map(tile => tile.hexId)).size !== mode.hexes.length || board.tiles.some(tile => !mode.hexes[tile.hexId] || !['holz','lehm','schaf','weizen','erz','wueste'].includes(tile.resource)) || !mode.hexes[s.robberHexId]) throw new Error('Invalid board in save.');
+  for (const [key, slots] of [['roads',mode.edges],['settlements',mode.vertices]]) {
+    if (!(s[key] instanceof Map)) { if (!Array.isArray(s[key])) throw new Error('Invalid pieces in save.'); s[key] = new Map(s[key]); }
+    for (const [id, piece] of s[key]) if (!slots[id] || !s.players[piece.playerId]) throw new Error('Invalid piece location or owner.');
+  }
+  s.modeData = mode; s.boardConfig = board; s.tileByHex = new Map(board.tiles.map(tile => [tile.hexId, tile]));
+  return raw;
+}

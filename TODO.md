@@ -20,3 +20,7 @@
 - [ ] Restore sandbox entry point only in Vite development mode
 - [ ] Engine regression tests, production build, browser verification
 - [ ] Regular commits and upstream pull request
+- [ ] Small resource symbols in overview mode
+- [ ] Host Base64 export and old-version DevTools export snippet
+- [ ] Paste/file import, local host autosave and seat assignment for restored rooms
+- [ ] Disconnect grace period before bot takeover

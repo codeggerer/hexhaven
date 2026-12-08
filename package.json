@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node scripts/test_game_engine.mjs && node scripts/test_improvements.mjs"
   },
   "dependencies": {
     "three": "^0.174.0"

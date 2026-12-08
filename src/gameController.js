@@ -1,3 +1,4 @@
+import { createBackup, encodeBackup, decodeBackup } from './sessionBackup.js';
 // Game Controller für Phase 2: Startwurf, Fragezeichen-Aufdecken, 2W6-Fokuswürfel, 15s-Handel & Bot-KI
 import { DicePhysicsEngine } from './dicePhysics.js';
 import { playDiceImpact, playRobberThud, playToneChime, setSoundEnabled, isSoundEnabled } from './sound.js';
@@ -184,6 +185,9 @@ export class GameController {
     this.mpColorToPeer = new Map();
     this.mpGuestInfo = null;
     this._resumeSeats = new Map();
+    this._disconnectTimers = new Map();
+    this._waitingSeats = new Set();
+    this._pendingSeatRequests = new Map();
     this._tradeSeq = 0;
 
     this._initDiceEngine();
@@ -202,6 +206,7 @@ export class GameController {
       overviewButton.setAttribute('aria-pressed', String(this.app.overviewMode));
     });
     document.querySelector('.utility-controls')?.appendChild(overviewButton);
+    this._initBackupUI();
     this._bindUI();
     this._setupCardStageCallbacks();
     this._checkUrlRoomInvite();
@@ -214,6 +219,141 @@ export class GameController {
     } catch { /* Storage may be disabled. */ }
 
     this.openSetupModal();
+  }
+
+  _initBackupUI() {
+    const button = document.createElement('button');
+    button.id = 'btn-game-save'; button.className = 'btn btn-ghost'; button.type = 'button';
+    button.textContent = 'Save / restore game';
+    document.querySelector('.settings-list').appendChild(button);
+    const modal = document.createElement('div'); modal.id = 'modal-game-save'; modal.className = 'modal-backdrop hidden';
+    modal.innerHTML = `<section class="modal-card settings-modal-card" role="dialog" aria-modal="true" aria-labelledby="save-title">
+      <div class="modal-head"><h2 id="save-title">Save / restore game</h2><button type="button" class="icon-mini-btn" id="btn-close-save" aria-label="Close">✕</button></div>
+      <div class="settings-list">
+        <p>Host saves contain the full game, including private hands. Keep the export with the host.</p>
+        <button type="button" id="btn-export-save" class="btn btn-primary">Export game as Base64</button>
+        <button type="button" id="btn-copy-save" class="btn btn-ghost">Copy export</button>
+        <button type="button" id="btn-download-save" class="btn btn-ghost">Download export</button>
+        <label for="save-data">Paste a Base64 save or JSON export</label><textarea id="save-data" rows="6" spellcheck="false"></textarea>
+        <label for="save-file">Or upload an export file</label><input id="save-file" type="file" accept=".txt,.json,.hexhaven,text/plain,application/json" />
+        <label for="save-host-color">Your color after restoring</label><select id="save-host-color"></select>
+        <button type="button" id="btn-import-save" class="btn btn-primary">Restore into a new room</button>
+        <button type="button" id="btn-restore-local" class="btn btn-ghost">Load last locally saved host game</button>
+        <p id="save-status" role="status"></p>
+      </div></section>`;
+    document.body.appendChild(modal);
+    const recovery = document.createElement('aside'); recovery.id = 'recovery-requests'; recovery.className = 'recovery-requests hidden'; recovery.setAttribute('aria-live', 'polite');
+    document.body.appendChild(recovery);
+    const status = (message) => { document.getElementById('save-status').textContent = message; };
+    const data = document.getElementById('save-data');
+    const colorSelect = document.getElementById('save-host-color');
+    for (const id of COLOR_ORDER) { const option = document.createElement('option'); option.value = id; option.textContent = tColor(id); colorSelect.appendChild(option); }
+    button.addEventListener('click', () => {
+      document.getElementById('btn-export-save').disabled = !this.state || (this.isOnline && !this.isNetHost);
+      modal.classList.remove('hidden'); status(this.isNetHost && this.mpRoomCode ? `Room: ${this.mpRoomCode}` : '');
+    });
+    document.getElementById('btn-close-save').onclick = () => modal.classList.add('hidden');
+    document.getElementById('btn-export-save').onclick = () => {
+      try { data.value = this._exportGameBackup(); status('Full host save exported. Copy it or download the file.'); } catch (error) { status(error.message); }
+    };
+    document.getElementById('btn-copy-save').onclick = async () => {
+      try { await navigator.clipboard.writeText(data.value); status('Copied.'); }
+      catch { data.focus(); data.select(); status('Select and copy the export with your keyboard.'); }
+    };
+    document.getElementById('btn-download-save').onclick = () => {
+      if (!data.value.trim()) { status('Export the game first.'); return; }
+      const url = URL.createObjectURL(new Blob([data.value], { type: 'text/plain' }));
+      const link = document.createElement('a'); link.href = url; link.download = 'hexhaven-save.txt'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
+    document.getElementById('save-file').onchange = async (event) => {
+      const file = event.target.files[0]; if (!file) return;
+      if (file.size > 10_000_000) { status('Save exceeds 10 MB.'); return; }
+      data.value = await file.text(); status('File loaded. Select your color, then restore.');
+    };
+    document.getElementById('btn-restore-local').onclick = () => {
+      try { data.value = localStorage.getItem('hexhaven.hostSave') || ''; status(data.value ? 'Saved game loaded. Select your color, then restore.' : 'No locally saved host game.'); }
+      catch { status('Local storage is unavailable.'); }
+    };
+    document.getElementById('btn-import-save').onclick = async () => {
+      const importButton = document.getElementById('btn-import-save'); importButton.disabled = true;
+      try { await this._restoreGameBackup(data.value, colorSelect.value); modal.classList.add('hidden'); this.closeSettingsModal(); }
+      catch (error) { status(error.message); }
+      finally { importButton.disabled = false; }
+    };
+  }
+
+  _exportGameBackup() {
+    if (this.isOnline && !this.isNetHost) throw new Error('Only the host can export the full game.');
+    return encodeBackup(createBackup(this.state, this.app.boardConfig, this.setupDraft));
+  }
+
+  async _restoreGameBackup(text, hostColor) {
+    if (!this.app.assetsReady) await this.app.assetsReadyPromise;
+    const backup = decodeBackup(text, this.app.assets.boardSlots);
+    if (!backup.state.players[hostColor]) throw new Error('Choose a color present in the saved game.');
+    if (!this.app.assetsReady) await this.app.assetsReadyPromise;
+    this._cancelBot(); this._stopTurnTimer(); this._closeTradeUI(); this._mpLeaveRoom();
+    const net = this._ensureNet(), code = net.generateRoomCode();
+    await net.hostRoom(code);
+    this.state = backup.state; this.state.players[hostColor].isBot = false;
+    this.setupDraft = { ...this.setupDraft, ...backup.setupDraft, modeKey: this.state.modeKey,
+      slots: this.state.playerOrder.map(id => ({ id, name: this.state.players[id].name, isBot: this.state.players[id].isBot })) };
+    this.isOnline = true; this.isNetHost = true; this.isGameActive = true; this.isIntroAnimating = false; this.isRollingDice = false; this.isRevealingTokens = false;
+    this._matchSeq++; this._diceHoldUntil = 0; this._starterBannerHold = null; this._visualTurnPid = null;
+    this.mpRoomCode = code; this.localPlayerId = hostColor; this.mpView = null; this._restoredRoom = true;
+    this.mpHumans = [{ peerId: net.selfId, colorId: hostColor, name: this.state.players[hostColor].name, isHost: true }];
+    this.mpPeerToColor.set(net.selfId, hostColor); this.mpColorToPeer.set(hostColor, net.selfId);
+    for (const id of this.state.playerOrder) if (id !== hostColor && !this.state.players[id].isBot) this._scheduleSeatBot(id);
+    this.closeSetupModal(); this._hideAllModals();
+    if (this.app.modeKey !== this.state.modeKey) this.app.switchBoardMode(this.state.modeKey, true);
+    this.app.clearPlacedPieces(false);
+    this.app.shuffleIsland(false, { boardConfig: backup.boardConfig, hideTokens: !this.state.tokensRevealed });
+    for (const [id, road] of this.state.roads) this.app.animatePlaceRoad(road.playerId, id, false);
+    for (const [id, building] of this.state.settlements) {
+      if (building.kind === 'city') this.app.animateUpgradeCity(building.playerId, id, building.variant, false);
+      else this.app.animatePlaceSettlement(building.playerId, id, building.variant, false);
+    }
+    this.app.placeRobberAtHex(this.state.robberHexId, false);
+    this.app.setGameModeActive(true); this.app.cardStage?.setLocalPlayerId(hostColor);
+    this.turnFeedGroups = structuredClone(this.state.publicHistory || []);
+    this.diceEngine?.resetBoard(this.state.lastDice ? [this.state.lastDice.d1, this.state.lastDice.d2] : [3, 4]);
+    this._syncToolForPhase(); this.renderAll(); this._renderRecoveryRequests();
+    this._processDiscardQueue(); this._maybeRunBotTurn();
+  }
+
+  _scheduleSeatBot(colorId) {
+    clearTimeout(this._disconnectTimers.get(colorId)); this._waitingSeats.add(colorId);
+    this._disconnectTimers.set(colorId, setTimeout(() => {
+      this._disconnectTimers.delete(colorId);
+      if (!this.isNetHost || !this.state?.players[colorId] || !this._waitingSeats.has(colorId)) return;
+      this.state.players[colorId].isBot = true;
+      this._mpBroadcastGameState(); this.renderAll(); this._processDiscardQueue(); this._maybeRunBotTurn();
+    }, 60000));
+  }
+
+  _renderRecoveryRequests() {
+    const panel = document.getElementById('recovery-requests'); if (!panel) return;
+    const requests = [...this._pendingSeatRequests.entries()];
+    panel.classList.toggle('hidden', !this.isNetHost || (!requests.length && !this._restoredRoom));
+    panel.innerHTML = `<strong>Restored room: ${this._escapeHtml(this.mpRoomCode)}</strong><p>Share the room code. Assign each returning player a color below. Waiting seats become bots after 60 seconds and can still be reclaimed.</p>`;
+    for (const [peerId, request] of requests) {
+      const row = document.createElement('div'); row.className = 'recovery-row';
+      const label = document.createElement('span'); label.textContent = request.name;
+      const select = document.createElement('select');
+      for (const id of this.state.playerOrder) if (id !== this.localPlayerId && !this.mpColorToPeer.has(id)) {
+        const option = document.createElement('option'); option.value = id; option.textContent = `${tColor(id)} · ${this.state.players[id].name}`; select.appendChild(option);
+      }
+      const accept = document.createElement('button'); accept.type = 'button'; accept.className = 'btn btn-primary'; accept.textContent = 'Assign seat'; accept.disabled = !select.options.length;
+      accept.onclick = () => {
+        const id = select.value; if (!id || this.mpColorToPeer.has(id)) return;
+        clearTimeout(this._disconnectTimers.get(id)); this._waitingSeats.delete(id);
+        const human = { peerId, colorId: id, name: this.state.players[id].name, isHost: false };
+        this.mpHumans.push(human); if (request.token) this._resumeSeats.set(request.token, human);
+        this.mpPeerToColor.set(peerId, id); this.mpColorToPeer.set(id, peerId); this.state.players[id].isBot = false;
+        this._pendingSeatRequests.delete(peerId); this._cancelBot(); this._mpBroadcastGameState(null, peerId); this._mpBroadcastGameState(); this.renderAll(); this._renderRecoveryRequests(); this._maybeRunBotTurn();
+      };
+      row.append(label, select, accept); panel.appendChild(row);
+    }
   }
 
   _checkUrlRoomInvite() {
@@ -236,6 +376,7 @@ export class GameController {
       return false;
     }
     const active = getActivePlayer(this.state);
+    if (this._waitingSeats.has(active?.id)) return false;
     if (!active || active.isBot) return false;
     if (this.isOnline) {
       return active.id === this.localPlayerId;
@@ -1950,7 +2091,7 @@ export class GameController {
         localStorage.setItem('hexhaven.resumeRoom', JSON.stringify({ code: raw, savedAt: Date.now() }));
       } catch { /* Rejoin remains available within this page. */ }
       this._guestResumeToken = resumeToken;
-      const res = await n.joinRoomByCode(raw, name, 12000, resumeToken);
+      const res = await n.joinRoomByCode(raw, name, 90000, resumeToken);
       this.mpNetKind = res.kind;
       this.isOnline = true;
       this.isNetHost = false;
@@ -1990,6 +2131,9 @@ export class GameController {
 
   _mpLeaveRoom() {
     clearTimeout(this._reconnectTimer);
+    for (const timer of this._disconnectTimers.values()) clearTimeout(timer);
+    this._disconnectTimers.clear(); this._waitingSeats.clear(); this._pendingSeatRequests.clear(); this._restoredRoom = false;
+    document.getElementById('recovery-requests')?.classList.add('hidden');
     if (this.net) {
       this.net.leaveAll();
     }
@@ -2176,8 +2320,7 @@ export class GameController {
       const colorId = this.mpPeerToColor.get(peerId);
       if (colorId && this.state.players[colorId]) {
         const p = this.state.players[colorId];
-        p.isBot = true;
-
+        this._scheduleSeatBot(colorId);
         const idx = this.mpHumans.findIndex((h) => h.peerId === peerId);
         if (idx >= 0) this.mpHumans[idx].disconnected = true;
         this.mpPeerToColor.delete(peerId);
@@ -2204,6 +2347,7 @@ export class GameController {
         reserved.peerId = peerId; reserved.disconnected = false;
         this.mpPeerToColor.set(peerId, reserved.colorId); this.mpColorToPeer.set(reserved.colorId, peerId);
         this.state.players[reserved.colorId].isBot = false;
+        clearTimeout(this._disconnectTimers.get(reserved.colorId)); this._waitingSeats.delete(reserved.colorId);
         this._cancelBot();
         this._mpBroadcastGameState(null, peerId);
         this.renderAll(); this._maybeRunBotTurn();
@@ -2218,6 +2362,12 @@ export class GameController {
           this._mpBroadcastLobby(peerId);
         } else if (this.isGameActive) {
           this._mpBroadcastGameState(null, peerId);
+        }
+        return;
+      }
+      if (this._restoredRoom && this.isGameActive) {
+        if (!this._pendingSeatRequests.has(peerId)) {
+          this._pendingSeatRequests.set(peerId, { token, name: cleanName }); this._renderRecoveryRequests();
         }
         return;
       }
@@ -4553,6 +4703,7 @@ export class GameController {
   }
 
   _canHumanTimerRun() {
+    if (this.state && this._waitingSeats.has(getActivePlayerId(this.state)) && !getActivePlayer(this.state)?.isBot) return false;
     if (
       !this.isGameActive ||
       !this.state ||
@@ -4636,6 +4787,7 @@ export class GameController {
   _handleTurnTimeout() {
     if (!this._canHumanTimerRun() || !this.state) return;
     if (this.isOnline && !this.isNetHost) return;
+    if (this._waitingSeats.has(getActivePlayerId(this.state)) && !getActivePlayer(this.state).isBot) return;
     const phase = this.state.phase;
     const activeId = getActivePlayerId(this.state);
     this._turnTimerKey = '';
@@ -5424,6 +5576,13 @@ export class GameController {
   renderAll() {
     if (!this.isGameActive || !this.state) return;
     const state = this.state;
+    if ((!this.isOnline || this.isNetHost) && !this.isSandboxScenarioPreview) {
+      clearTimeout(this._autoSaveTimer);
+      this._autoSaveTimer = setTimeout(() => {
+        if (!this.isGameActive || !this.state) return;
+        try { localStorage.setItem('hexhaven.hostSave', this._exportGameBackup()); } catch { /* Export remains available if storage is full or disabled. */ }
+      }, 250);
+    }
     const active = getActivePlayer(state);
     const activeId = active.id;
     const isHuman = !active.isBot;
@@ -5987,7 +6146,7 @@ export class GameController {
         event.preventDefault(); button.click(); return true;
       };
       if (event.key === 'Escape') {
-        if (click('#btn-close-settings') || click('#btn-cancel-live-trade') || click('#btn-close-trade')) return;
+        if (click('#btn-close-save') || click('#btn-close-settings') || click('#btn-cancel-live-trade') || click('#btn-close-trade')) return;
       }
       if (!this.isGameActive) return;
       if (!document.getElementById('trade-proposal-popup').classList.contains('hidden')) {
