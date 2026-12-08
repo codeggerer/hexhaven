@@ -314,7 +314,7 @@ export class GameController {
       slots: this.state.playerOrder.map(id => ({ id, name: this.state.players[id].name, isBot: this.state.players[id].isBot })) };
     this.isOnline = true; this.isNetHost = true; this.isGameActive = true; this.isIntroAnimating = false; this.isRollingDice = false; this.isRevealingTokens = false;
     this._matchSeq++; this._diceHoldUntil = 0; this._starterBannerHold = null; this._visualTurnPid = null;
-    this.mpRoomCode = code; this.localPlayerId = hostColor; this.mpView = null; this._restoredRoom = true;
+    this.mpRoomCode = code; this.localPlayerId = hostColor; this.mpView = null; this._restoredRoom = true; this._restoredGuestMode = 'wait';
     this.mpHumans = [{ peerId: net.selfId, colorId: hostColor, name: this.state.players[hostColor].name, isHost: true }];
     this.mpPeerToColor.set(net.selfId, hostColor); this.mpColorToPeer.set(hostColor, net.selfId);
     for (const id of this.state.playerOrder) if (id !== hostColor && !this.state.players[id].isBot) this._scheduleSeatBot(id);
@@ -336,7 +336,12 @@ export class GameController {
   }
 
   _scheduleSeatBot(colorId) {
-    clearTimeout(this._disconnectTimers.get(colorId)); this._waitingSeats.add(colorId);
+    clearTimeout(this._disconnectTimers.get(colorId)); this._disconnectTimers.delete(colorId); this._waitingSeats.add(colorId);
+    if (this._restoredRoom && this._restoredGuestMode === 'wait') return;
+    if (this._restoredRoom && this._restoredGuestMode === 'bots') {
+      this.state.players[colorId].isBot = true;
+      return;
+    }
     this._disconnectTimers.set(colorId, setTimeout(() => {
       this._disconnectTimers.delete(colorId);
       if (!this.isNetHost || !this.state?.players[colorId] || !this._waitingSeats.has(colorId)) return;
@@ -345,12 +350,36 @@ export class GameController {
     }, 60000));
   }
 
+  _setRestoredGuestMode(mode) {
+    if (!this.isNetHost || !this._restoredRoom || !this.state || !['wait', 'bots'].includes(mode)) return;
+    this._cancelBot();
+    this._restoredGuestMode = mode;
+    for (const id of this._waitingSeats) {
+      if (this.mpColorToPeer.has(id) || !this.state.players[id]) continue;
+      clearTimeout(this._disconnectTimers.get(id)); this._disconnectTimers.delete(id);
+      this.state.players[id].isBot = mode === 'bots';
+    }
+    this._mpBroadcastGameState(); this._syncToolForPhase(); this.renderAll(); this._renderRecoveryRequests();
+    this._processDiscardQueue(); this._maybeRunBotTurn();
+  }
+
   _renderRecoveryRequests() {
     const panel = document.getElementById('recovery-requests'); if (!panel) return;
     const requests = [...this._pendingSeatRequests.entries()];
     panel.classList.toggle('hidden', !this.isNetHost || (!requests.length && !this._restoredRoom));
     const receipt = this._restoredBackupInfo;
-    panel.innerHTML = `<strong>Restored room: ${this._escapeHtml(this.mpRoomCode)}</strong>${receipt ? `<p>Imported turn ${receipt.turn} · ${this._escapeHtml(receipt.phase)} · ${receipt.integrityVerified ? 'SHA-256 verified' : 'Legacy save without checksum'}. Compare the board and private hands before closing the old host tab.</p>` : ''}<p>Share the room code. Assign each returning player a color below. Waiting seats become bots after 60 seconds and can still be reclaimed.</p>`;
+    panel.innerHTML = `<strong>Restored room: ${this._escapeHtml(this.mpRoomCode)}</strong>${receipt ? `<p>Imported turn ${receipt.turn} · ${this._escapeHtml(receipt.phase)} · ${receipt.integrityVerified ? 'SHA-256 verified' : 'Legacy save without checksum'}. Compare the board and private hands before closing the old host tab.</p>` : ''}<p>Share the room code. Assign each returning player a color below. ${this._restoredGuestMode === 'wait' ? 'Waiting for guests without a time limit.' : 'Unoccupied saved human seats are controlled by bots.'} Returning guests can still reclaim their seats.</p>`;
+    if (this._restoredRoom) {
+      const controls = document.createElement('div'); controls.className = 'recovery-row';
+      controls.setAttribute('role', 'group'); controls.setAttribute('aria-label', 'Unoccupied player seats');
+      for (const [mode, label] of [['wait', 'Wait for guests'], ['bots', 'Make remaining players bots']]) {
+        const button = document.createElement('button'); button.type = 'button'; button.id = `btn-recovery-${mode}`;
+        button.className = `btn ${this._restoredGuestMode === mode ? 'btn-primary' : 'btn-ghost'}`; button.textContent = label;
+        button.setAttribute('aria-pressed', String(this._restoredGuestMode === mode));
+        button.onclick = () => this._setRestoredGuestMode(mode); controls.appendChild(button);
+      }
+      panel.appendChild(controls);
+    }
     for (const [peerId, request] of requests) {
       const row = document.createElement('div'); row.className = 'recovery-row';
       const label = document.createElement('span'); label.textContent = request.name;
@@ -2166,7 +2195,7 @@ export class GameController {
   _mpLeaveRoom() {
     clearTimeout(this._reconnectTimer); this._reconnectCode = null;
     for (const timer of this._disconnectTimers.values()) clearTimeout(timer);
-    this._disconnectTimers.clear(); this._waitingSeats.clear(); this._pendingSeatRequests.clear(); this._restoredRoom = false;
+    this._disconnectTimers.clear(); this._waitingSeats.clear(); this._pendingSeatRequests.clear(); this._restoredRoom = false; this._restoredGuestMode = null;
     document.getElementById('recovery-requests')?.classList.add('hidden');
     if (this.net) {
       this.net.leaveAll();

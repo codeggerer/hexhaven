@@ -100,3 +100,27 @@ damaged.state.players.rot.resources.holz += 1;
 await assert.rejects(() => decodeVerifiedBackup(encodeBackup(damaged), slots), /integrity check failed/);
 await assert.rejects(() => decodeVerifiedBackup(checkedExport.slice(0, -20), slots), /Invalid save/);
 console.log('UPSTREAM LEGACY SAVE AND SHA-256 INTEGRITY TESTS PASSED');
+
+{
+  const s = state();
+  const c = Object.create(GameController.prototype);
+  Object.assign(c, { state: s, isNetHost: true, _restoredRoom: true, _restoredGuestMode: 'wait',
+    _waitingSeats: new Set(), _disconnectTimers: new Map(), mpColorToPeer: new Map([['rot', 'host']]) });
+  for (const method of ['_cancelBot', '_mpBroadcastGameState', '_syncToolForPhase', 'renderAll', '_renderRecoveryRequests', '_processDiscardQueue', '_maybeRunBotTurn']) c[method] = () => {};
+  s.players.blau.isBot = false; s.players.gelb.isBot = true;
+  c._scheduleSeatBot('blau');
+  assert.equal(c._disconnectTimers.size, 0, 'Restored waiting seats have no 60-second takeover timer');
+  assert.equal(s.players.blau.isBot, false);
+  c._setRestoredGuestMode('bots');
+  assert.equal(s.players.blau.isBot, true);
+  c._setRestoredGuestMode('wait');
+  assert.equal(s.players.blau.isBot, false, 'Host can pause a replacement bot and resume waiting');
+  assert.equal(s.players.gelb.isBot, true, 'Original bots remain bots');
+  c.mpColorToPeer.set('blau', 'guest');
+  c._setRestoredGuestMode('bots');
+  assert.equal(s.players.blau.isBot, false, 'Connected guests are never changed into bots');
+  c.isNetHost = false;
+  c._setRestoredGuestMode('wait');
+  assert.equal(c._restoredGuestMode, 'bots', 'Only the host can change recovery policy');
+}
+console.log('RESTORED ROOM WAIT/BOT POLICY TESTS PASSED');

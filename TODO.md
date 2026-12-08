@@ -41,3 +41,5 @@ Detailed mapping of every pasted request: [request audit](docs/REQUEST_AUDIT.md)
 - [ ] Optional line/circle/rectangle replacements for 3D playing pieces in overview
 - [ ] Multiple simultaneously pending offers (current edits replace the previous offer)
 - [ ] Full keyboard placement/navigation of the 3D board (requested shortcuts are available)
+
+- [x] Restored-room host control: wait indefinitely or make remaining players bots
