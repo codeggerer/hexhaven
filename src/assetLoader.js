@@ -134,6 +134,9 @@ export function optimizeLayoutGroup(root) {
   for (const entry of groups.values()) {
     const { geometry, material, partKey, matrices } = entry;
     const isWater = Boolean(material.transparent);
+    if (!isWater && material.color && material.color.b > material.color.r * 1.3 && material.color.b > material.color.g * 1.15) {
+      material.color.set('#536c70');
+    }
     material.side = THREE.FrontSide;
     if (isWater) {
       // DepthWrite + FrontSide keeps translucent bricks crisp over opaque bricks beneath without flickering

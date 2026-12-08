@@ -101,7 +101,8 @@ export function serializeGameStateForPlayer(state, viewerPid) {
     largestArmyCount: state.largestArmyCount || 0,
     winnerId: state.winnerId ?? null,
     stats: state.stats ? structuredClone(state.stats) : null,
-    logs: (state.logs || []).slice(0, 20),
+    logs: (state.logs || []).map((entry) => ({ ...entry })),
+    publicHistory: structuredClone(state.publicHistory || []),
     _logSeq: state._logSeq || 0,
     _devSeq: state._devSeq || 0,
   };

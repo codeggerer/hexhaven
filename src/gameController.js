@@ -186,6 +186,21 @@ export class GameController {
     this._tradeSeq = 0;
 
     this._initDiceEngine();
+    if (import.meta.env.DEV) {
+      const button = document.createElement('button');
+      button.id = 'btn-home-sandbox'; button.type = 'button'; button.className = 'btn btn-ghost';
+      button.textContent = 'Sandbox · Dev';
+      document.getElementById('setup-home-hub')?.appendChild(button);
+    }
+    const overviewButton = document.createElement('button');
+    overviewButton.type = 'button'; overviewButton.id = 'btn-overview'; overviewButton.className = 'btn btn-ghost';
+    overviewButton.textContent = '◉'; overviewButton.title = t('overviewTitle'); overviewButton.setAttribute('aria-label', t('overviewTitle'));
+    overviewButton.setAttribute('aria-pressed', 'false');
+    overviewButton.addEventListener('click', () => {
+      this.app.setOverviewMode(!this.app.overviewMode);
+      overviewButton.setAttribute('aria-pressed', String(this.app.overviewMode));
+    });
+    document.querySelector('.utility-controls')?.appendChild(overviewButton);
     this._bindUI();
     this._setupCardStageCallbacks();
     this._checkUrlRoomInvite();
@@ -346,7 +361,7 @@ export class GameController {
       if ((!this.isGameActive && !this.isSandboxScenarioPreview) || !this.state) return;
       const discardModal = document.getElementById('modal-discard');
       if (discardModal && !discardModal.classList.contains('hidden') && this.state.discardQueue.length > 0) {
-        const head = this.state.discardQueue[0];
+        const head = this._localDiscardEntry();
         const p = this.state.players[head.playerId];
         const have = p?.resources[res] || 0;
         const cur = this.discardDraft[res] || 0;
@@ -1085,7 +1100,7 @@ export class GameController {
             <div class="tf-turn-group${grp.isPrev ? ' is-prev' : ''}">
               <div class="tf-turn-head">
                 <span class="tf-dot" style="background:${grp.hex};box-shadow:0 0 6px ${grp.hex}"></span>
-                <span>${grp.name}</span>
+                <span>${this._escapeHtml(grp.name)} · ${grp.setup ? t('historySetup') : t('historyTurn', { n: grp.turn ?? this.state.turnNumber })}</span>
               </div>
               <div class="tf-turn-items">${itemLines.join('')}</div>
             </div>
@@ -1645,6 +1660,7 @@ export class GameController {
   }
 
   async startSandboxMode() {
+    if (!import.meta.env.DEV) return;
     if (!this.app.assetsReady && this.app.assetsReadyPromise) {
       await this.app.assetsReadyPromise;
     }
@@ -2194,10 +2210,11 @@ export class GameController {
     const activeId = getActivePlayerId(this.state);
 
     if (msg.act === 'discard') {
-      const head = this.state.discardQueue?.[0];
-      if (this.state.phase !== 'discard' || !head || head.playerId !== actorPid) return;
+      const head = this.state.discardQueue?.find((entry) => entry.playerId === actorPid);
+      if (this.state.phase !== 'discard' || !head) return;
       const res = performDiscard(this.state, actorPid, msg.plan);
       if (!res.ok) return;
+      this._pushEventToTurnFeed({ kind: 'discard', pid: actorPid, plan: msg.plan });
       this.app.cardStage?.animateSpendToBank(actorPid, msg.plan, this.state);
       this._mpBroadcastGameState({ kind: 'discard', pid: actorPid, plan: msg.plan });
       this._processDiscardQueue();
@@ -2381,6 +2398,7 @@ export class GameController {
       this.state = deserializeGameState(msg.state);
       this.state.modeData = this.app.getModeData();
       if (msg.ev) this._mpApplyRemoteEvent(msg.ev);
+      if (msg.state.publicHistory) this.turnFeedGroups = structuredClone(msg.state.publicHistory);
       if (msg.liveTrade !== undefined) {
         this._mpApplyGuestLiveTrade(msg.liveTrade);
       }
@@ -2396,10 +2414,11 @@ export class GameController {
     const discardEl = document.getElementById('modal-discard');
     const needLocalDiscard =
       this.state.phase === 'discard' &&
-      this.state.discardQueue?.[0]?.playerId === this.localPlayerId;
+      this.state.discardQueue?.some((entry) => entry.playerId === this.localPlayerId);
     if (needLocalDiscard) {
       if (discardEl?.classList.contains('hidden')) {
-        this.openDiscardModal(this.state.discardQueue[0].playerId, this.state.discardQueue[0].required);
+        const entry = this._localDiscardEntry();
+        this.openDiscardModal(entry.playerId, entry.required);
       }
     } else {
       discardEl?.classList.add('hidden');
@@ -2613,6 +2632,7 @@ export class GameController {
         this.state = deserializeGameState(fx.state);
         this.state.modeData = this.app.getModeData();
       }
+      if (fx.state?.publicHistory) this.turnFeedGroups = structuredClone(fx.state.publicHistory);
       this._visualTurnPid = fx.visualTurnPid || fx.rollerId || null;
       this._starterBannerHold = fx.starterHold || null;
       if (fx.isStarter) {
@@ -2620,7 +2640,7 @@ export class GameController {
         else if (fx.stage === 'tiebreaker') playToneChime([440, 440], 0.12, 0.06);
         else playToneChime([523], 0.1, 0.05);
       } else {
-        this._pushTurnFeed(fx.rollerId, t('feedRolled', { sum: fx.sum }));
+        if (!fx.state?.publicHistory) this._pushTurnFeed(fx.rollerId, t('feedRolled', { sum: fx.sum }));
         if (fx.sum === 7) {
           playRobberThud();
         } else if (fx.hasPayouts && fx.payouts) {
@@ -3016,36 +3036,37 @@ export class GameController {
 
   // --- Abwerfen, Stehlen, 15s-Broadcast-Handel & Dev-Karten ------------------
 
+  _localDiscardEntry() {
+    return this.isOnline
+      ? this.state?.discardQueue?.find((entry) => entry.playerId === this.localPlayerId)
+      : this.state?.discardQueue?.[0];
+  }
+
   _processDiscardQueue() {
-    if (!this.state || (this.state.phase !== 'discard' && this.state.phase !== 'robber_move')) return;
+    if (!this.state || !['discard', 'robber_move'].includes(this.state.phase)) return;
     if (this.isOnline && !this.isNetHost) return;
-    while (this.state.phase === 'discard' && this.state.discardQueue.length > 0) {
-      const head = this.state.discardQueue[0];
-      const p = this.state.players[head.playerId];
-      if (p.isBot) {
-        const plan = chooseBotDiscard(this.state, p.id, head.required);
-        performDiscard(this.state, p.id, plan);
-        this.app.cardStage?.animateSpendToBank(p.id, plan, this.state);
-        if (this.isOnline && this.isNetHost) {
-          this._mpBroadcastGameState({ kind: 'discard', pid: p.id, plan });
-        }
-      } else {
-        if (!this.isOnline || head.playerId === this.localPlayerId) {
-          this.openDiscardModal(head.playerId, head.required);
-        } else {
-          this._mpBroadcastGameState();
-        }
-        this.renderAll();
-        return;
+    // Online humans choose concurrently; hotseat still presents one hand at a time.
+    for (const entry of [...this.state.discardQueue]) {
+      const p = this.state.players[entry.playerId];
+      if (!p.isBot) {
+        if (!this.isOnline) break;
+        continue;
       }
+      const plan = chooseBotDiscard(this.state, p.id, entry.required);
+      if (!performDiscard(this.state, p.id, plan).ok) continue;
+      this._pushEventToTurnFeed({ kind: 'discard', pid: p.id, plan });
+      this.app.cardStage?.animateSpendToBank(p.id, plan, this.state);
+      if (this.isOnline) this._mpBroadcastGameState({ kind: 'discard', pid: p.id, plan });
     }
-    if (this.isOnline && this.isNetHost) {
-      this._mpBroadcastGameState();
-    }
+    const localEntry = this._localDiscardEntry();
+    if (localEntry) {
+      if (document.getElementById('modal-discard').classList.contains('hidden')) this.openDiscardModal(localEntry.playerId, localEntry.required);
+    } else document.getElementById('modal-discard')?.classList.add('hidden');
+    if (this.isOnline) this._mpBroadcastGameState();
     this._syncToolForPhase();
     this._syncQuitButtonUI();
     this.renderAll();
-    this._maybeRunBotTurn(this.state.phase === 'robber_move' ? BOT_TIMING.ROBBER_ACTION : BOT_TIMING.BETWEEN_ACTIONS);
+    if (this.state.phase === 'robber_move') this._maybeRunBotTurn(BOT_TIMING.ROBBER_ACTION);
   }
 
   _syncActionBoxCenter(backdropId, { lockKey = null, resetKey = null, minMaxH = 0 } = {}) {
@@ -4744,7 +4765,7 @@ export class GameController {
     return parts.join(', ');
   }
 
-  _pushTurnFeed(pid, text, { appendToLatestSetup = false } = {}) {
+  _pushTurnFeed(pid, text, { appendToLatestSetup = false, target = null } = {}) {
     if (!this.state || !pid || !text) return;
     const player = this.state.players?.[pid];
     if (!player) return;
@@ -4753,32 +4774,25 @@ export class GameController {
       ? `setup:${this.state.founding?.index ?? 0}:${this.state.starterRoll?.round ?? 1}:${pid}`
       : `t${this.state.turnNumber}:${pid}`;
 
-    let grp = appendToLatestSetup
-      ? [...this.turnFeedGroups].reverse().find((g) => g.pid === pid && String(g.turnKey).startsWith('setup:'))
-      : this.turnFeedGroups.find((g) => g.pid === pid && g.turnKey === turnKey);
-    if (!grp) {
-      // Keep at most one (latest) turn block per player: replace this player's previous turn entry
-      this.turnFeedGroups = this.turnFeedGroups.filter((g) => g.pid !== pid);
-      grp = { turnKey, pid, name: player.name, hex: player.hex, items: [] };
+    // Group only consecutive actions so interleaved players remain chronological.
+    let grp = this.turnFeedGroups.at(-1);
+    if (!grp || grp.pid !== pid || grp.turnKey !== turnKey) {
+      grp = { turnKey, turn: this.state.turnNumber, setup: isSetup || appendToLatestSetup, pid, name: player.name, hex: player.hex, items: [] };
       this.turnFeedGroups.push(grp);
-    } else if (appendToLatestSetup) {
-      // Keep turnKey synced with current state so _renderTurnFeed marks it as the active turn if still active
-      grp.turnKey = turnKey;
     }
-    if (grp.items[grp.items.length - 1] !== text) {
-      grp.items.push(text);
-    }
+    grp.items.push({ text, target });
+    this.state.publicHistory = this.turnFeedGroups;
     this._renderTurnFeed();
   }
 
   _pushEventToTurnFeed(ev) {
     if (!ev || !this.state) return;
     if (ev.kind === 'place_road') {
-      this._pushTurnFeed(ev.pid, t('feedBuiltRoad'), { appendToLatestSetup: Boolean(ev.isFounding) });
+      this._pushTurnFeed(ev.pid, t('feedBuiltRoad'), { appendToLatestSetup: Boolean(ev.isFounding), target: { kind: 'edge', id: ev.id } });
     } else if (ev.kind === 'place_settlement') {
-      this._pushTurnFeed(ev.pid, t('feedBuiltSettle'));
+      this._pushTurnFeed(ev.pid, t('feedBuiltSettle'), { target: { kind: 'vertex', id: ev.id } });
     } else if (ev.kind === 'upgrade_city') {
-      this._pushTurnFeed(ev.pid, t('feedBuiltCity'));
+      this._pushTurnFeed(ev.pid, t('feedBuiltCity'), { target: { kind: 'vertex', id: ev.id } });
     } else if (ev.kind === 'buy_dev') {
       this._pushTurnFeed(ev.pid, t('feedBoughtDev'));
     } else if (ev.kind === 'play_dev' && ev.devType) {
@@ -4789,7 +4803,7 @@ export class GameController {
     } else if (ev.kind === 'monopoly') {
       this._pushTurnFeed(ev.pid, t('feedMonoTaken', { res: tRes(ev.resKey).label, n: ev.totalTaken || 0 }));
     } else if (ev.kind === 'move_robber') {
-      this._pushTurnFeed(ev.pid, t('feedRobberMoved'));
+      this._pushTurnFeed(ev.pid, t('feedRobberMoved'), { target: { kind: 'hex', id: ev.hexId } });
       if (ev.autoStolen?.victimId) {
         const vName = this.state.players?.[ev.autoStolen.victimId]?.name || '';
         this._pushTurnFeed(ev.pid, t('feedStoleCard', { name: vName }));
@@ -4845,11 +4859,8 @@ export class GameController {
       const p = this.state.players[activePid];
       const existingIdx = groups.findIndex((g) => g.pid === activePid && g.turnKey === currentTurnKey);
       if (existingIdx >= 0) {
-        const [activeGrp] = groups.splice(existingIdx, 1);
-        activeGrp.isActiveTurn = true;
-        groups.push(activeGrp);
+        groups[existingIdx].isActiveTurn = true;
       } else {
-        groups = groups.filter((g) => g.pid !== activePid);
         groups.push({
           turnKey: currentTurnKey,
           pid: activePid,
@@ -4868,13 +4879,12 @@ export class GameController {
     }
 
     panel.classList.remove('hidden');
+    const followLatest = panel.scrollHeight - panel.scrollTop - panel.clientHeight < 40;
     const len = groups.length;
     panel.innerHTML = groups
       .map((grp, idx) => {
         const isPrev = activePid ? !grp.isActiveTurn : idx < len - 1;
-        const itemLines = grp.items
-          .slice(-5)
-          .map((line) => `<div class="tf-item-line"><span class="tf-bullet">·</span><span>${line}</span></div>`);
+        const itemLines = grp.items.map((item, itemIndex) => `<div tabindex="0" class="tf-item-line" data-log-group="${idx}" data-log-item="${itemIndex}"><span class="tf-bullet">·</span><span>${this._escapeHtml(typeof item === 'string' ? item : item.text)}</span></div>`);
         if (grp.isActiveTurn) {
           itemLines.push(`<div class="tf-item-line tf-thinking">${t('feedThinking')}</div>`);
         }
@@ -4882,13 +4892,23 @@ export class GameController {
           <div class="tf-turn-group${isPrev ? ' is-prev' : ''}">
             <div class="tf-turn-head">
               <span class="tf-dot" style="background:${grp.hex};box-shadow:0 0 6px ${grp.hex}"></span>
-              <span>${grp.name}</span>
+              <span>${this._escapeHtml(grp.name)} · ${grp.setup ? t('historySetup') : t('historyTurn', { n: grp.turn ?? this.state.turnNumber })}</span>
             </div>
             <div class="tf-turn-items">${itemLines.join('')}</div>
           </div>
         `;
       })
       .join('');
+    panel.querySelectorAll('[data-log-item]').forEach((line) => {
+      const target = groups[Number(line.dataset.logGroup)]?.items[Number(line.dataset.logItem)]?.target;
+      for (const type of ['mouseenter', 'focus']) line.addEventListener(type, () => this.app.highlightLogTarget(target));
+      for (const type of ['mouseleave', 'blur']) line.addEventListener(type, () => this.app.highlightLogTarget(null));
+    });
+    if (followLatest) panel.scrollTop = panel.scrollHeight;
+  }
+
+  _escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
   }
 
   _announceDevCardPlay(pid, devType, { isSelf = false, autoDismissSec = 2.35, releaseDeckHold = false, onDone = null } = {}) {
@@ -6367,14 +6387,16 @@ export class GameController {
     // Inline Discard events (cards glide directly from center graphic slots into bank trays!)
     document.getElementById('btn-discard-auto')?.addEventListener('click', () => {
       if (!this.state || this.state.discardQueue.length === 0) return;
-      const head = this.state.discardQueue[0];
+      const head = this._localDiscardEntry();
+      if (!head) return;
       if (this.isOnline && head.playerId !== this.localPlayerId) return;
       this.discardDraft = chooseBotDiscard(this.state, head.playerId, head.required);
       this._renderDiscardRows(head.playerId, head.required);
     });
     document.getElementById('btn-discard-confirm').addEventListener('click', () => {
       if (!this.state || this.state.discardQueue.length === 0) return;
-      const head = this.state.discardQueue[0];
+      const head = this._localDiscardEntry();
+      if (!head) return;
       if (this.isOnline && head.playerId !== this.localPlayerId) return;
       const plan = { ...this.discardDraft };
       if (this.isOnline && !this.isNetHost) {
@@ -6386,6 +6408,7 @@ export class GameController {
       }
       const res = performDiscard(this.state, head.playerId, plan);
       if (!res.ok) return;
+      this._pushEventToTurnFeed({ kind: 'discard', pid: head.playerId, plan });
       this.app.cardStage?.setDiscardSelection(emptyHand(), false);
       this.app.cardStage?.animateSpendToBank(head.playerId, plan, this.state);
       this.app.cardStage?.syncState(this.state, this.getVisualActivePlayerId());

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { RESOURCES, DEV_CARD_META, AWARD_META, totalCards, getActivePlayerId } from './gameEngine.js';
+import { RESOURCES, DEV_CARD_META, AWARD_META, getPlayerScore, totalCards, getActivePlayerId } from './gameEngine.js';
 import { t, tDev, tAward } from './i18n.js';
 
 const TRAY_SLOT_MAP = [
@@ -814,6 +814,7 @@ export class CardStage {
         : isCurrent
         ? t('badgeTurn', { name: p.name })
         : p.name;
+      badge.labelEl.textContent += ` · ${getPlayerScore(state, pid)} VP + ?`;
 
       const stealTarget =
         state.phase === 'robber_steal' && state._stealTargets && state._stealTargets.includes(pid);

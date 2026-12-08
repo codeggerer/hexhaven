@@ -86,7 +86,6 @@ function addLog(state, text, playerId = null, kind = 'info') {
     kind,
     text,
   });
-  if (state.logs.length > 40) state.logs.length = 40;
 }
 
 function payBank(player, bank, cost) {

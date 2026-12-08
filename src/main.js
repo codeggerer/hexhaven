@@ -76,6 +76,8 @@ class InselbauerApp {
     this.colliderGroup = new THREE.Group();
     this.indicatorGroup = new THREE.Group();
     this.ghostGroup = new THREE.Group();
+    this.mapLabelGroup = new THREE.Group();
+    this.logHighlightGroup = new THREE.Group();
 
     this.hexMeshes = new Map(); // hexId -> Object3D
     this.tokenMeshes = new Map(); // hexId -> Object3D
@@ -189,7 +191,7 @@ class InselbauerApp {
       this.exitGroup,
       this.colliderGroup,
       this.indicatorGroup,
-      this.ghostGroup
+      this.ghostGroup, this.mapLabelGroup, this.logHighlightGroup
     );
     this.scene.add(this.boardGroup);
 
@@ -279,6 +281,90 @@ class InselbauerApp {
       .catch((err) => {
         console.error(err);
       });
+  }
+
+  _showResourceTooltip(clientX, clientY) {
+    if (!this.resourceTooltip) {
+      this.resourceTooltip = document.createElement('div');
+      this.resourceTooltip.className = 'board-tooltip';
+      this.resourceTooltip.setAttribute('role', 'tooltip');
+      document.body.appendChild(this.resourceTooltip);
+    }
+    const hit = this.raycaster.intersectObjects(this.hexColliders, false)[0];
+    const tile = hit && this.boardConfig.tiles.find((tile) => tile.hexId === hit.object.userData.id);
+    this.resourceTooltip.hidden = !tile;
+    if (!tile) return;
+    this.resourceTooltip.textContent = tRes(tile.resource).label || RESOURCE_LABELS[tile.resource] || tile.resource;
+    this.resourceTooltip.style.left = `${Math.min(clientX + 16, window.innerWidth - 180)}px`;
+    this.resourceTooltip.style.top = `${Math.min(clientY + 16, window.innerHeight - 40)}px`;
+  }
+
+  _mapLabel(text, x, y, z, width = 5) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512; canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff8e7'; ctx.fillRect(0, 0, 512, 128);
+    ctx.strokeStyle = '#182333'; ctx.lineWidth = 8; ctx.strokeRect(4, 4, 504, 120);
+    ctx.fillStyle = '#182333'; ctx.font = 'bold 64px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(text, 256, 65, 490);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: false }));
+    sprite.position.set(x, y, z); sprite.scale.set(width, width / 4, 1); sprite.renderOrder = 8;
+    this.mapLabelGroup.add(sprite);
+    return sprite;
+  }
+
+  _rebuildMapLabels(hideTokens = false) {
+    for (const label of [...this.mapLabelGroup.children]) {
+      label.material.map.dispose(); label.material.dispose(); this.mapLabelGroup.remove(label);
+    }
+    for (const harbor of this.getModeData().harbors || []) {
+      const text = harbor.type === '3:1' ? '3:1' : `2:1 ${tRes(harbor.type).label}`;
+      this._mapLabel(text, harbor.x, 4.5, harbor.z, harbor.type === '3:1' ? 3.5 : 6);
+    }
+    if (!hideTokens) for (const tile of this.boardConfig.tiles) {
+      if (!tile.token || tile.hexId === this.boardConfig.robberHexId) continue;
+      const pos = this.getTokenWorldPos(tile.hexId);
+      this._mapLabel(String(tile.token), pos.x, pos.y + .8, pos.z, 2.4);
+    }
+  }
+
+  setOverviewMode(enabled) {
+    this.overviewMode = enabled;
+    this._overviewMaterials ||= new WeakMap();
+    const groups = [this.hexGroup, this.assets.layouts.get(this.modeKey)];
+    for (const group of groups) group?.traverse((mesh) => {
+      if (!mesh.isMesh) return;
+      if (!this._overviewMaterials.has(mesh)) {
+        const original = mesh.material;
+        const muted = (Array.isArray(original) ? original : [original]).map((material) => {
+          const copy = material.clone();
+          copy.color?.set('#b6b3ab'); copy.transparent = true; copy.opacity = .24;
+          copy.depthWrite = false; return copy;
+        });
+        this._overviewMaterials.set(mesh, { original, muted: Array.isArray(original) ? muted : muted[0] });
+      }
+      const materials = this._overviewMaterials.get(mesh);
+      mesh.material = enabled ? materials.muted : materials.original;
+      mesh.castShadow = !enabled;
+    });
+  }
+
+  highlightLogTarget(target) {
+    for (const mesh of [...this.logHighlightGroup.children]) {
+      mesh.geometry.dispose(); mesh.material.dispose(); this.logHighlightGroup.remove(mesh);
+    }
+    if (!target) return;
+    const mode = this.getModeData();
+    const point = target.kind === 'hex' ? this.getTokenWorldPos(target.id)
+      : target.kind === 'edge' ? (() => { const e = mode.edges[target.id]; return e && { x: e.mx, y: e.my, z: e.mz }; })()
+      : mode.vertices[target.id];
+    if (!point) return;
+    const geo = new THREE.RingGeometry(1.3, 1.8, 32); geo.rotateX(-Math.PI / 2);
+    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: '#ffe000', side: THREE.DoubleSide, depthTest: false }));
+    mesh.position.set(point.x, point.y + 1, point.z); mesh.renderOrder = 20;
+    this.logHighlightGroup.add(mesh);
   }
 
   getModeData() {
@@ -1135,6 +1221,7 @@ class InselbauerApp {
   }
 
   setTokensHidden(hidden) {
+    if (this.boardConfig) this._rebuildMapLabels(hidden);
     for (const qm of this.questionMeshes.values()) {
       this.tokenGroup.remove(qm);
     }
@@ -1345,6 +1432,8 @@ class InselbauerApp {
       this.robberMesh.visible = true;
     }
     this.setTokensHidden(hideTokens);
+    this._rebuildMapLabels(hideTokens);
+    this.setOverviewMode(Boolean(this.overviewMode));
 
     for (const tile of this.boardConfig.tiles) {
       const colMesh = this.hexCollidersByHex.get(tile.hexId);
@@ -1472,6 +1561,8 @@ class InselbauerApp {
       nextTok.visible = false;
     }
 
+    this.boardConfig.robberHexId = hexId;
+    this._rebuildMapLabels(Boolean(this.gameController?.state && !this.gameController.state.tokensRevealed));
     const targetPos = this.getTokenWorldPos(hexId);
     if (animate) {
       const dx = targetPos.x - this.robberMesh.position.x;
@@ -1696,6 +1787,7 @@ class InselbauerApp {
     this.raycaster.setFromCamera(this.pointer, this.camera);
 
     const mode = this.getModeData();
+    this._showResourceTooltip(clientX, clientY);
 
     if (this.activeTool === 'inspect') {
       this.clearGhost();
@@ -2016,6 +2108,7 @@ class InselbauerApp {
         }
         canvas.style.cursor = '';
         this.pendingPointer = null;
+        if (this.resourceTooltip) this.resourceTooltip.hidden = true;
         return;
       }
       if (this.pointerDownPos) return; // Skip raycasting while orbiting camera
