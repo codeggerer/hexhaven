@@ -16,7 +16,7 @@ function state() {
   s.settlements.set(vertex.id, { playerId: 'blau', kind: 'city' });
   assert.equal(canBuildRoadAt(s, 'rot', extension), true, 'An own road can extend through a foreign city');
   s.roads.set(extension, { playerId: 'rot' });
-  assert.equal(computePlayerLongestRoad(s, 'rot'), 1, 'Foreign buildings still interrupt longest-road scoring');
+  assert.equal(computePlayerLongestRoad(s, 'rot'), 2, 'Foreign buildings no longer interrupt longest-road scoring');
 }
 {
   const s = state(); s.phase = 'discard';

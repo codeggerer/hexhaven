@@ -288,10 +288,10 @@ function deterministicRng(seed = 42) {
   for (const step of chain) state.roads.set(step.edgeId, { playerId: 'rot' });
   assert.equal(computePlayerLongestRoad(state, 'rot'), 5);
 
-  // Setze gegnerische Siedlung auf den mittleren Vertex (nach 2 Kanten) -> max Weg = max(2, 3) = 3!
+  // Gegnerische Siedlung auf dem mittleren Vertex unterbricht die Handelsstraße nicht -> weiterhin 5!
   const midVid = chain[1].v;
   state.settlements.set(midVid, { playerId: 'blau', variant: 0, kind: 'settlement' });
-  assert.equal(computePlayerLongestRoad(state, 'rot'), 3, 'Gegner-Siedlung teilt Handelsstraße auf 2 und 3');
+  assert.equal(computePlayerLongestRoad(state, 'rot'), 5, 'Gegner-Siedlung unterbricht Handelsstraße nicht');
 }
 
 // Test 6: Entwicklungskarten, Cooldown, Stadt-Upgrade gibt Siedlungsdesign zurück, & 10-Siegpunkt-Sieg

@@ -528,7 +528,7 @@ export function getValidCityVertices(state, playerId) {
   return valid;
 }
 
-// --- Längste Handelsstraße (DFS ohne Kantendoppelung, blockiert durch Gegner-Siedlungen) ---
+// --- Längste Handelsstraße (DFS ohne Kantendoppelung, ohne Unterbrechung durch Gegner-Siedlungen) ---
 
 export function computePlayerLongestRoad(state, playerId) {
   const playerEdges = [];
@@ -552,9 +552,6 @@ export function computePlayerLongestRoad(state, playerId) {
 
   function dfs(vertexId, length) {
     if (length > best) best = length;
-    const occ = state.settlements.get(vertexId);
-    // Wenn eine gegnerische Siedlung/Stadt auf vertexId steht (und length > 0), ist der Weg hier unterbrochen
-    if (length > 0 && occ && occ.playerId !== playerId) return;
 
     const links = adj.get(vertexId);
     if (!links) return;
