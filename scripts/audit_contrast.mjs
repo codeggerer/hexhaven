@@ -60,6 +60,7 @@ try {
         return { target: node.target, ratio: Math.round(ratio * 100) / 100, expected, pass: ratio >= expected, method: 'Computed CSS colors composited over opaque surfaces; overlay layers checked in their own states' };
       });
     }, entry.incomplete);
+    if (!entry.assessedNodes) report.errors.push(`${label}: no contrast nodes were assessed`);
     report.states.push(entry);
     console.log(`${label}: ${entry.violations.length} contrast violations, ${entry.incomplete.length} manual checks`);
     for (const node of entry.violations.slice(0, 3)) console.log(JSON.stringify({ target: node.target, checks: node.checks }));
@@ -110,5 +111,5 @@ try {
   console.log(`Report: ${output}. ${report.states.length} states, ${report.violationCount} violations, ${report.manualCheckCount} manual checks, ${report.errors.length} runtime errors.`);
   console.log('Supplemental color-pair failures:', JSON.stringify(report.colorPairFailures));
   console.log('Unresolved color pairs:', JSON.stringify(report.unresolvedColorPairs));
-  if (report.violationCount || report.colorPairFailures.length || report.errors.length) process.exitCode = 1;
+  if (report.violationCount || report.colorPairFailures.length || report.unresolvedColorPairs.length || report.errors.length) process.exitCode = 1;
 } finally { await browser?.close(); server?.kill(); }
