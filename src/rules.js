@@ -52,7 +52,7 @@ export function canPlaceRoad(state, modeData, playerId, edgeId, enforceRules) {
     if (occ && occ.playerId === playerId) {
       return { ok: true };
     }
-    if (occ && occ.playerId !== playerId) {
+    if (occ && occ.playerId !== playerId && !state.allowRoadThroughSettlements) {
       // Opponent settlement/city blocks continuation through this vertex
       continue;
     }

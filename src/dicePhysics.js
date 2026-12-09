@@ -858,6 +858,8 @@
       this.shakePhase = 0;
       this._inResize = false;
       this.rng = Math.random;
+      this._targetValues = null;
+      this._pendingSettledCb = null;
       this.interactionEnabled = true;
       this._hitPolys = [];
       this._bindInput();
@@ -1065,12 +1067,16 @@
       this.mode = 'idle';
       this.cupVisible = false;
       this.cupAlpha = 0;
+      this.dragState = null;
+      this._targetValues = null;
+      this._pendingSettledCb = null;
       for (let i = 0; i < this.diceCount; i++) {
         const d = this.dice[i];
         d.inCup = false;
         d.exitedCup = true;
         d.vel = [0, 0, 0];
         d.angVel = [0, 0, 0];
+        d.visRelQ = [1, 0, 0, 0];
         if (heldMask) d.held = !!heldMask[i];
         if (poses && poses[i]) {
           d.pos = poses[i].pos.slice();
@@ -1176,7 +1182,13 @@
       const effectiveSeed = typeof seed === 'number' ? seed : ((Math.random() * 0xFFFFFFFF) >>> 0);
       if (!preserveRng) {
         this.setSeed(effectiveSeed);
+        this._targetValues =
+          Array.isArray(targetValues) && targetValues.length >= this.diceCount
+            ? targetValues.slice(0, this.diceCount)
+            : null;
       }
+      this.dragState = null;
+      this.accumDt = 0;
       if (onSettled) this._pendingSettledCb = onSettled;
       if (this.mode !== 'interactive_cup' && this.mode !== 'shaking') {
         this.loadCup(null, false, effectiveSeed);
@@ -1220,7 +1232,13 @@
     // Convenience one-shot roll: load unheld dice into cup -> vigorous shake -> spill onto tray
     quickRoll(heldMask, shakeDurationSec = 0.45, onSettled, seed = null, targetValues = null) {
       const effectiveSeed = typeof seed === 'number' ? seed : ((Math.random() * 0xFFFFFFFF) >>> 0);
+      this.dragState = null;
+      this.accumDt = 0;
       this._pendingSettledCb = onSettled || null;
+      this._targetValues =
+        Array.isArray(targetValues) && targetValues.length >= this.diceCount
+          ? targetValues.slice(0, this.diceCount)
+          : null;
       this.loadCup(heldMask, false, effectiveSeed);
       this.mode = 'shaking';
       this.shakeTimer = shakeDurationSec;
@@ -1375,6 +1393,9 @@
       this.mode = 'idle';
       this.cupVisible = false;
       this.cupAlpha = 0;
+      this.dragState = null;
+      this._targetValues = null;
+      this._pendingSettledCb = null;
       const coords = [
         [-0.82,  0.24],
         [ 0.86, -0.22],
@@ -1549,8 +1570,9 @@
                   const k = 5.5 / sp;
                   d.vel[0] *= k; d.vel[1] *= k; d.vel[2] *= k;
                 }
-                d.angVel[0] += (Math.random() - 0.5) * 6;
-                d.angVel[1] += (Math.random() - 0.5) * 6;
+                const rng = this.rng || Math.random;
+                d.angVel[0] += (rng() - 0.5) * 6;
+                d.angVel[1] += (rng() - 0.5) * 6;
               }
             }
             const now = performance.now();
@@ -1959,36 +1981,42 @@
 
     _finishRoll() {
       // Snap micro-tilt cleanly to exact vertical face while preserving yaw & physical position
-      for (const d of this.dice) {
+      for (let i = 0; i < this.dice.length; i++) {
+        const d = this.dice[i];
         if (!d.held) {
           if (d.visRelQ) {
             d.q = qNorm(qMul(d.q, d.visRelQ));
             d.visRelQ = [1, 0, 0, 0];
           }
           const top = getTopFace(d.q);
-          d.value = top.val;
+          const wantedVal = this._targetValues && this._targetValues[i];
           d.pos[2] = H;
           d.vel = [0, 0, 0];
           d.angVel = [0, 0, 0];
           const uWorld = qRotate(d.q, [1, 0, 0]);
           const yaw = Math.atan2(uWorld[1], uWorld[0]);
-          // Smooth nearest upright alignment via slerp
-          const localUp = FACE_DEFS.find((f) => f.val === top.val).n;
-          const curUpWorld = qRotate(d.q, localUp);
-          const alignAxis = cross(curUpWorld, [0, 0, 1]);
-          const alignSin = Math.hypot(alignAxis[0], alignAxis[1], alignAxis[2]);
-          if (alignSin > 1e-4 && top.dot < 0.99999) {
-            const alignAngle = Math.asin(Math.min(1, alignSin));
-            d.q = qNorm(qMul(qFromAxisAngle(alignAxis[0], alignAxis[1], alignAxis[2], alignAngle), d.q));
-          } else if (top.dot < 0.5) {
-            d.q = qForFaceAndYaw(top.val, yaw);
+          if (wantedVal && top.val !== wantedVal) {
+            d.q = qForFaceAndYaw(wantedVal, yaw);
+          } else {
+            const localUp = FACE_DEFS.find((f) => f.val === top.val).n;
+            const curUpWorld = qRotate(d.q, localUp);
+            const alignAxis = cross(curUpWorld, [0, 0, 1]);
+            const alignSin = Math.hypot(alignAxis[0], alignAxis[1], alignAxis[2]);
+            if (alignSin > 1e-4 && top.dot < 0.99999) {
+              const alignAngle = Math.asin(Math.min(1, alignSin));
+              d.q = qNorm(qMul(qFromAxisAngle(alignAxis[0], alignAxis[1], alignAxis[2], alignAngle), d.q));
+            } else if (top.dot < 0.5) {
+              d.q = qForFaceAndYaw(top.val, yaw);
+            }
           }
           d.value = getTopFace(d.q).val;
         }
       }
+      this._targetValues = null;
       this.mode = 'idle';
       this.cupVisible = false;
       this.cupAlpha = 0;
+      this._snapDisplayToTargets();
       const values = this.dice.map((d) => d.value);
       const cb = this._pendingSettledCb;
       this._pendingSettledCb = null;

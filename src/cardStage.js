@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { RESOURCES, DEV_CARD_META, AWARD_META, totalCards, getActivePlayerId } from './gameEngine.js';
+import { RESOURCES, DEV_CARD_META, AWARD_META, totalCards, getActivePlayerId, getPlayerScore } from './gameEngine.js';
 import { t, tDev, tAward } from './i18n.js';
 
 const TRAY_SLOT_MAP = [
@@ -152,12 +152,16 @@ export class CardStage {
     this.inspectingKnightPlayerId = null;
     this.humanAwardMeshes = [];
     this.hoveredItem = null;
+    this._lastHoverNotifyKey = '';
     this.discardSelectedCounts = { holz: 0, lehm: 0, schaf: 0, weizen: 0, erz: 0 };
     this.discardHighlightActive = false;
     this.selectedHandIndices = new Set();
     this._lastClickedHandIdx = null;
     this._lastClickedHandRes = null;
     this._lastClickedWasSelected = false;
+    this._handDrag = null;
+    this.canQuickTradeHand = null;
+    this.onHandResourceDrag = null;
     this.hoverCostCounts = { holz: 0, lehm: 0, schaf: 0, weizen: 0, erz: 0 };
     this.hoverCostActive = false;
     this.activeBuildCostCounts = { holz: 0, lehm: 0, schaf: 0, weizen: 0, erz: 0 };
@@ -300,12 +304,15 @@ export class CardStage {
     this._viewerIncomingKnightPose = null;
     this.inspectState = null;
     this.hoveredItem = null;
+    this._lastHoverNotifyKey = '';
+    this.onHoverChange?.(null);
     this.discardHighlightActive = false;
     this.revealAllDevs = false;
     this.selectedHandIndices.clear();
     this._lastClickedHandIdx = null;
     this._lastClickedHandRes = null;
     this._lastClickedWasSelected = false;
+    this._handDrag = null;
     this.hoverCostActive = false;
     this._humanAwardAnchorLocal = null;
     this._setupKey = '';
@@ -667,6 +674,7 @@ export class CardStage {
       badgeEl.innerHTML = `
         <span class="pfb-dot"></span>
         <span class="pfb-label">${p.name}</span>
+        <span class="pfb-vp"></span>
         <span class="pfb-sub"></span>
       `;
       badgeEl.addEventListener('click', (e) => {
@@ -678,6 +686,7 @@ export class CardStage {
       this.stationBadges.set(pid, {
         el: badgeEl,
         labelEl: badgeEl.querySelector('.pfb-label'),
+        vpEl: badgeEl.querySelector('.pfb-vp'),
         subEl: badgeEl.querySelector('.pfb-sub'),
         isViewer: false,
       });
@@ -814,6 +823,10 @@ export class CardStage {
         : isCurrent
         ? t('badgeTurn', { name: p.name })
         : p.name;
+      if (badge.vpEl) {
+        const visibleVp = getPlayerScore(state, pid, false);
+        badge.vpEl.textContent = t('winVpShort', { vp: visibleVp });
+      }
 
       const stealTarget =
         state.phase === 'robber_steal' && state._stealTargets && state._stealTargets.includes(pid);
@@ -990,6 +1003,8 @@ export class CardStage {
     const knightTmpl = this.assets.getDevCardTemplate('knight', true);
 
     // 1. Persistent opponent Dev cards ('!') smoothly glide sideways to reserve space for incoming draws/awards!
+    const knightStepX = 1.18;
+    const newlyCreatedDevs = new Set();
     while (st.devItems.length < visibleDevs) {
       const devCardObj = player.devCards?.[st.devItems.length];
       const tmpl =
@@ -1000,10 +1015,10 @@ export class CardStage {
       const dm = this.assets.cloneCard(tmpl, true);
       dm.scale.setScalar(tableScale);
       dm.userData = { clickKind: 'oppStation', playerId: player.id };
-      const initX = -((Math.max(1, totalDevSlots) - 1) * (cardW + gapX) * 0.5) + st.devItems.length * (cardW + gapX);
-      dm.position.set(initX, 0.02 + st.devItems.length * 0.015, 0);
       st.devGroup.add(dm);
-      st.devItems.push({ mesh: dm, targetPos: dm.position.clone() });
+      const entry = { mesh: dm, targetPos: new THREE.Vector3() };
+      st.devItems.push(entry);
+      newlyCreatedDevs.add(entry);
     }
     while (st.devItems.length > visibleDevs) {
       const removed = st.devItems.pop();
@@ -1013,7 +1028,7 @@ export class CardStage {
     // Compute exact total row width across dev cards, played knights, and awards so the row stays centered
     const blockWidths = [];
     for (let i = 0; i < totalDevSlots; i++) blockWidths.push(cardW);
-    if (layoutK > 0) blockWidths.push(cardW + (layoutK - 1) * 1.1);
+    if (layoutK > 0) blockWidths.push(cardW + (layoutK - 1) * knightStepX);
     for (let i = 0; i < layoutAwards.length; i++) blockWidths.push(awardW);
 
     const totalWidth =
@@ -1022,6 +1037,9 @@ export class CardStage {
 
     for (let i = 0; i < visibleDevs; i++) {
       st.devItems[i].targetPos.set(curLeft + cardW * 0.5, 0.02 + i * 0.015, 0);
+      if (newlyCreatedDevs.has(st.devItems[i])) {
+        st.devItems[i].mesh.position.copy(st.devItems[i].targetPos);
+      }
       curLeft += cardW + gapX;
     }
     for (let gIdx = 0; gIdx < openedDevGaps.length; gIdx++) {
@@ -1030,13 +1048,16 @@ export class CardStage {
       if (slotIdx < 6) curLeft += cardW + gapX;
     }
 
-    // Played open Knights (staggered clearly so stacked Knight cards underneath are visible)
+    // Played open Knights (fanned cleanly with > 0.40 stud Y-clearance so 0.392-tall thick cards never intersect)
+    const knightStepY = 0.41;
+    const knightStepZ = 0.28;
+    const knightRotStep = -0.07;
     while (st.knightItems.length < showK) {
       const k = st.knightItems.length;
       const km = this.assets.cloneCard(knightTmpl, true);
       km.scale.setScalar(tableScale);
-      km.position.set(curLeft + cardW * 0.5 + k * 1.1, 0.03 + k * 0.14, k * 0.25);
-      km.rotation.y = -0.06 * k;
+      km.position.set(curLeft + cardW * 0.5 + k * knightStepX, 0.03 + k * knightStepY, k * knightStepZ);
+      km.rotation.y = knightRotStep * k;
       km.userData = { clickKind: 'playedKnight', playerId: player.id };
       st.devGroup.add(km);
       st.knightItems.push({ mesh: km, targetPos: km.position.clone() });
@@ -1046,19 +1067,23 @@ export class CardStage {
       st.devGroup.remove(rem.mesh);
     }
     for (let k = 0; k < showK; k++) {
-      st.knightItems[k].targetPos.set(curLeft + cardW * 0.5 + k * 1.1, 0.03 + k * 0.14, k * 0.25);
-      st.knightItems[k].mesh.rotation.y = -0.06 * k;
+      st.knightItems[k].targetPos.set(curLeft + cardW * 0.5 + k * knightStepX, 0.03 + k * knightStepY, k * knightStepZ);
+      st.knightItems[k].mesh.rotation.y = knightRotStep * k;
     }
     st.knightLocalPos =
       showK > 0
-        ? new THREE.Vector3(curLeft + cardW * 0.5 + (showK - 1) * 0.55, 0.03 + (showK - 1) * 0.14, (showK - 1) * 0.125)
+        ? new THREE.Vector3(
+            curLeft + cardW * 0.5 + (showK - 1) * (knightStepX * 0.5),
+            0.03 + (showK - 1) * knightStepY,
+            (showK - 1) * (knightStepZ * 0.5)
+          )
         : null;
     if (layoutK > 0) {
       const nextKIdx = Math.min(3, settledKnights);
       st.incomingKnightLocalPos = new THREE.Vector3(
-        curLeft + cardW * 0.5 + nextKIdx * 1.1,
-        0.03 + nextKIdx * 0.14,
-        nextKIdx * 0.25
+        curLeft + cardW * 0.5 + nextKIdx * knightStepX,
+        0.03 + nextKIdx * knightStepY,
+        nextKIdx * knightStepZ
       );
       st.incomingKnightRotY = -0.06 * nextKIdx;
       curLeft += cardW + (layoutK - 1) * 1.1 + gapX;
@@ -1365,12 +1390,19 @@ export class CardStage {
     this._viewerKnightTopMesh = null;
     const heldViewerKnights = this.pendingKnightHold.get(player.id) || 0;
     const settledViewerKnights = Math.max(0, (player.knightsPlayed || 0) - heldViewerKnights);
-    const knightStepX = 1.05;
+    const knightStepX = 1.12;
+    const knightStepY = 0.41;
+    const knightStepZ = 0.28;
+    const knightRotStep = -0.07;
     const knightStartX = safeEdgeX;
     const nextViewerKIdx = Math.min(3, settledViewerKnights);
     this._viewerIncomingKnightPose = {
-      pos: new THREE.Vector3(knightStartX + nextViewerKIdx * knightStepX, 0.15 + nextViewerKIdx * 0.14, viewerTableZ - 0.4 + nextViewerKIdx * 0.25),
-      rotY: -0.06 * nextViewerKIdx,
+      pos: new THREE.Vector3(
+        knightStartX + nextViewerKIdx * knightStepX,
+        0.15 + nextViewerKIdx * knightStepY,
+        viewerTableZ - 0.4 + nextViewerKIdx * knightStepZ
+      ),
+      rotY: knightRotStep * nextViewerKIdx,
     };
     if (settledViewerKnights > 0) {
       const kTmpl = this.assets.getDevCardTemplate('knight', true);
@@ -1379,16 +1411,20 @@ export class CardStage {
         for (let i = 0; i < showN; i++) {
           const km = this.assets.cloneCard(kTmpl, true);
           km.scale.setScalar(tableScale);
-          km.position.set(knightStartX + i * knightStepX, 0.15 + i * 0.14, viewerTableZ - 0.4 + i * 0.25);
-          km.rotation.y = -0.06 * i;
+          km.position.set(
+            knightStartX + i * knightStepX,
+            0.15 + i * knightStepY,
+            viewerTableZ - 0.4 + i * knightStepZ
+          );
+          km.rotation.y = knightRotStep * i;
           km.userData = { clickKind: 'playedKnight', playerId: player.id };
           this.viewerPropsGroup.add(km);
           if (i === showN - 1) this._viewerKnightTopMesh = km;
         }
         this._viewerKnightAnchorWorld = new THREE.Vector3(
           knightStartX + (showN - 1) * (knightStepX * 0.5),
-          0.15 + (showN - 1) * 0.14,
-          viewerTableZ - 0.4 + (showN - 1) * 0.125
+          0.15 + (showN - 1) * knightStepY,
+          viewerTableZ - 0.4 + (showN - 1) * (knightStepZ * 0.5)
         );
       }
     }
@@ -1492,6 +1528,12 @@ export class CardStage {
     this._lastClickedHandRes = null;
     this._lastClickedWasSelected = false;
     this._applyDiscardVisualHighlights();
+  }
+
+  rememberHandCardInteraction(res, idx, wasSelected = false) {
+    this._lastClickedHandIdx = idx;
+    this._lastClickedHandRes = res;
+    this._lastClickedWasSelected = Boolean(wasSelected);
   }
 
   _reconcileSelectedHandIndices() {
@@ -1674,10 +1716,8 @@ export class CardStage {
     st.fanPlane.updateMatrixWorld(true);
     const qPlane = new THREE.Quaternion();
     st.fanPlane.getWorldQuaternion(qPlane);
-    if (theta !== 0) {
-      const qCard = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -theta);
-      qPlane.multiply(qCard);
-    }
+    const qCard = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -theta, -0.1, 'XYZ'));
+    qPlane.multiply(qCard);
     return qPlane;
   }
 
@@ -1820,7 +1860,7 @@ export class CardStage {
         }
       } else {
         const ost = this.opponentStations.get(fromId);
-        startScale = cardKind === 'dev' ? 0.56 : 0.62;
+        startScale = 0.56;
         if (cardKind === 'dev') {
           startRot.set(0, ost ? ost.toCenterYaw : 0, 0);
         } else if (ost) {
@@ -1919,17 +1959,24 @@ export class CardStage {
           scale: 0.56,
         };
       }
-      // Exact world quaternion from st.fanPlane so card tips smoothly during flight: symbol faces seated opponent, ? faces board center!
-      const slotTheta =
-        gapObj && gapObj.slotIdx != null
-          ? (gapObj.slotIdx - (Math.max(1, gapObj.totalSlots || 1) - 1) * 0.5) *
-            (gapObj.totalSlots > 1 ? Math.min(0.185, 1.38 / (gapObj.totalSlots - 1)) : 0)
-          : 0;
+      // Exact world quaternion from st.fanPlane so card tips smoothly during flight & enters cleanly along open bottom edge
+      const slotIdx = gapObj?.slotIdx ?? 0;
+      const totalSlots = Math.max(1, gapObj?.totalSlots || 1);
+      const stepAngle = totalSlots > 1 ? Math.min(0.185, 1.38 / (totalSlots - 1)) : 0;
+      const slotTheta = gapObj && gapObj.slotIdx != null ? (slotIdx - (totalSlots - 1) * 0.5) * stepAngle : 0;
+      const destPos = this._getPlayerTransferWorldPos(toId, 'resource', cardKey, gapObj);
+      let oppApproachPos = null;
+      if (st) {
+        const slotPose = this._computeOpponentCardSlotPose(slotIdx, totalSlots);
+        const edgeIn = new THREE.Vector3(-0.75, 0, -1.5).applyEuler(slotPose.rot);
+        oppApproachPos = slotPose.pos.clone().add(edgeIn).applyMatrix4(st.fanPlane.matrixWorld);
+      }
       return {
-        pos: this._getPlayerTransferWorldPos(toId, 'resource', cardKey, gapObj),
+        pos: destPos,
+        oppApproachPos,
         rot: new THREE.Euler(1.16, yaw, 0),
         quat: st ? this._getOpponentSlotQuaternion(st, slotTheta) : null,
-        scale: 0.62,
+        scale: 0.56,
       };
     };
 
@@ -2954,6 +3001,7 @@ export class CardStage {
       onCloseFlyToOwner = null,
     } = {}
   ) {
+    this.clearHover();
     this.closeInspect({ skipReturnAnim: true });
     const tmpl = this.assets.getAwardCardTemplate(awardType, true);
     if (!tmpl) return;
@@ -3480,16 +3528,43 @@ export class CardStage {
     return null;
   }
 
+  getAwardScreenPos(awardType, playerId) {
+    const pose = this._getAwardFloorPoseForPlayer(awardType, playerId);
+    if (!pose) return null;
+    this.camera.updateMatrixWorld();
+    const proj = pose.pos.clone();
+    proj.y += 1.05;
+    proj.project(this.camera);
+    if (proj.z < -1 || proj.z > 1) return null;
+    return {
+      x: (proj.x * 0.5 + 0.5) * window.innerWidth,
+      y: (-proj.y * 0.5 + 0.5) * window.innerHeight,
+    };
+  }
+
+  _hoverKey(item) {
+    if (!item) return '';
+    return `${item.clickKind || ''}|${item.awardType || ''}|${item.playerId || ''}|${item.cardId || ''}|${item.slotKey || ''}|${item.idx ?? ''}`;
+  }
+
+  _setHoveredItem(nextItem) {
+    this.hoveredItem = nextItem || null;
+    const key = this._hoverKey(this.hoveredItem);
+    if (key !== this._lastHoverNotifyKey) {
+      this._lastHoverNotifyKey = key;
+      this.onHoverChange?.(this.hoveredItem);
+    }
+  }
+
   clearHover() {
-    this.hoveredItem = null;
+    this._setHoveredItem(null);
   }
 
   isAnimationBusy() {
     return this.flights.length > 0 || Boolean(this.inspectState);
   }
 
-  handlePointerMove(clientX, clientY, domElement) {
-    if (!this.active) return null;
+  _pickHandStageHit(clientX, clientY, domElement) {
     const rect = domElement.getBoundingClientRect();
     this.pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
@@ -3499,28 +3574,92 @@ export class CardStage {
       [this.handFanGroup, this.handDevGroup, this.handAwardGroup],
       true
     );
-    if (handHits.length > 0) {
-      const topData = this._findUserDataUp(handHits[0].object);
-      if (topData?.clickKind === 'handRes' && this.humanCardMeshes.length > 0) {
-        this.handFanPlane.updateMatrixWorld(true);
-        let bestItem = null;
-        let bestDistSq = Infinity;
-        for (const item of this.humanCardMeshes) {
-          this._v3.copy(item.basePos).applyMatrix4(this.handFanPlane.matrixWorld).project(this.handCamera);
-          const dx = this._v3.x - this.pointer.x;
-          const dy = (this._v3.y - this.pointer.y) * 0.45;
-          const d2 = dx * dx + dy * dy;
-          if (d2 < bestDistSq) {
-            bestDistSq = d2;
-            bestItem = item;
-          }
+    if (handHits.length === 0) return null;
+    const topData = this._findUserDataUp(handHits[0].object);
+    if (topData?.clickKind === 'handRes' && this.humanCardMeshes.length > 0) {
+      this.handFanPlane.updateMatrixWorld(true);
+      let bestItem = null;
+      let bestDistSq = Infinity;
+      for (const item of this.humanCardMeshes) {
+        this._v3.copy(item.basePos).applyMatrix4(this.handFanPlane.matrixWorld).project(this.handCamera);
+        const dx = this._v3.x - this.pointer.x;
+        const dy = (this._v3.y - this.pointer.y) * 0.45;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < bestDistSq) {
+          bestDistSq = d2;
+          bestItem = item;
         }
-        const picked = bestItem?.mesh?.userData || topData;
-        this.hoveredItem = picked;
-        return picked;
       }
-      this.hoveredItem = topData;
-      return topData;
+      return bestItem?.mesh?.userData || topData;
+    }
+    return topData;
+  }
+
+  isHandDragging() {
+    return Boolean(this._handDrag);
+  }
+
+  cancelHandDrag() {
+    this._handDrag = null;
+  }
+
+  handlePointerDown(clientX, clientY, domElement) {
+    this._handDrag = null;
+    if (!this.active || this.inspectState || !this.canQuickTradeHand?.()) return false;
+    const picked = this._pickHandStageHit(clientX, clientY, domElement);
+    if (picked?.clickKind !== 'handRes') return false;
+    const item = this.humanCardMeshes.find((c) => c.idx === picked.idx);
+    this._handDrag = {
+      idx: picked.idx,
+      res: picked.res,
+      startX: clientX,
+      startY: clientY,
+      dragPxUp: 0,
+      dragging: false,
+      wasSelected: Boolean(item?.selectedForDiscard),
+    };
+    return true;
+  }
+
+  handlePointerDragMove(clientX, clientY) {
+    const drag = this._handDrag;
+    if (!drag) return false;
+    const dyUp = drag.startY - clientY;
+    const dx = Math.abs(clientX - drag.startX);
+    drag.dragPxUp = dyUp;
+    if (!drag.dragging && (Math.abs(dyUp) >= 6 || dx >= 6)) {
+      drag.dragging = true;
+    }
+    this._setHoveredItem({ clickKind: 'handRes', idx: drag.idx, res: drag.res });
+    return true;
+  }
+
+  handlePointerUp() {
+    const drag = this._handDrag;
+    this._handDrag = null;
+    if (!drag) return { handled: false, wasDrag: false };
+    if (!drag.dragging) {
+      return { handled: false, wasDrag: false };
+    }
+    if (drag.dragPxUp >= 28 && this.onHandResourceDrag) {
+      this.rememberHandCardInteraction(drag.res, drag.idx, drag.wasSelected);
+      this.onHandResourceDrag(drag.res, drag.idx, 'up', drag.wasSelected);
+    } else if (drag.dragPxUp <= -28 && this.onHandResourceDrag) {
+      this.rememberHandCardInteraction(drag.res, drag.idx, drag.wasSelected);
+      this.onHandResourceDrag(drag.res, drag.idx, 'down', drag.wasSelected);
+    }
+    return { handled: true, wasDrag: true };
+  }
+
+  handlePointerMove(clientX, clientY, domElement) {
+    if (!this.active || this.inspectState) {
+      this._setHoveredItem(null);
+      return null;
+    }
+    const handData = this._pickHandStageHit(clientX, clientY, domElement);
+    if (handData) {
+      this._setHoveredItem(handData);
+      return handData;
     }
 
     this.raycaster.setFromCamera(this.pointer, this.camera);
@@ -3530,11 +3669,11 @@ export class CardStage {
     );
     if (mainHits.length > 0) {
       const data = this._findUserDataUp(mainHits[0].object);
-      this.hoveredItem = data;
+      this._setHoveredItem(data);
       return data;
     }
 
-    this.hoveredItem = null;
+    this._setHoveredItem(null);
     return null;
   }
 
@@ -3546,10 +3685,8 @@ export class CardStage {
     if (hit.clickKind === 'handRes' && this.onHandResourceClick) {
       const clickedItem = this.humanCardMeshes.find((c) => c.idx === hit.idx);
       const wasSel = Boolean(clickedItem?.selectedForDiscard);
-      if (this.discardHighlightActive) {
-        this._lastClickedHandIdx = hit.idx;
-        this._lastClickedHandRes = hit.res;
-        this._lastClickedWasSelected = wasSel;
+      if (this.discardHighlightActive || this.canQuickTradeHand?.()) {
+        this.rememberHandCardInteraction(hit.res, hit.idx, wasSel);
       }
       this.onHandResourceClick(hit.res, hit.idx, wasSel);
       return true;
@@ -3839,6 +3976,20 @@ export class CardStage {
             this._v3.y += arcSin * Math.max(1.5, f.arcPeak - Math.max(f.exitAbovePos.y, endState.pos.y));
           }
           f.mesh.position.copy(this._v3);
+        } else if (endState.oppApproachPos) {
+          // Two-stage arrival into opponent fan: arc to open edge of bottom slot (0..0.72), then slide cleanly into slot (0.72..1)!
+          const split = 0.72;
+          if (t < split) {
+            const u = easeInOutCubic(t / split);
+            arcSin = Math.sin(u * Math.PI);
+            this._v3.lerpVectors(f.startPos, endState.oppApproachPos, u);
+            this._v3.y += arcSin * Math.max(1.6, f.arcPeak - Math.max(f.startPos.y, endState.oppApproachPos.y));
+          } else {
+            const v = easeOutCubic((t - split) / (1 - split));
+            arcSin = 0;
+            this._v3.lerpVectors(endState.oppApproachPos, endState.pos, v);
+          }
+          f.mesh.position.copy(this._v3);
         } else {
           this._v3.lerpVectors(f.startPos, endState.pos, k);
           this._v3.y += arcSin * Math.max(1.8, f.arcPeak - Math.max(f.startPos.y, endState.pos.y));
@@ -3879,7 +4030,7 @@ export class CardStage {
         if (f.trackPendingId && f.cardKind !== 'award') {
           this._addPendingArrival(f.trackPendingId, f.cardKind === 'dev' ? 'dev' : 'resource', f.cardKey, -1);
           // For opponent fans, spawn landed card at its reserved slot (0, then 1 behind it, etc.) so arrivals queue cleanly behind each other!
-          if (f.isRecipientOpp && f.cardKind === 'resource') {
+          if (f.isRecipientOpp && (f.cardKind === 'resource' || f.cardKind === 'backDouble')) {
             const stOpp = this.opponentStations.get(f.trackPendingId);
             const tmplBack = this.assets.cardBacks.double;
             if (stOpp && tmplBack) {
@@ -3902,13 +4053,18 @@ export class CardStage {
           }
           const list = this.incomingGaps.get(f.trackPendingId);
           if (list) {
-            if (f.isRecipientOpp && f.cardKind === 'resource') {
+            if (f.isRecipientOpp && (f.cardKind === 'resource' || f.cardKind === 'backDouble')) {
               for (const g of list) {
                 if (g.flightId > f.id) g.landedAhead = (g.landedAhead || 0) + 1;
               }
             }
             const gi = list.findIndex((g) => g.flightId === f.id);
             if (gi >= 0) list.splice(gi, 1);
+          }
+          if (f.isRecipientOpp && (f.cardKind === 'resource' || f.cardKind === 'backDouble') && this._lastStateRef) {
+            const pOpp = this._lastStateRef.players?.[f.trackPendingId];
+            const stOpp = this.opponentStations.get(f.trackPendingId);
+            if (pOpp && stOpp) this._layoutOpponentFanTargets(pOpp, stOpp);
           }
         }
         if (f.onArrive) f.onArrive();
@@ -3934,13 +4090,23 @@ export class CardStage {
       }
 
       // Inside handFanPlane: -Z is UP along card height, +Y is FORWARD toward camera, rot.y is fan angle
-      const liftAlongCard = item.selAnim * 0.68 + item.hover * (item.selectedForDiscard ? 0.16 : 0.38);
-      const popForward = item.selAnim * 0.28 + item.hover * (item.selectedForDiscard ? 0.1 : 0.18);
+      const isDraggedCard = Boolean(this._handDrag?.dragging && this._handDrag.idx === item.idx);
+      const dragLift = isDraggedCard
+        ? Math.max(-0.28, Math.min(1.15, (this._handDrag.dragPxUp || 0) / 85))
+        : 0;
+      const liftAlongCard =
+        item.selAnim * 0.68 +
+        item.hover * (item.selectedForDiscard ? 0.16 : 0.38) +
+        dragLift;
+      const popForward =
+        item.selAnim * 0.28 +
+        item.hover * (item.selectedForDiscard ? 0.1 : 0.18) +
+        (isDraggedCard ? 0.22 : 0);
       const tx = item.basePos.x + nudgeX;
       const ty = item.basePos.y + popForward;
       const tz = item.basePos.z - liftAlongCard;
-      const tRotY = item.baseRot.y * (1 - item.hover * 0.35 - item.selAnim * 0.2);
-      const tScale = (item.baseScale || 0.205) * (1 + item.selAnim * 0.08 + item.hover * 0.1);
+      const tRotY = item.baseRot.y * (1 - item.hover * 0.35 - item.selAnim * 0.2 - (isDraggedCard ? 0.6 : 0));
+      const tScale = (item.baseScale || 0.205) * (1 + item.selAnim * 0.08 + item.hover * 0.1 + (isDraggedCard ? 0.06 : 0));
 
       item.mesh.position.x += (tx - item.mesh.position.x) * smoothLerp;
       item.mesh.position.y += (ty - item.mesh.position.y) * smoothLerp;

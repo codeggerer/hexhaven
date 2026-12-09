@@ -25,9 +25,19 @@ import {
 import { CardStage } from './cardStage.js';
 import { GameController } from './gameController.js';
 import { generateGameThumbnails } from './iconThumbnails.js';
+import { createOverviewIconTextures } from './overviewIcons.js';
 import { applyDOMTranslations, getLang, setLang, t, tColor, tRes, tRuleReason } from './i18n.js';
 
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
+
+const HEX_BADGE_COLORS = {
+  holz: '#1b6b3a',
+  lehm: '#a8411f',
+  schaf: '#6ab029',
+  weizen: '#eab308',
+  erz: '#64748b',
+  wueste: '#d4a359',
+};
 
 function easeInOutCubic(t) {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -70,6 +80,13 @@ class InselbauerApp {
 
     this.boardGroup = new THREE.Group();
     this.hexGroup = new THREE.Group();
+    this.overviewHexGroup = new THREE.Group();
+    this.overviewHexGroup.visible = false;
+    this.overviewRobberArrowGroup = new THREE.Group();
+    this.overviewRobberArrowGroup.visible = false;
+    this.overviewIconGroup = new THREE.Group();
+    this.overviewIconGroup.visible = false;
+    this.harborGroup = new THREE.Group();
     this.tokenGroup = new THREE.Group();
     this.pieceGroup = new THREE.Group();
     this.exitGroup = new THREE.Group();
@@ -84,6 +101,8 @@ class InselbauerApp {
     this.placedEdgeMeshes = new Map(); // edgeId -> Object3D
     this.robberMesh = null;
     this.robberAnim = null;
+    this._isRobberPeekHovered = false;
+    this._robberPeekAmt = 0;
     this.dropAnims = [];
     this.hexIntroAnims = [];
     this.hexExitAnims = [];
@@ -117,6 +136,62 @@ class InselbauerApp {
     this.indicatorMeshes = [];
 
     this.hoveredTarget = null;
+    this.hoveredHexId = null;
+    this.showHexTooltips = false;
+    this.showHarborLabels = false;
+    this.distinctBorderColor = false;
+    this.overviewMode = false;
+    this.overviewHighlight = null;
+    this.overviewIconTextures = createOverviewIconTextures();
+    this._overviewMutedTerrainMat = new THREE.MeshStandardMaterial({
+      color: '#8f99a3',
+      roughness: 0.62,
+      metalness: 0.0,
+      transparent: true,
+      opacity: 0.25,
+      depthWrite: true,
+      side: THREE.FrontSide,
+    });
+    this._overviewMutedBorderMat = new THREE.MeshStandardMaterial({
+      color: '#7a8490',
+      roughness: 0.62,
+      metalness: 0.0,
+      transparent: true,
+      opacity: 0.22,
+      depthWrite: true,
+      side: THREE.FrontSide,
+    });
+    this._overviewMutedPieceMat = new THREE.MeshStandardMaterial({
+      color: '#6b7580',
+      roughness: 0.55,
+      metalness: 0.0,
+      transparent: true,
+      opacity: 0.24,
+      depthWrite: true,
+      side: THREE.FrontSide,
+    });
+    this._overviewRobberHexMat = new THREE.MeshStandardMaterial({
+      color: '#ef4444',
+      roughness: 0.52,
+      metalness: 0.0,
+      transparent: true,
+      opacity: 0.44,
+      depthWrite: false,
+      side: THREE.FrontSide,
+    });
+    this._overviewRobberArrowMat = new THREE.MeshStandardMaterial({
+      color: '#ef4444',
+      roughness: 0.45,
+      metalness: 0.0,
+      transparent: true,
+      opacity: 0.56,
+      depthTest: false,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this._harborTexCache = new Map();
+    this._harborDownRay = new THREE.Raycaster();
+    this._hexTooltipProj = new THREE.Vector3();
     this.currentGhost = null;
     this.blockedHoverMesh = null;
     this.ghostBaseY = 0;
@@ -125,6 +200,7 @@ class InselbauerApp {
     this.pointer = new THREE.Vector2();
     this.raycaster = new THREE.Raycaster();
     this.pointerDownPos = null;
+    this._handDragControlsPaused = false;
     this.pendingPointer = null;
     this.clock = new THREE.Clock();
     this.env = null;
@@ -184,6 +260,10 @@ class InselbauerApp {
     this.boardGroup.rotation.y = Math.PI / 2; // Gerade Brettkanten oben & unten für alle Ansichten
     this.boardGroup.add(
       this.hexGroup,
+      this.overviewHexGroup,
+      this.overviewRobberArrowGroup,
+      this.overviewIconGroup,
+      this.harborGroup,
       this.tokenGroup,
       this.pieceGroup,
       this.exitGroup,
@@ -229,6 +309,7 @@ class InselbauerApp {
     this.resetCamera(true, this.camViewMode);
     this.gameController = new GameController(this);
     this.gameHooks = this.gameController.getHooks();
+    this.sandbox = () => this.gameController.startSandboxMode();
     window.__inselhoff = this;
     this.animate();
 
@@ -246,6 +327,7 @@ class InselbauerApp {
           keepBadgesOnScreen: this.gameController?.userPrefs?.keepBadgesOnScreen ?? true,
         });
         this.cardStage.setActionBarRight(this.actionBarPos === 'right');
+        this._applyBorderColorPreference();
         this.switchBoardMode('3-4', true);
         const stillInSetup =
           !this.gameController.isGameActive &&
@@ -288,6 +370,9 @@ class InselbauerApp {
   getTokenWorldPos(hexId) {
     const mode = this.getModeData();
     const slot = mode.hexes[hexId];
+    if (this.overviewMode && !this.overviewHighlight && slot) {
+      return new THREE.Vector3(slot.x, slot.y + 2.4, slot.z + 1.55);
+    }
     const tile = this.boardConfig.tiles[hexId];
     const anchor = this.assets.boardSlots.tokenAnchors[tile.resource];
     const vec = new THREE.Vector3(anchor[0], anchor[1], anchor[2]);
@@ -646,6 +731,8 @@ class InselbauerApp {
 
     this.renderInventory();
     this.refreshBuildIndicators();
+    this.refreshHarborBadges();
+    this._applyOverviewMode();
     this.setStatus(
       t('sbModeChanged', { mode: modeKey === '5-6' ? t('mode56Label') : t('mode34Label') })
     );
@@ -720,10 +807,13 @@ class InselbauerApp {
 
     const gameBot = document.getElementById('hud-game-bottom');
     const sandBot = document.getElementById('hud-sandbox-bottom');
+    const sandCtrl = document.getElementById('sandbox-controls');
+    const sandPlayers = document.getElementById('sandbox-players-panel');
+    const showSandbox = import.meta.env.DEV && !inGame && Boolean(this.isSandboxMode);
     const isBarRight =
       this.actionBarPos === 'right' &&
       (previewStage ? true : gameBot && !gameBot.classList.contains('hidden'));
-    let bottomPx = vh - (vw < 960 ? 156 : 114);
+    let bottomPx = showSandbox ? vh - 24 : vh - (vw < 960 ? 156 : 114);
     if (inGame) {
       bottomPx = vh - (vw < 960 ? (isBarRight ? 128 : 185) : isBarRight ? 124 : 180);
     } else if (gameBot && !gameBot.classList.contains('hidden')) {
@@ -733,19 +823,43 @@ class InselbauerApp {
         const r = gameBot.getBoundingClientRect();
         if (r.height > 0) bottomPx = Math.min(bottomPx, r.top - 14);
       }
-    } else if (sandBot && !sandBot.classList.contains('hidden')) {
-      const r = sandBot.getBoundingClientRect();
-      if (r.height > 0) bottomPx = Math.min(bottomPx, r.top - 14);
     }
 
     topPx = Math.min(vh * 0.28, Math.max(16, topPx));
-    bottomPx = Math.max(topPx + 140, Math.min(vh - 54, bottomPx));
+    bottomPx = Math.max(topPx + 140, Math.min(vh - (showSandbox ? 24 : 54), bottomPx));
+
+    let ndcCenterX = 0;
+    let ndcHalfW = null;
+    if (showSandbox) {
+      let leftPx = 16;
+      if (sandCtrl && !sandCtrl.classList.contains('hidden')) {
+        const r = sandCtrl.getBoundingClientRect();
+        if (r.width > 0) leftPx = Math.max(leftPx, r.right + 16);
+      }
+      if (sandBot && !sandBot.classList.contains('hidden')) {
+        const r = sandBot.getBoundingClientRect();
+        if (r.width > 0) leftPx = Math.max(leftPx, r.right + 16);
+      }
+      let rightPx = vw - 16;
+      if (sandPlayers && !sandPlayers.classList.contains('hidden')) {
+        const r = sandPlayers.getBoundingClientRect();
+        if (r.width > 0) rightPx = Math.min(rightPx, r.left - 16);
+      }
+      if (rightPx - leftPx >= 180) {
+        const ndcLeft = (2 * leftPx) / vw - 1;
+        const ndcRight = (2 * rightPx) / vw - 1;
+        ndcCenterX = (ndcLeft + ndcRight) * 0.5;
+        ndcHalfW = (ndcRight - ndcLeft) * 0.5;
+      }
+    }
 
     const ndcTop = 1 - (2 * topPx) / vh;
     const ndcBottom = 1 - (2 * bottomPx) / vh;
     return {
       ndcCenter: (ndcTop + ndcBottom) * 0.5,
       ndcHalfH: (ndcTop - ndcBottom) * 0.5,
+      ndcCenterX,
+      ndcHalfW,
       isBarRight,
     };
   }
@@ -787,41 +901,49 @@ class InselbauerApp {
     const tanHalfV = Math.tan(vFov * 0.5);
     const tanHalfH = tanHalfV * aspect;
 
-    const { ndcCenter, ndcHalfH, isBarRight } = this._getSafeScreenBounds({ previewStage });
+    const { ndcCenter, ndcHalfH, ndcCenterX, ndcHalfW, isBarRight } = this._getSafeScreenBounds({ previewStage });
     const targetHalfH = ndcHalfH * (isBarRight ? 0.98 : 0.94);
     const maxAbsLimit = isBarRight ? 0.86 : 0.92;
+    const targetHalfW = ndcHalfW !== null ? ndcHalfW * 0.94 : maxAbsLimit;
     const elevSin = viewMode === 'top' ? 0.99999 : 0.75;
     const elevCos = viewMode === 'top' ? 0.0004 : 0.6614;
 
     let d = 100;
+    let xShift = 0;
     let zShift = 2.0;
     for (let it = 0; it < 14; it++) {
+      let minX = Infinity;
+      let maxX = -Infinity;
       let minY = Infinity;
       let maxY = -Infinity;
-      let maxAbsX = 0;
       for (const [px, py, pz] of pts) {
+        const dx = px - xShift;
         const dy = py - 1.8;
         const dz = pz - zShift;
         const zc = d - dy * elevSin - dz * elevCos;
         const yc = dy * elevCos - dz * elevSin;
-        const nx = Math.abs(px) / (zc * tanHalfH);
+        const nx = dx / (zc * tanHalfH);
         const ny = yc / (zc * tanHalfV);
+        if (nx < minX) minX = nx;
+        if (nx > maxX) maxX = nx;
         if (ny < minY) minY = ny;
         if (ny > maxY) maxY = ny;
-        if (nx > maxAbsX) maxAbsX = nx;
       }
+      const curHalfW = (maxX - minX) * 0.5;
       const curHalfH = (maxY - minY) * 0.5;
-      d *= Math.max(curHalfH / targetHalfH, maxAbsX / maxAbsLimit);
-      const curCenter = (minY + maxY) * 0.5;
-      zShift += ((ndcCenter - curCenter) * (d * tanHalfV)) / elevSin;
+      d *= Math.max(curHalfH / targetHalfH, curHalfW / targetHalfW);
+      const curCenterX = (minX + maxX) * 0.5;
+      const curCenterY = (minY + maxY) * 0.5;
+      xShift += (curCenterX - ndcCenterX) * (d * tanHalfH);
+      zShift += ((ndcCenter - curCenterY) * (d * tanHalfV)) / elevSin;
     }
     if (viewMode === 'top') {
       zShift += 4.2;
     }
 
     this.camViewMode = viewMode;
-    const endPos = new THREE.Vector3(0, 1.8 + d * elevSin, zShift + d * elevCos);
-    const endTarget = new THREE.Vector3(0, 1.8, zShift);
+    const endPos = new THREE.Vector3(xShift, 1.8 + d * elevSin, zShift + d * elevCos);
+    const endTarget = new THREE.Vector3(xShift, 1.8, zShift);
     if (lerpDuration > 0 && !immediate) {
       this.camLerpAnim = {
         startPos: this.camera.position.clone(),
@@ -910,6 +1032,7 @@ class InselbauerApp {
     const prevGhostVis = this.ghostGroup.visible;
     const prevIndicatorVis = this.indicatorGroup.visible;
     const prevExitVis = this.exitGroup.visible;
+    const prevOverviewVis = this.overviewIconGroup.visible;
     const prevCardRootVis = this.cardStage ? this.cardStage.rootGroup.visible : true;
     const prevHandVis = this.cardStage ? this.cardStage.handScene.visible : true;
 
@@ -947,6 +1070,7 @@ class InselbauerApp {
       this.ghostGroup.visible = false;
       this.indicatorGroup.visible = false;
       this.exitGroup.visible = false;
+      this.overviewIconGroup.visible = false;
       if (this.cardStage) {
         this.cardStage.rootGroup.visible = false;
         this.cardStage.handScene.visible = false;
@@ -993,6 +1117,7 @@ class InselbauerApp {
       this.ghostGroup.visible = prevGhostVis;
       this.indicatorGroup.visible = prevIndicatorVis;
       this.exitGroup.visible = prevExitVis;
+      this.overviewIconGroup.visible = prevOverviewVis;
       if (this.cardStage) {
         this.cardStage.rootGroup.visible = prevCardRootVis;
         this.cardStage.handScene.visible = prevHandVis;
@@ -1023,7 +1148,7 @@ class InselbauerApp {
     this.boardRevealAnim = null;
     this.boardGroup.position.set(0, 0, 0);
     this.boardGroup.scale.setScalar(1);
-    const showSandbox = !active && Boolean(this.isSandboxMode);
+    const showSandbox = import.meta.env.DEV && !active && Boolean(this.isSandboxMode);
     document.getElementById('hud-brand')?.classList.toggle('hidden', !showSandbox);
     // Floating station badges replace the old turn indicator banner
     document.getElementById('phase-banner')?.classList.add('hidden');
@@ -1071,6 +1196,7 @@ class InselbauerApp {
     } else {
       this.markShadowDirty();
     }
+    if (this.overviewHighlight) this._applyOverviewMode();
   }
 
   animatePlaceSettlement(playerId, vertexId, variant, animate = true) {
@@ -1096,6 +1222,7 @@ class InselbauerApp {
     } else {
       this.markShadowDirty();
     }
+    if (this.overviewHighlight) this._applyOverviewMode();
   }
 
   animateUpgradeCity(playerId, vertexId, cityVar, animate = true) {
@@ -1132,6 +1259,7 @@ class InselbauerApp {
     } else {
       this.markShadowDirty();
     }
+    if (this.overviewHighlight) this._applyOverviewMode();
   }
 
   setTokensHidden(hidden) {
@@ -1345,6 +1473,8 @@ class InselbauerApp {
       this.robberMesh.visible = true;
     }
     this.setTokensHidden(hideTokens);
+    this._rebuildOverviewIcons();
+    this._applyOverviewMode();
 
     for (const tile of this.boardConfig.tiles) {
       const colMesh = this.hexCollidersByHex.get(tile.hexId);
@@ -1445,6 +1575,8 @@ class InselbauerApp {
   }
 
   placeRobberAtHex(hexId, animate = true) {
+    this._isRobberPeekHovered = false;
+    this._robberPeekAmt = 0;
     const prevHexId = this.boardConfig.robberHexId;
     if (prevHexId !== null && prevHexId !== hexId) {
       const prevTok = this.tokenMeshes.get(prevHexId);
@@ -1657,6 +1789,730 @@ class InselbauerApp {
     return 0;
   }
 
+  setShowHexTooltips(enabled) {
+    this.showHexTooltips = Boolean(enabled);
+    if (!this.showHexTooltips) {
+      this._hideHexTooltip();
+    }
+  }
+
+  setShowHarborLabels(enabled) {
+    this.showHarborLabels = Boolean(enabled);
+    this.refreshHarborBadges();
+  }
+
+  setDistinctBorderColor(enabled) {
+    this.distinctBorderColor = Boolean(enabled);
+    this._applyBorderColorPreference();
+  }
+
+  _applyBorderColorPreference() {
+    if (!this.assets?.layouts) return;
+    for (const layoutGroup of this.assets.layouts.values()) {
+      layoutGroup.traverse((obj) => {
+        if (!obj.isMesh) return;
+        const activeMat = obj.userData?.origMat || obj.material;
+        if (!activeMat) return;
+        const mats = Array.isArray(activeMat) ? activeMat : [activeMat];
+        for (const mat of mats) {
+          const isOpaqueSea = mat.name === 'ldraw_1_Blue' || mat.name === 'ldraw_322_Medium_Azure';
+          const isTransSea =
+            mat.name === 'ldraw_33_Trans_Dark_Blue' || mat.name === 'ldraw_43_Trans_Light_Blue';
+          if (!isOpaqueSea && !isTransSea) continue;
+          if (!mat.userData.origColor) {
+            mat.userData.origColor = mat.color.clone();
+          }
+          if (this.distinctBorderColor) {
+            mat.color.set(isOpaqueSea ? '#14758C' : '#126480');
+          } else {
+            mat.color.copy(mat.userData.origColor);
+          }
+        }
+      });
+    }
+  }
+
+  toggleOverviewMode() {
+    this.setOverviewMode(!this.overviewMode);
+  }
+
+  setOverviewMode(enabled, highlightFilter = undefined) {
+    this.overviewMode = Boolean(enabled);
+    if (highlightFilter !== undefined) {
+      this.overviewHighlight = highlightFilter;
+    }
+    this._applyOverviewMode();
+  }
+
+  setOverviewHighlight(highlightFilter = null) {
+    this.overviewHighlight = highlightFilter;
+    this._applyOverviewMode();
+  }
+
+  _getHalfTransMat(mat) {
+    if (!mat) return mat;
+    if (Array.isArray(mat)) return mat.map((m) => this._getHalfTransMat(m));
+    if (!mat.userData._halfTransVariant) {
+      const clone = mat.clone();
+      clone.transparent = true;
+      clone.opacity = 0.5;
+      clone.needsUpdate = true;
+      mat.userData._halfTransVariant = clone;
+    }
+    return mat.userData._halfTransVariant;
+  }
+
+  _setSubtreeOverviewTranslucent(root, translucent) {
+    if (!root) return;
+    root.traverse((obj) => {
+      if (!obj.isMesh) return;
+      if (translucent) {
+        if (obj.userData.origMat === undefined) {
+          obj.userData.origMat = obj.material;
+          obj.userData.origCastShadow = obj.castShadow;
+          obj.userData.origReceiveShadow = obj.receiveShadow;
+          obj.userData.origRenderOrder = obj.renderOrder;
+        }
+        obj.material = this._getHalfTransMat(obj.userData.origMat);
+        obj.castShadow = false;
+        obj.receiveShadow = false;
+        obj.renderOrder = 3;
+      } else if (obj.userData.origMat !== undefined) {
+        obj.material = obj.userData.origMat;
+        obj.castShadow = obj.userData.origCastShadow;
+        obj.receiveShadow = obj.userData.origReceiveShadow;
+        obj.renderOrder = obj.userData.origRenderOrder;
+      }
+    });
+  }
+
+  _setSubtreeOverviewMuted(root, muted, mutedMat) {
+    if (!root) return;
+    root.traverse((obj) => {
+      if (!obj.isMesh) return;
+      if (muted) {
+        if (obj.userData.origMat === undefined) {
+          obj.userData.origMat = obj.material;
+          obj.userData.origCastShadow = obj.castShadow;
+          obj.userData.origReceiveShadow = obj.receiveShadow;
+          obj.userData.origRenderOrder = obj.renderOrder;
+        }
+        obj.material = mutedMat;
+        obj.castShadow = false;
+        obj.receiveShadow = false;
+        obj.renderOrder = 1;
+      } else if (obj.userData.origMat !== undefined) {
+        obj.material = obj.userData.origMat;
+        obj.castShadow = obj.userData.origCastShadow;
+        obj.receiveShadow = obj.userData.origReceiveShadow;
+        obj.renderOrder = obj.userData.origRenderOrder;
+      }
+    });
+  }
+
+  _rebuildOverviewIcons() {
+    while (this.overviewHexGroup.children.length > 0) {
+      const child = this.overviewHexGroup.children[0];
+      this.overviewHexGroup.remove(child);
+      child.geometry?.dispose?.();
+    }
+    while (this.overviewIconGroup.children.length > 0) {
+      const child = this.overviewIconGroup.children[0];
+      this.overviewIconGroup.remove(child);
+      child.geometry?.dispose?.();
+      if (Array.isArray(child.material)) {
+        for (const m of child.material) m?.dispose?.();
+      } else {
+        child.material?.dispose?.();
+      }
+    }
+    if (!this.boardConfig || !this.assets?.boardSlots) return;
+    const mode = this.getModeData();
+    if (!mode?.hexes) return;
+
+    const tileSideColors = {
+      holz: '#1d6b3c',
+      lehm: '#8a3418',
+      schaf: '#4d8a1e',
+      weizen: '#b8860b',
+      erz: '#525c6a',
+      wueste: '#E4CD9E',
+    };
+
+    for (const tile of this.boardConfig.tiles) {
+      const slot = mode.hexes[tile.hexId];
+      if (!slot) continue;
+
+      const hexPlateGeo = new THREE.CircleGeometry(5.55, 6);
+      hexPlateGeo.rotateX(-Math.PI / 2);
+      const hexPlate = new THREE.Mesh(hexPlateGeo, this._overviewMutedTerrainMat);
+      hexPlate.userData.hexId = tile.hexId;
+      hexPlate.position.set(slot.x, slot.y + 2.4, slot.z);
+      hexPlate.renderOrder = 1;
+      this.overviewHexGroup.add(hexPlate);
+
+      const tex = this.overviewIconTextures?.get(tile.resource);
+      if (!tex) continue;
+
+      const w = 1.95;
+      const d = 2.92;
+      const plateH = 0.4;
+      const geo = new THREE.BoxGeometry(w, plateH, d);
+      const sideMat = new THREE.MeshStandardMaterial({
+        color: tileSideColors[tile.resource] || '#5a6a7e',
+        roughness: 0.45,
+        metalness: 0.0,
+        transparent: true,
+        opacity: 0.5,
+      });
+      const topMat = new THREE.MeshStandardMaterial({
+        color: '#ffffff',
+        map: tex,
+        roughness: 0.45,
+        metalness: 0.0,
+        transparent: true,
+        opacity: 0.5,
+      });
+      const mesh = new THREE.Mesh(geo, [sideMat, sideMat, topMat, sideMat, sideMat, sideMat]);
+      mesh.rotation.y = -Math.PI / 2;
+      mesh.position.set(slot.x, slot.y + 2.4 + plateH * 0.5, slot.z - 1.55);
+      mesh.renderOrder = 3;
+      this.overviewIconGroup.add(mesh);
+    }
+  }
+
+  _syncOverviewIconsVisibility() {
+    if (!this.overviewIconGroup) return;
+    this.overviewIconGroup.visible = Boolean(
+      this.overviewMode &&
+        !this.overviewHighlight &&
+        !this.boardRevealAnim &&
+        !this.layoutMorphAnim &&
+        this.hexIntroAnims.length === 0 &&
+        !this.gameController?.isIntroAnimating
+    );
+  }
+
+  _applyOverviewMode() {
+    const active = Boolean(this.overviewMode || this.overviewHighlight);
+    const hl = this.overviewHighlight;
+
+    if (this.hexGroup) {
+      this.hexGroup.visible = !active;
+    }
+    if (this.overviewHexGroup) {
+      this.overviewHexGroup.visible = active;
+      if (active) {
+        for (const hexPlate of this.overviewHexGroup.children) {
+          const hid = hexPlate.userData?.hexId;
+          if (
+            (hl?.robberFromHexId != null && hid === hl.robberFromHexId) ||
+            (hl?.robberToHexId != null && hid === hl.robberToHexId)
+          ) {
+            hexPlate.material = this._overviewRobberHexMat;
+          } else {
+            hexPlate.material = this._overviewMutedTerrainMat;
+          }
+        }
+      }
+    }
+    this._syncOverviewRobberArrow(active ? hl : null);
+    if (this.currentLayoutMesh) {
+      this._setSubtreeOverviewMuted(this.currentLayoutMesh, active, this._overviewMutedBorderMat);
+    }
+
+    for (const [edgeId, mesh] of this.placedEdgeMeshes.entries()) {
+      const muteEdge = Boolean(active && hl && !hl.edgeIds?.has(edgeId));
+      this._setSubtreeOverviewMuted(mesh, muteEdge, this._overviewMutedPieceMat);
+    }
+    for (const [vertexId, mesh] of this.placedVertexMeshes.entries()) {
+      const muteVertex = Boolean(active && hl && !hl.vertexIds?.has(vertexId));
+      this._setSubtreeOverviewMuted(mesh, muteVertex, this._overviewMutedPieceMat);
+    }
+    if (this.robberMesh) {
+      const muteRobber = Boolean(active && hl && !hl.robber);
+      this._setSubtreeOverviewMuted(this.robberMesh, muteRobber, this._overviewMutedPieceMat);
+    }
+    if (hl?.tokenIds && this.tokenGroup) {
+      const keepTokMeshes = new Set();
+      for (const hexId of hl.tokenIds) {
+        const tm = this.tokenMeshes.get(hexId);
+        if (tm) keepTokMeshes.add(tm);
+      }
+      for (const child of this.tokenGroup.children) {
+        const muteChild = Boolean(active && !keepTokMeshes.has(child));
+        if (muteChild) {
+          this._setSubtreeOverviewMuted(child, true, this._overviewMutedPieceMat);
+        } else if (this.overviewMode) {
+          this._setSubtreeOverviewTranslucent(child, true);
+        } else {
+          this._setSubtreeOverviewMuted(child, false, this._overviewMutedPieceMat);
+        }
+      }
+    } else if (active && hl && hl.muteTokens) {
+      this._setSubtreeOverviewMuted(this.tokenGroup, true, this._overviewMutedPieceMat);
+    } else if (this.overviewMode) {
+      this._setSubtreeOverviewTranslucent(this.tokenGroup, true);
+    } else {
+      this._setSubtreeOverviewTranslucent(this.tokenGroup, false);
+    }
+
+    if (this.boardConfig?.tiles && !this.hexIntroAnims?.length) {
+      for (const tile of this.boardConfig.tiles) {
+        const targetPos = this.getTokenWorldPos(tile.hexId);
+        const tm = this.tokenMeshes.get(tile.hexId);
+        if (tm) {
+          tm.position.copy(targetPos);
+        }
+        const qm = this.questionMeshes.get(tile.hexId);
+        if (qm) {
+          qm.position.copy(targetPos);
+        }
+        for (const anim of this.dropAnims) {
+          if (anim.mesh === tm || anim.mesh === qm) {
+            anim.targetY = targetPos.y;
+          }
+        }
+      }
+      if (this.robberMesh && this.boardConfig.robberHexId != null && !this.robberAnim) {
+        this.robberMesh.position.copy(this.getTokenWorldPos(this.boardConfig.robberHexId));
+      }
+    }
+
+    this._syncOverviewIconsVisibility();
+    this.markShadowDirty();
+  }
+
+  _syncOverviewRobberArrow(hl) {
+    if (!this.overviewRobberArrowGroup) return;
+    while (this.overviewRobberArrowGroup.children.length > 0) {
+      const ch = this.overviewRobberArrowGroup.children[0];
+      this.overviewRobberArrowGroup.remove(ch);
+      ch.geometry?.dispose?.();
+    }
+    if (!hl || hl.robberFromHexId == null || hl.robberToHexId == null || hl.robberFromHexId === hl.robberToHexId) {
+      this.overviewRobberArrowGroup.visible = false;
+      return;
+    }
+    const mode = this.getModeData();
+    const fromSlot = mode?.hexes?.[hl.robberFromHexId];
+    const toSlot = mode?.hexes?.[hl.robberToHexId];
+    if (!fromSlot || !toSlot) {
+      this.overviewRobberArrowGroup.visible = false;
+      return;
+    }
+    const dx = toSlot.x - fromSlot.x;
+    const dz = toSlot.z - fromSlot.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 0.8) {
+      this.overviewRobberArrowGroup.visible = false;
+      return;
+    }
+
+    const pad = Math.min(0.45, dist * 0.08);
+    const arrowLen = dist - pad * 2;
+    const headLen = Math.min(1.55, arrowLen * 0.42);
+    const shaftLen = Math.max(0.2, arrowLen - headLen);
+    const shaftHalfW = 0.24;
+    const headHalfW = 0.72;
+
+    const shape = new THREE.Shape();
+    shape.moveTo(0, -shaftHalfW);
+    shape.lineTo(shaftLen, -shaftHalfW);
+    shape.lineTo(shaftLen, -headHalfW);
+    shape.lineTo(arrowLen, 0);
+    shape.lineTo(shaftLen, headHalfW);
+    shape.lineTo(shaftLen, shaftHalfW);
+    shape.lineTo(0, shaftHalfW);
+    shape.closePath();
+
+    const geo = new THREE.ShapeGeometry(shape);
+    geo.rotateX(-Math.PI / 2);
+    const arrowMesh = new THREE.Mesh(geo, this._overviewRobberArrowMat);
+    const nx = dx / dist;
+    const nz = dz / dist;
+    arrowMesh.position.set(
+      fromSlot.x + nx * pad,
+      Math.max(fromSlot.y, toSlot.y) + 3.45,
+      fromSlot.z + nz * pad
+    );
+    arrowMesh.rotation.y = -Math.atan2(dz, dx);
+    arrowMesh.renderOrder = 6;
+    this.overviewRobberArrowGroup.add(arrowMesh);
+    this.overviewRobberArrowGroup.visible = true;
+  }
+
+  _getHarborPlaqueTexture(harborType) {
+    const isGeneric = harborType === '3:1';
+    const labelText = isGeneric ? t('harbor31Label') : `2:1 ${tRes(harborType).short}`;
+    const cacheKey = `${harborType}::${labelText}`;
+    if (this._harborTexCache.has(cacheKey)) {
+      return this._harborTexCache.get(cacheKey);
+    }
+
+    const pxPerStud = 128;
+    const plaqueH = 1.40;
+    const measureCanvas = document.createElement('canvas');
+    const mctx = measureCanvas.getContext('2d');
+    const fontPx = Math.round(pxPerStud * 0.65);
+    const fontStr = `800 ${fontPx}px "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+    mctx.font = fontStr;
+    const metrics = mctx.measureText(labelText);
+    const textW = metrics.width;
+
+    const showDot = !isGeneric;
+    const padX = Math.round(pxPerStud * 0.27);
+    const dotDia = showDot ? Math.round(pxPerStud * 0.35) : 0;
+    const dotGap = showDot ? Math.round(pxPerStud * 0.18) : 0;
+    const contentW = dotDia + dotGap + textW;
+    const canvasH = Math.round(plaqueH * pxPerStud);
+    const canvasW = Math.max(Math.round(pxPerStud * 2.4), Math.ceil(padX * 2 + contentW));
+    const plaqueW = canvasW / pxPerStud;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = canvasW;
+    canvas.height = canvasH;
+    const ctx = canvas.getContext('2d');
+
+    const pad = 7;
+    const rw = canvasW - pad * 2;
+    const rh = canvasH - pad * 2;
+    const rad = Math.min(34, rh * 0.28);
+
+    const drawRoundedRect = (x, y, w, h, r) => {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + w - r, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+      ctx.lineTo(x + w, y + h - r);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      ctx.lineTo(x + r, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.closePath();
+    };
+
+    // Card-tray badge surface matching .tray-slot-badge
+    drawRoundedRect(pad, pad, rw, rh, rad);
+    ctx.fillStyle = 'rgba(26, 37, 52, 0.95)';
+    ctx.fill();
+    ctx.lineWidth = 7;
+    ctx.strokeStyle = 'rgba(186, 210, 240, 0.42)';
+    ctx.stroke();
+
+    const startX = (canvasW - contentW) * 0.5;
+    const centerY = canvasH * 0.5;
+
+    if (showDot) {
+      const dotColor = HEX_BADGE_COLORS[harborType] || '#64748b';
+      const dotCx = startX + dotDia * 0.5;
+      ctx.beginPath();
+      ctx.arc(dotCx, centerY, dotDia * 0.5, 0, Math.PI * 2);
+      ctx.fillStyle = dotColor;
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
+      ctx.stroke();
+    }
+
+    ctx.font = fontStr;
+    ctx.fillStyle = '#f2f6fa';
+    ctx.textBaseline = 'alphabetic';
+    ctx.textAlign = 'left';
+    const ascent = metrics.actualBoundingBoxAscent || fontPx * 0.72;
+    const descent = metrics.actualBoundingBoxDescent || fontPx * 0.12;
+    const textY = centerY + (ascent - descent) * 0.5;
+    const textX = startX + dotDia + dotGap;
+    ctx.fillText(labelText, textX, textY);
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = Math.min(8, this.renderer?.capabilities?.getMaxAnisotropy?.() || 4);
+    texture.needsUpdate = true;
+
+    const entry = { texture, width: plaqueW, height: plaqueH };
+    this._harborTexCache.set(cacheKey, entry);
+    return entry;
+  }
+
+  _sampleBorderTopAndCenter(anchorX, anchorZ, nx, nz) {
+    if (!this.currentLayoutMesh) return { x: anchorX, y: 3.22, z: anchorZ };
+    this.boardGroup.updateMatrixWorld(true);
+    // Raycast across the 2-stud-wide border along normal (nx, nz) to locate exact smooth surface center
+    const samples = [];
+    for (let step = -1.6; step <= 1.61; step += 0.1) {
+      const lx = anchorX + nx * step;
+      const lz = anchorZ + nz * step;
+      const origin = this.boardGroup.localToWorld(new THREE.Vector3(lx, 8.0, lz));
+      this._harborDownRay.set(origin, new THREE.Vector3(0, -1, 0));
+      const hits = this._harborDownRay.intersectObject(this.currentLayoutMesh, true);
+      for (const hit of hits) {
+        const mname = hit.object?.material?.name;
+        if (mname === 'ldraw_33_Trans_Dark_Blue' || mname === 'ldraw_1_Blue') {
+          const localHit = this.boardGroup.worldToLocal(hit.point.clone());
+          if (localHit.y >= 3.12 && localHit.y <= 3.45) {
+            samples.push({ step, y: localHit.y, isDarkRim: mname === 'ldraw_33_Trans_Dark_Blue' });
+            break;
+          }
+        }
+      }
+    }
+    if (samples.length > 0) {
+      const darkHits = samples.filter((s) => s.isDarkRim);
+      const use = darkHits.length > 0 ? darkHits : samples;
+      const midStep = (use[0].step + use[use.length - 1].step) * 0.5;
+      const avgY = Math.max(...use.map((s) => s.y));
+      return { x: anchorX + nx * midStep, y: avgY + 0.025, z: anchorZ + nz * midStep };
+    }
+    return { x: anchorX, y: 3.22, z: anchorZ };
+  }
+
+  refreshHarborBadges() {
+    const container = document.getElementById('harbor-badges');
+    if (container) {
+      container.innerHTML = '';
+      container.classList.add('hidden');
+    }
+    if (!this.harborGroup) return;
+    while (this.harborGroup.children.length > 0) {
+      const holder = this.harborGroup.children[0];
+      holder.traverse((obj) => {
+        if (obj.isMesh) {
+          obj.geometry?.dispose?.();
+          obj.material?.dispose?.();
+        }
+      });
+      this.harborGroup.remove(holder);
+    }
+
+    if (!this.showHarborLabels || !this.assets.boardSlots) {
+      this.harborGroup.visible = false;
+      return;
+    }
+
+    const mode = this.getModeData();
+    const harbors = mode?.harbors || [];
+    const S3 = Math.sqrt(3) / 2;
+    const planes =
+      this.modeKey === '5-6'
+        ? [
+            [-1, 0, 37.68],
+            [1, 0, 37.68],
+            [-0.5, -S3, 33.24],
+            [0.5, -S3, 33.24],
+            [-0.5, S3, 33.24],
+            [0.5, S3, 33.24],
+          ]
+        : [
+            [-1, 0, 28.68],
+            [1, 0, 28.68],
+            [-0.5, -S3, 28.68],
+            [0.5, -S3, 28.68],
+            [-0.5, S3, 28.68],
+            [0.5, S3, 28.68],
+          ];
+
+    for (const h of harbors) {
+      // Align 2:1 harbors with their 2x2 round tile; start from ship mast for corner detection
+      const baseX = h.tileX ?? h.x;
+      const baseZ = h.tileZ ?? h.z;
+
+      const planeHits = planes
+        .map(([pxN, pzN, distPlane]) => ({
+          nx: pxN,
+          nz: pzN,
+          d: distPlane - (pxN * baseX + pzN * baseZ),
+        }))
+        .sort((a, b) => a.d - b.d);
+
+      const first = planeHits[0];
+      const second = planeHits[1];
+      const isCorner = second && Math.abs(second.d - first.d) < 0.35;
+
+      let nx = first.nx;
+      let nz = first.nz;
+      let placed;
+      if (isCorner) {
+        const bx = first.nx + second.nx;
+        const bz = first.nz + second.nz;
+        const blen = Math.hypot(bx, bz) || 1;
+        nx = bx / blen;
+        nz = bz / blen;
+        // Place corner plaques symmetrically along the outward corner bisector, tucked onto the corner
+        const cornerRadial = 1.38;
+        placed = {
+          x: baseX + nx * cornerRadial,
+          y: 3.25,
+          z: baseZ + nz * cornerRadial,
+        };
+      } else {
+        const projX = baseX + nx * first.d;
+        const projZ = baseZ + nz * first.d;
+        placed = this._sampleBorderTopAndCenter(projX, projZ, nx, nz);
+        if (h.type === '3:1') {
+          // 3:1 ship hulls overhang slightly; small outward nudge keeps clear without losing rim centering
+          placed.x += nx * 0.08;
+          placed.z += nz * 0.08;
+        }
+      }
+
+      const { texture, width, height } = this._getHarborPlaqueTexture(h.type);
+      const geo = new THREE.PlaneGeometry(width, height);
+      const mat = new THREE.MeshBasicMaterial({
+        map: texture,
+        transparent: true,
+        side: THREE.FrontSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.renderOrder = 4;
+
+      const holder = new THREE.Group();
+      holder.position.set(placed.x, placed.y, placed.z);
+      holder.rotation.y = Math.atan2(nx, nz);
+      holder.add(mesh);
+      this.harborGroup.add(holder);
+    }
+
+    this._syncHarborBadges();
+    this.markShadowDirty();
+  }
+
+  _syncHarborBadges() {
+    const container = document.getElementById('harbor-badges');
+    if (container && !container.classList.contains('hidden')) {
+      container.classList.add('hidden');
+    }
+    if (!this.harborGroup) return;
+    this.harborGroup.visible = Boolean(
+      this.showHarborLabels &&
+        this.assetsReady &&
+        !this.layoutMorphAnim &&
+        this.hexIntroAnims.length === 0 &&
+        !this.gameController?.isIntroAnimating &&
+        this.harborGroup.children.length > 0
+    );
+  }
+
+  _hideHexTooltip() {
+    this.hoveredHexId = null;
+    const el = document.getElementById('hex-hover-tooltip');
+    if (el) el.classList.add('hidden');
+  }
+
+  _syncHexTooltipPosition() {
+    const el = document.getElementById('hex-hover-tooltip');
+    if (!el) return;
+    if (
+      !this.showHexTooltips ||
+      this.hoveredHexId === null ||
+      !this.boardConfig ||
+      this.boardRevealAnim ||
+      this.layoutMorphAnim ||
+      this.gameController?.isIntroAnimating
+    ) {
+      this._hideHexTooltip();
+      return;
+    }
+    const tile = this.boardConfig.tiles[this.hoveredHexId];
+    const slot = this.getModeData()?.hexes?.[this.hoveredHexId];
+    if (!tile || !slot) {
+      this._hideHexTooltip();
+      return;
+    }
+    this.boardGroup.updateMatrixWorld();
+    const worldCenter = this._hexTooltipProj.set(slot.x, (slot.y || 0) + 2.45, slot.z);
+    this.boardGroup.localToWorld(worldCenter);
+
+    if (!this._hexTooltipCamRight) this._hexTooltipCamRight = new THREE.Vector3();
+    if (!this._hexTooltipEdgeProj) this._hexTooltipEdgeProj = new THREE.Vector3();
+    this._hexTooltipCamRight.set(1, 0, 0).applyQuaternion(this.camera.quaternion);
+    const edgeWorld = this._hexTooltipEdgeProj.copy(worldCenter).addScaledVector(this._hexTooltipCamRight, 5.2);
+
+    const pos = worldCenter.clone().project(this.camera);
+    edgeWorld.project(this.camera);
+    if (pos.z < -1 || pos.z > 1) {
+      el.classList.add('hidden');
+      return;
+    }
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const sx = (pos.x * 0.5 + 0.5) * vw;
+    const sy = (-pos.y * 0.5 + 0.5) * vh;
+    const halfHexPx = Math.hypot((edgeWorld.x - pos.x) * 0.5 * vw, (edgeWorld.y - pos.y) * 0.5 * vh);
+    const hexTipScale = THREE.MathUtils.clamp((halfHexPx * 2) / 165, 0.28, 2.6);
+    el.style.left = `${sx.toFixed(1)}px`;
+    el.style.top = `${sy.toFixed(1)}px`;
+    el.style.setProperty('--hex-tip-scale', hexTipScale.toFixed(3));
+    el.classList.remove('hidden');
+  }
+
+  _updateHexTooltipFromRay() {
+    if (
+      !this.showHexTooltips ||
+      !this.boardConfig ||
+      this.boardRevealAnim ||
+      this.layoutMorphAnim ||
+      this.gameController?.isIntroAnimating ||
+      this.hexColliders.length === 0
+    ) {
+      this._hideHexTooltip();
+      return;
+    }
+    const hits = this.raycaster.intersectObjects(this.hexColliders, false);
+    if (hits.length === 0) {
+      this._hideHexTooltip();
+      return;
+    }
+    const hexId = hits[0].object.userData.id;
+    const tile = this.boardConfig.tiles[hexId];
+    if (!tile) {
+      this._hideHexTooltip();
+      return;
+    }
+    const el = document.getElementById('hex-hover-tooltip');
+    if (!el) return;
+    if (this.hoveredHexId !== hexId || el.classList.contains('hidden')) {
+      this.hoveredHexId = hexId;
+      const dotHex = HEX_BADGE_COLORS[tile.resource] || '#64748b';
+      el.style.setProperty('--hex-badge-color', dotHex);
+      const lbl = el.querySelector('.hht-label');
+      if (lbl) lbl.textContent = tRes(tile.resource).label;
+    }
+    this._syncHexTooltipPosition();
+  }
+
+  _updateRobberPeekHoverFromRay() {
+    if (
+      !this.boardConfig ||
+      this.boardConfig.robberHexId == null ||
+      !this.robberMesh ||
+      !this.robberMesh.visible ||
+      this.robberAnim ||
+      this.boardRevealAnim ||
+      this.layoutMorphAnim ||
+      this.gameController?.isIntroAnimating
+    ) {
+      this._isRobberPeekHovered = false;
+      return;
+    }
+    const robberHits = this.raycaster.intersectObject(this.robberMesh, true);
+    if (robberHits.length > 0) {
+      this._isRobberPeekHovered = true;
+      return;
+    }
+    const hexHits = this.raycaster.intersectObjects(this.hexColliders, false);
+    if (hexHits.length > 0 && hexHits[0].object?.userData?.id === this.boardConfig.robberHexId) {
+      this._isRobberPeekHovered = true;
+      return;
+    }
+    this._isRobberPeekHovered = false;
+  }
+
   clearGhost() {
     if (this.currentGhost) {
       this.ghostGroup.remove(this.currentGhost);
@@ -1682,18 +2538,27 @@ class InselbauerApp {
       this.renderer.domElement.style.cursor = cardHit ? 'pointer' : '';
       if (cardHit) {
         this.clearGhost();
+        this._hideHexTooltip();
+        this._isRobberPeekHovered = false;
         return;
       }
     } else if (this.renderer) {
       this.renderer.domElement.style.cursor = '';
     }
 
-    if (!this.boardConfig || !this.assets.boardSlots) return;
+    if (!this.boardConfig || !this.assets.boardSlots) {
+      this._hideHexTooltip();
+      this._isRobberPeekHovered = false;
+      return;
+    }
 
     const rect = this.renderer.domElement.getBoundingClientRect();
     this.pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointer, this.camera);
+
+    this._updateHexTooltipFromRay();
+    this._updateRobberPeekHoverFromRay();
 
     const mode = this.getModeData();
 
@@ -1714,6 +2579,12 @@ class InselbauerApp {
     }
 
     const { kind, id } = hits[0].object.userData;
+    this._previewTarget(kind, id);
+  }
+
+  _previewTarget(kind, id) {
+    const mode = this.getModeData();
+    if (!mode) return;
     if (this.hoveredTarget && this.hoveredTarget.kind === kind && this.hoveredTarget.id === id) {
       return;
     }
@@ -1805,20 +2676,106 @@ class InselbauerApp {
     }
   }
 
-  handleBoardClick(clientX, clientY) {
-    if (this.cardStage && this.cardStage.active) {
-      if (this.cardStage.handleClick(clientX, clientY, this.renderer.domElement)) {
-        return;
+  _getValidBoardCandidates() {
+    const mode = this.getModeData();
+    if (!mode || !this.boardConfig || this.activeTool === 'inspect') return [];
+    const isGame = this.gameHooks && this.gameHooks.isGameActive();
+
+    if (this.activeTool === 'road') {
+      const ids = isGame
+        ? this.gameHooks.getValidTargets('road')
+        : mode.edges
+            .filter((e) => canPlaceRoad(this.boardState, mode, this.activePlayerId, e.id, this.enforceRules).ok)
+            .map((e) => e.id);
+      return ids.map((id) => {
+        const e = mode.edges[id];
+        return e ? { kind: 'edge', id, x: e.mx, y: e.my, z: e.mz } : null;
+      }).filter(Boolean);
+    }
+
+    if (this.activeTool === 'settlement' || this.activeTool === 'city') {
+      const ids = isGame
+        ? this.gameHooks.getValidTargets(this.activeTool)
+        : mode.vertices
+            .filter((v) =>
+              this.activeTool === 'city'
+                ? canUpgradeCity(this.boardState, this.activePlayerId, v.id).ok
+                : canPlaceSettlement(this.boardState, mode, this.activePlayerId, v.id, this.enforceRules).ok
+            )
+            .map((v) => v.id);
+      return ids.map((id) => {
+        const v = mode.vertices[id];
+        return v ? { kind: 'vertex', id, x: v.x, y: v.y, z: v.z } : null;
+      }).filter(Boolean);
+    }
+
+    if (this.activeTool === 'robber') {
+      const ids = isGame
+        ? this.gameHooks.getValidTargets('robber')
+        : mode.hexes.filter((h) => h.id !== this.boardConfig.robberHexId).map((h) => h.id);
+      return ids.map((id) => {
+        const pos = this.getTokenWorldPos(id);
+        return pos ? { kind: 'hex', id, x: pos.x, y: pos.y, z: pos.z } : null;
+      }).filter(Boolean);
+    }
+
+    return [];
+  }
+
+  navigateBoardTarget(dirX, dirY) {
+    const candidates = this._getValidBoardCandidates();
+    if (candidates.length === 0 || !this.camera) return false;
+
+    const proj = new THREE.Vector3();
+    const projected = candidates.map((c) => {
+      proj.set(c.x, c.y, c.z).project(this.camera);
+      return { ...c, sx: proj.x, sy: -proj.y };
+    });
+
+    const cur = this.hoveredTarget
+      ? projected.find((c) => c.kind === this.hoveredTarget.kind && c.id === this.hoveredTarget.id)
+      : null;
+
+    let chosen = null;
+    if (!cur) {
+      let bestDist = Infinity;
+      for (const c of projected) {
+        const d = c.sx * c.sx + c.sy * c.sy;
+        if (d < bestDist) {
+          bestDist = d;
+          chosen = c;
+        }
+      }
+    } else {
+      let bestScore = Infinity;
+      for (const c of projected) {
+        if (c === cur) continue;
+        const dx = c.sx - cur.sx;
+        const dy = c.sy - cur.sy;
+        const dot = dx * dirX + dy * dirY;
+        if (dot <= 0.008) continue;
+        const perp = Math.abs(dx * dirY - dy * dirX);
+        const score = Math.hypot(dx, dy) + perp * 2.1;
+        if (score < bestScore) {
+          bestScore = score;
+          chosen = c;
+        }
       }
     }
-    if (this.activeTool === 'inspect') return;
-    this.updateHover(clientX, clientY);
-    if (!this.hoveredTarget) return;
+
+    if (chosen) {
+      this._previewTarget(chosen.kind, chosen.id);
+    }
+    return Boolean(chosen || cur);
+  }
+
+  confirmHoveredTarget() {
+    if (this.activeTool === 'inspect' || !this.hoveredTarget) return false;
 
     const { id } = this.hoveredTarget;
     if (this.gameHooks && this.gameHooks.isGameActive()) {
       this.gameHooks.onClickTarget(this.activeTool, id);
-      return;
+      return true;
     }
 
     const mode = this.getModeData();
@@ -1827,7 +2784,7 @@ class InselbauerApp {
       const check = canPlaceRoad(this.boardState, mode, this.activePlayerId, id, this.enforceRules);
       if (!check.ok) {
         this.setStatus(`⛔ ${tRuleReason(check.reason)}`);
-        return;
+        return false;
       }
       placeRoad(this.boardState, this.activePlayerId, id);
       this.animatePlaceRoad(this.activePlayerId, id, true);
@@ -1837,25 +2794,27 @@ class InselbauerApp {
       const check = canPlaceSettlement(this.boardState, mode, this.activePlayerId, id, this.enforceRules);
       if (!check.ok) {
         this.setStatus(`⛔ ${tRuleReason(check.reason)}`);
-        return;
+        return false;
       }
       const variant = placeSettlement(this.boardState, this.activePlayerId, id);
       this.animatePlaceSettlement(this.activePlayerId, id, variant, true);
       this.setStatus(
         t('sbPlacedSettle', { variant: variant + 1, name: tColor(this.activePlayerId) })
       );
+      this.gameController?.onSandboxPiecePlaced?.('settlement', this.activePlayerId, id);
     } else if (this.activeTool === 'city') {
       const check = canUpgradeCity(this.boardState, this.activePlayerId, id);
       if (!check.ok) {
         this.setStatus(`⛔ ${tRuleReason(check.reason)}`);
-        return;
+        return false;
       }
       this.clearGhost();
       const cityVar = upgradeToCity(this.boardState, this.activePlayerId, id);
       this.animateUpgradeCity(this.activePlayerId, id, cityVar, true);
       this.setStatus(t('sbUpgradedCity', { variant: cityVar + 1 }));
+      this.gameController?.onSandboxPiecePlaced?.('city', this.activePlayerId, id);
     } else if (this.activeTool === 'robber') {
-      if (id === this.boardConfig.robberHexId) return;
+      if (id === this.boardConfig.robberHexId) return false;
       this.clearGhost();
       this.placeRobberAtHex(id, true);
       const tile = this.boardConfig.tiles[id];
@@ -1868,6 +2827,18 @@ class InselbauerApp {
     this.clearGhost();
     this.renderInventory();
     this.refreshBuildIndicators();
+    return true;
+  }
+
+  handleBoardClick(clientX, clientY) {
+    if (this.cardStage && this.cardStage.active) {
+      if (this.cardStage.handleClick(clientX, clientY, this.renderer.domElement)) {
+        return;
+      }
+    }
+    if (this.activeTool === 'inspect') return;
+    this.updateHover(clientX, clientY);
+    this.confirmHoveredTarget();
   }
 
   renderPlayerPalette() {
@@ -2005,17 +2976,38 @@ class InselbauerApp {
     });
 
     const canvas = this.renderer.domElement;
+    canvas.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (e.button === 0 && this.cardStage?.active && this.cardStage.handlePointerDown?.(e.clientX, e.clientY, canvas)) {
+          this._handDragControlsPaused = true;
+          if (this.controls) this.controls.enabled = false;
+        }
+      },
+      { capture: true }
+    );
     canvas.addEventListener('pointerdown', (e) => {
       this.pointerDownPos = { x: e.clientX, y: e.clientY };
       this.pendingPointer = null;
+      this._hideHexTooltip();
+      if (!this.cardStage?.isHandDragging?.()) {
+        this.cardStage?.clearHover();
+      }
     });
     window.addEventListener('pointermove', (e) => {
+      if (this.cardStage?.isHandDragging?.()) {
+        this.cardStage.handlePointerDragMove(e.clientX, e.clientY);
+        canvas.style.cursor = 'grabbing';
+        return;
+      }
       if (e.target !== canvas) {
         if (this.cardStage && this.cardStage.active) {
           this.cardStage.clearHover();
         }
         canvas.style.cursor = '';
         this.pendingPointer = null;
+        this._hideHexTooltip();
+        this._isRobberPeekHovered = false;
         return;
       }
       if (this.pointerDownPos) return; // Skip raycasting while orbiting camera
@@ -2025,6 +3017,22 @@ class InselbauerApp {
       }
       this.pendingPointer = { x: e.clientX, y: e.clientY };
     });
+    const finishHandDrag = (e, isCancel = false) => {
+      if (!this._handDragControlsPaused && !this.cardStage?.isHandDragging?.()) return;
+      this._handDragControlsPaused = false;
+      if (this.controls) this.controls.enabled = true;
+      canvas.style.cursor = '';
+      if (isCancel) {
+        this.cardStage?.cancelHandDrag?.();
+        return;
+      }
+      const dragRes = this.cardStage?.handlePointerUp?.(e.clientX, e.clientY, canvas);
+      if (dragRes?.wasDrag) {
+        this.pointerDownPos = null;
+      }
+    };
+    window.addEventListener('pointerup', (e) => finishHandDrag(e, false), { capture: true });
+    window.addEventListener('pointercancel', (e) => finishHandDrag(e, true), { capture: true });
     canvas.addEventListener('pointerup', (e) => {
       if (!this.pointerDownPos) return;
       const dist = Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y);
@@ -2035,8 +3043,10 @@ class InselbauerApp {
     });
     canvas.addEventListener('pointerleave', () => {
       this.pendingPointer = null;
+      this._isRobberPeekHovered = false;
       if (this.cardStage) this.cardStage.clearHover();
       this.clearGhost();
+      this._hideHexTooltip();
     });
   }
 
@@ -2338,7 +3348,12 @@ class InselbauerApp {
         }
       }
       for (const im of touchedIm) im.instanceMatrix.needsUpdate = true;
-      if (this.hexIntroAnims.length === 0) this._stopHexSoundLoop();
+      if (this.hexIntroAnims.length === 0) {
+        this._stopHexSoundLoop();
+        if (this.overviewMode || this.overviewHighlight) {
+          this._applyOverviewMode();
+        }
+      }
     }
 
     // Unified smooth drop-in + blossom scale for roads, settlements, cities, and tokens
@@ -2394,10 +3409,55 @@ class InselbauerApp {
         playRobberThud();
         this.markShadowDirty();
       }
+    } else if (
+      this.robberMesh &&
+      this.robberMesh.visible &&
+      this.boardConfig &&
+      this.boardConfig.robberHexId != null &&
+      !this.boardRevealAnim &&
+      !this.layoutMorphAnim &&
+      !this.gameController?.isIntroAnimating
+    ) {
+      const peekTarget = this._isRobberPeekHovered ? 1 : 0;
+      if (Math.abs(peekTarget - this._robberPeekAmt) > 1e-4) {
+        const speed = peekTarget > this._robberPeekAmt ? 11.5 : 10.5;
+        this._robberPeekAmt += (peekTarget - this._robberPeekAmt) * Math.min(1, dt * speed);
+        if (Math.abs(peekTarget - this._robberPeekAmt) < 0.002) {
+          this._robberPeekAmt = peekTarget;
+        }
+        const rHex = this.boardConfig.robberHexId;
+        const basePos = this.getTokenWorldPos(rHex);
+        const ease = easeInOutCubic(this._robberPeekAmt);
+        this.robberMesh.position.set(basePos.x, basePos.y + ease * 2.35, basePos.z);
+
+        const tok = this.tokenMeshes.get(rHex);
+        if (tok && this.questionMeshes.size === 0 && !this.questionMeshes.has(rHex)) {
+          const shouldShow = this._robberPeekAmt > 0.08;
+          if (tok.visible !== shouldShow) {
+            tok.visible = shouldShow;
+            this.markShadowDirty();
+          }
+        }
+        if (this._robberPeekAmt === 0 || this._robberPeekAmt === 1) {
+          this.markShadowDirty();
+        }
+      }
     }
 
     if (this.cardStage && this.cardStage.active) {
       this.cardStage.update(dt, window.innerWidth, window.innerHeight);
+    }
+    if (this.hoveredHexId !== null) {
+      this._syncHexTooltipPosition();
+    }
+    if (this.showHarborLabels) {
+      this._syncHarborBadges();
+    }
+    if (this.overviewMode) {
+      this._syncOverviewIconsVisibility();
+    }
+    if (this.gameController?._hoveredAwardState) {
+      this.gameController._syncAwardHoverTooltipPosition();
     }
 
     if (
@@ -2408,6 +3468,7 @@ class InselbauerApp {
       this.meshExitAnims.some((a) => a.active) ||
       this.dropAnims.some((a) => a.delay <= 0) ||
       this.robberAnim ||
+      (this._robberPeekAmt > 0 && this._robberPeekAmt < 1) ||
       (this.cardStage && this.cardStage.hasActiveAnimations())
     ) {
       this.markShadowDirty();

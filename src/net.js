@@ -1,15 +1,60 @@
 /* ============================================================================
    Hexhaven — Serverless Peer-to-Peer Multiplayer Transport
-   - Online (GitHub Pages / HTTPS): Trystero WebRTC over public Nostr relays (wss://:443)
-   - Offline / Same-origin fallback (Localhost / multi-tab testing): BroadcastChannel bus
+   - Default (HTTPS & localhost): Trystero WebRTC over curated Nostr relays (wss://:443)
+   - Offline fallback (?net=local or offline): Same-origin BroadcastChannel bus
    ============================================================================ */
 
 const APP_ID = 'islebuilder-p2p-room-v1';
 const PUBLIC_DIR_ROOM = 'islebuilder-public-directory-v1';
 const TRYSTERO_URLS = [
-  'https://esm.run/trystero@0.22.0',
-  'https://cdn.jsdelivr.net/npm/trystero@0.22.0/+esm',
+  'https://esm.run/trystero@0.22.0/nostr',
+  'https://cdn.jsdelivr.net/npm/trystero@0.22.0/nostr/+esm',
 ];
+
+// Curated reliable public Nostr relays (broken/rate-limited relays removed)
+export const NOSTR_RELAYS = [
+  'wss://relay.damus.io',
+  'wss://nos.lol',
+  'wss://relay.primal.net',
+  'wss://relay.nostr.band',
+  'wss://nostr.mom',
+];
+
+export const ROOM_RTC_CONFIG = {
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun.cloudflare.com:3478' },
+  ],
+};
+
+export function buildTrysteroRoomConfig() {
+  return {
+    appId: APP_ID,
+    relayUrls: NOSTR_RELAYS,
+    relayRedundancy: 3,
+    rtcConfig: ROOM_RTC_CONFIG,
+  };
+}
+
+function isLocalhostOrigin() {
+  if (typeof location === 'undefined') return false;
+  return (
+    location.hostname === 'localhost' ||
+    location.hostname === '127.0.0.1' ||
+    location.hostname === '[::1]'
+  );
+}
+
+function wantsForcedLocalBus() {
+  if (typeof location === 'undefined') return false;
+  try {
+    const params = new URLSearchParams(location.search || '');
+    return params.get('net') === 'local' || params.get('localbus') === '1';
+  } catch {
+    return false;
+  }
+}
 
 function makePeerId() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
@@ -121,38 +166,49 @@ function createLocalBusProvider() {
   };
 }
 
-let cachedProviderPromise = null;
+let cachedOnlineProviderPromise = null;
 
 async function resolveProvider() {
-  if (cachedProviderPromise) return cachedProviderPromise;
-  cachedProviderPromise = (async () => {
-    const canTryRemote =
-      typeof location !== 'undefined' &&
-      (location.protocol === 'https:' || location.protocol === 'http:') &&
-      (typeof navigator === 'undefined' || navigator.onLine !== false);
-
-    if (canTryRemote) {
-      for (const url of TRYSTERO_URLS) {
-        try {
-          const mod = await Promise.race([
-            import(/* @vite-ignore */ url),
-            new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 4000)),
-          ]);
-          if (mod && typeof mod.joinRoom === 'function') {
-            return {
-              kind: 'online',
-              selfId: mod.selfId || makePeerId(),
-              joinRoom: (cfg, id) => mod.joinRoom(cfg, id),
-            };
-          }
-        } catch {
-          // Try next CDN mirror or fall back to local tab bus
-        }
-      }
-    }
+  if (wantsForcedLocalBus()) {
     return createLocalBusProvider();
-  })();
-  return cachedProviderPromise;
+  }
+
+  const canTryRemote =
+    typeof location !== 'undefined' &&
+    (location.protocol === 'https:' || location.protocol === 'http:' || isLocalhostOrigin()) &&
+    (typeof navigator === 'undefined' || navigator.onLine !== false);
+
+  if (canTryRemote) {
+    if (!cachedOnlineProviderPromise) {
+      cachedOnlineProviderPromise = (async () => {
+        for (const url of TRYSTERO_URLS) {
+          try {
+            const mod = await Promise.race([
+              import(/* @vite-ignore */ url),
+              new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 6000)),
+            ]);
+            if (mod && typeof mod.joinRoom === 'function') {
+              return {
+                kind: 'online',
+                selfId: mod.selfId || makePeerId(),
+                joinRoom: (cfg, id) => mod.joinRoom({ ...buildTrysteroRoomConfig(), ...cfg }, id),
+              };
+            }
+          } catch {
+            // Try next CDN mirror
+          }
+        }
+        return null;
+      })();
+    }
+
+    const onlineProvider = await cachedOnlineProviderPromise;
+    if (onlineProvider) return onlineProvider;
+    // Allow future retries if transient offline/CDN blip occurred
+    cachedOnlineProviderPromise = null;
+  }
+
+  return createLocalBusProvider();
 }
 
 function bindAction(room, name) {
@@ -284,7 +340,7 @@ export class IslandNet {
     }
   }
 
-  async joinRoomByCode(code, playerName, timeoutMs = 9500) {
+  async joinRoomByCode(code, playerName, timeoutMs = 9500, reconnectMeta = null) {
     this.leaveAll();
     await this.init();
     this.isHost = false;
@@ -305,7 +361,16 @@ export class IslandNet {
 
       const sendHello = (target) => {
         if (this.sendC2H) {
-          this.sendC2H({ t: 'hello', name: playerName, clientId: this.selfId }, target);
+          this.sendC2H(
+            {
+              t: 'hello',
+              name: playerName,
+              clientId: this.selfId,
+              reconnectClientId: reconnectMeta?.clientId || null,
+              preferColorId: reconnectMeta?.colorId || null,
+            },
+            target
+          );
         }
       };
 
@@ -410,6 +475,17 @@ export class IslandNet {
   sendReject(targetPeerId, reason) {
     if (this.isHost && this.sendH2C) {
       this.sendH2C({ t: 'reject', reason }, targetPeerId);
+    }
+  }
+
+  broadcastRoomDeleted(roomCode) {
+    if (this.isHost) {
+      if (this.sendH2C) {
+        this.sendH2C({ t: 'reject', reason: 'deleted', roomCode });
+      }
+      if (this.sendFX) {
+        this.sendFX({ fx: 'room_deleted', roomCode });
+      }
     }
   }
 

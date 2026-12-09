@@ -6,7 +6,7 @@ export const RESOURCE_META = {
   holz: { label: 'Holz', short: 'Holz', color: '#1b6b3a', bg: 'linear-gradient(155deg, #1b5e34, #0f3a20)', accent: '#4ade80', icon: '🌲' },
   lehm: { label: 'Lehm', short: 'Lehm', color: '#a8411f', bg: 'linear-gradient(155deg, #a8411f, #69230e)', accent: '#fb923c', icon: '🧱' },
   schaf: { label: 'Wolle', short: 'Wolle', color: '#589e24', bg: 'linear-gradient(155deg, #589e24, #346311)', accent: '#bef264', icon: '🐑' },
-  weizen: { label: 'Getreide', short: 'Korn', color: '#c4890e', bg: 'linear-gradient(155deg, #c78b0c, #7a5204)', accent: '#fde047', icon: '🌾' },
+  weizen: { label: 'Getreide', short: 'Getreide', color: '#c4890e', bg: 'linear-gradient(155deg, #c78b0c, #7a5204)', accent: '#fde047', icon: '🌾' },
   erz: { label: 'Erz', short: 'Erz', color: '#4d5562', bg: 'linear-gradient(155deg, #545d6b, #2c313b)', accent: '#cbd5e1', icon: '⛰️' },
 };
 
@@ -79,9 +79,13 @@ function shuffleInPlace(arr, rng = Math.random) {
 }
 
 function addLog(state, text, playerId = null, kind = 'info') {
+  const isSetupPhase =
+    state.phase === 'determine_starter' ||
+    state.phase === 'founding_settlement' ||
+    state.phase === 'founding_road';
   state.logs.unshift({
     id: ++state._logSeq,
-    turn: state.turnNumber,
+    turn: isSetupPhase ? 0 : state.turnNumber,
     playerId,
     kind,
     text,
@@ -223,6 +227,9 @@ export function createGameState({
   hideTokensInFounding = true,
   friendlyRobber = false,
   hideBankCounts = false,
+  allowRoadThroughSettlements = false,
+  noSplitLongestRoad = false,
+  fullTurnHistory = false,
   discardLimit = 7,
   turnTimerSec = 0,
   winVp = 10,
@@ -351,6 +358,9 @@ export function createGameState({
     useSpecialBuildPhase: !!useSpecialBuildPhase && playerOrder.length >= 5,
     friendlyRobber: !!friendlyRobber,
     hideBankCounts: !!hideBankCounts,
+    allowRoadThroughSettlements: !!allowRoadThroughSettlements,
+    noSplitLongestRoad: !!noSplitLongestRoad,
+    fullTurnHistory: !!fullTurnHistory,
     discardLimit: Math.max(5, Math.min(20, Number(discardLimit) || 7)),
     turnTimerSec: Math.max(0, Number(turnTimerSec) || 0),
     winVp: Math.max(3, Math.min(20, Number(winVp) || 10)),
@@ -360,6 +370,7 @@ export function createGameState({
       endedAtMs: null,
       diceCounts,
       perPlayer: perPlayerStats,
+      vpHistory: [],
     },
     memory: {
       rollHistory: [],
@@ -420,6 +431,25 @@ export function getPlayerScore(state, playerId, includeSecretVp = false) {
   return score;
 }
 
+export function recordVpHistoryPoint(state) {
+  if (!state?.stats || !state.playerOrder?.length) return null;
+  if (!Array.isArray(state.stats.vpHistory)) state.stats.vpHistory = [];
+  const turn = Math.max(1, Number(state.turnNumber) || 1);
+  const scores = {};
+  for (const pid of state.playerOrder) {
+    scores[pid] = getPlayerScore(state, pid, true);
+  }
+  const history = state.stats.vpHistory;
+  const last = history[history.length - 1];
+  if (last && last.turn === turn) {
+    last.scores = scores;
+    return last;
+  }
+  const entry = { turn, scores };
+  history.push(entry);
+  return entry;
+}
+
 // Prüft Siegpunkte des aktiven Zugbesitzers (offizielle Regel: Gewinn nur im eigenen Zug)
 export function checkVictory(state) {
   if (state.winnerId) return state.winnerId;
@@ -427,6 +457,7 @@ export function checkVictory(state) {
   if (getPlayerScore(state, ownerId, true) >= state.winVp) {
     state.winnerId = ownerId;
     state.phase = 'gameover';
+    recordVpHistoryPoint(state);
     const winner = state.players[ownerId];
     addLog(state, `🏆 ${winner.name} erreicht ${getPlayerScore(state, ownerId, true)} Siegpunkte und gewinnt!`, ownerId, 'win');
     return ownerId;
@@ -461,8 +492,8 @@ export function canBuildRoadAt(state, playerId, edgeId, { isFounding = false, fo
     const occ = state.settlements.get(endVid);
     if (occ) {
       if (occ.playerId === playerId) return true;
-      // Gegnerische Siedlung blockiert Weiterbau über diesen Knoten
-      continue;
+      // Gegnerische Siedlung blockiert Weiterbau über diesen Knoten (außer Hausregel ist aktiv)
+      if (!state.allowRoadThroughSettlements) continue;
     }
     if (isVertexConnectedToPlayer(state, playerId, endVid)) return true;
   }
@@ -530,7 +561,7 @@ export function getValidCityVertices(state, playerId) {
 
 // --- Längste Handelsstraße (DFS ohne Kantendoppelung, blockiert durch Gegner-Siedlungen) ---
 
-export function computePlayerLongestRoad(state, playerId) {
+function findPlayerLongestRoad(state, playerId) {
   const playerEdges = [];
   const adj = new Map(); // vertexId -> [{ edgeId, to }]
 
@@ -545,16 +576,20 @@ export function computePlayerLongestRoad(state, playerId) {
     adj.get(edge.v).push({ edgeId: eid, to: edge.u });
   }
 
-  if (playerEdges.length === 0) return 0;
+  if (playerEdges.length === 0) return { length: 0, edgeIds: new Set() };
 
   let best = 0;
+  let bestEdges = new Set();
   const used = new Set();
 
   function dfs(vertexId, length) {
-    if (length > best) best = length;
+    if (length > best) {
+      best = length;
+      bestEdges = new Set(used);
+    }
     const occ = state.settlements.get(vertexId);
-    // Wenn eine gegnerische Siedlung/Stadt auf vertexId steht (und length > 0), ist der Weg hier unterbrochen
-    if (length > 0 && occ && occ.playerId !== playerId) return;
+    // Wenn eine gegnerische Siedlung/Stadt auf vertexId steht (und length > 0), ist der Weg hier unterbrochen (außer Hausregel ist aktiv)
+    if (length > 0 && occ && occ.playerId !== playerId && !state.noSplitLongestRoad) return;
 
     const links = adj.get(vertexId);
     if (!links) return;
@@ -569,7 +604,15 @@ export function computePlayerLongestRoad(state, playerId) {
   for (const startVid of adj.keys()) {
     dfs(startVid, 0);
   }
-  return best;
+  return { length: best, edgeIds: bestEdges };
+}
+
+export function computePlayerLongestRoad(state, playerId) {
+  return findPlayerLongestRoad(state, playerId).length;
+}
+
+export function computePlayerLongestRoadDetail(state, playerId) {
+  return findPlayerLongestRoad(state, playerId);
 }
 
 export function updateLongestRoadAward(state) {
@@ -776,6 +819,7 @@ export function applyStarterRoll(state, d1, d2) {
   state.lastDice = { d1, d2, sum };
   sr.lastTieNotice = '';
   sr.index += 1;
+  addLog(state, `🎲 ${state.players[pid].name} würfelt beim Startwurf ${sum}.`, pid, 'roll');
 
   if (sr.index < sr.contenders.length) {
     return { ok: true, pid, d1, d2, sum, stage: 'next_contender', nextPlayerId: sr.contenders[sr.index] };
@@ -799,6 +843,7 @@ export function applyStarterRoll(state, d1, d2) {
     };
     state.activePlayerIndex = 0;
     state.phase = 'founding_settlement';
+    addLog(state, `Startspieler: ${state.players[winnerId].name} beginnt (Wurf ${maxSum}).`, winnerId, 'phase');
     return { ok: true, pid, d1, d2, sum, stage: 'winner', winnerId, maxSum };
   }
 
@@ -808,6 +853,7 @@ export function applyStarterRoll(state, d1, d2) {
   sr.round += 1;
   sr.index = 0;
   sr.lastTieNotice = `Gleichstand mit ${maxSum} — Stechen!`;
+  addLog(state, `Stechen beim Startwurf (Runde ${sr.round})!`, null, 'phase');
   return { ok: true, pid, d1, d2, sum, stage: 'tiebreaker', winners, maxSum };
 }
 
@@ -842,8 +888,13 @@ export function applyDiceRoll(state, d1, d2) {
 
     if (queue.length > 0) {
       state.phase = 'discard';
-      const firstDiscard = state.players[queue[0].playerId];
-      addLog(state, `🎲 ${roller.name} würfelt 7! ${firstDiscard.name} muss ${queue[0].required} Karten abwerfen.`, roller.id, 'robber');
+      if (queue.length === 1) {
+        const firstDiscard = state.players[queue[0].playerId];
+        addLog(state, `🎲 ${roller.name} würfelt 7! ${firstDiscard.name} muss ${queue[0].required} Karten abwerfen.`, roller.id, 'robber');
+      } else {
+        const summary = queue.map((q) => `${state.players[q.playerId].name} (${q.required})`).join(', ');
+        addLog(state, `🎲 ${roller.name} würfelt 7! Abwerfen: ${summary}.`, roller.id, 'robber');
+      }
     } else {
       state.phase = 'robber_move';
       addLog(state, `🎲 ${roller.name} würfelt 7! Räuber versetzen.`, roller.id, 'robber');
@@ -919,18 +970,20 @@ export function performDiscard(state, playerId, discardMap) {
   if (state.phase !== 'discard' || state.discardQueue.length === 0) {
     return { ok: false, reason: 'Gerade muss niemand abwerfen.' };
   }
-  const head = state.discardQueue[0];
-  if (head.playerId !== playerId) return { ok: false, reason: 'Anderer Spieler ist beim Abwerfen dran.' };
+  const idx = state.discardQueue.findIndex((entry) => entry.playerId === playerId);
+  if (idx < 0) return { ok: false, reason: 'Spieler muss aktuell nicht abwerfen.' };
+  const entry = state.discardQueue[idx];
 
   const player = state.players[playerId];
+  if (!player) return { ok: false, reason: 'Unbekannter Spieler.' };
   let sum = 0;
   for (const r of RESOURCES) {
-    const n = discardMap[r] || 0;
+    const n = discardMap?.[r] || 0;
     if (n < 0 || n > player.resources[r]) return { ok: false, reason: 'Ungültige Kartenanzahl.' };
     sum += n;
   }
-  if (sum !== head.required) {
-    return { ok: false, reason: `Bitte genau ${head.required} Karten abwerfen.` };
+  if (sum !== entry.required) {
+    return { ok: false, reason: `Bitte genau ${entry.required} Karten abwerfen.` };
   }
 
   payBank(player, state.bank, discardMap);
@@ -938,7 +991,7 @@ export function performDiscard(state, playerId, discardMap) {
   if (state.stats?.perPlayer?.[playerId]) {
     state.stats.perPlayer[playerId].lostToSeven += sum;
   }
-  state.discardQueue.shift();
+  state.discardQueue.splice(idx, 1);
   addLog(state, `${player.name} wirft ${sum} Karten ab.`, playerId, 'robber');
 
   if (state.discardQueue.length === 0) {
@@ -1000,6 +1053,7 @@ export function performMoveRobber(state, playerId, targetHexId, rng = Math.rando
     };
   }
 
+  const prevHexId = state.robberHexId;
   state.robberHexId = targetHexId;
   const targets = getRobberTargetsAtHex(state, playerId, targetHexId);
   const player = state.players[playerId];
@@ -1007,20 +1061,20 @@ export function performMoveRobber(state, playerId, targetHexId, rng = Math.rando
   if (targets.length === 0) {
     state.phase = state.returnPhaseAfterRobber || 'main';
     addLog(state, `🥷 ${player.name} stellt den Räuber um (kein Opfer mit Karten).`, playerId, 'robber');
-    return { ok: true, hexId: targetHexId, targets: [], autoStolen: null };
+    return { ok: true, prevHexId, hexId: targetHexId, targets: [], autoStolen: null };
   }
 
   if (targets.length === 1) {
     // Direkt ziehen beim einzigen Opfer
     state.phase = 'robber_steal';
     const stealRes = performStealCard(state, playerId, targets[0], rng);
-    return { ok: true, hexId: targetHexId, targets, autoStolen: stealRes };
+    return { ok: true, prevHexId, hexId: targetHexId, targets, autoStolen: stealRes };
   }
 
   state.phase = 'robber_steal';
   state._stealTargets = targets;
   addLog(state, `🥷 ${player.name} stellt den Räuber um — Opfer zum Ziehen wählen.`, playerId, 'robber');
-  return { ok: true, hexId: targetHexId, targets, autoStolen: null };
+  return { ok: true, prevHexId, hexId: targetHexId, targets, autoStolen: null };
 }
 
 export function performStealCard(state, thiefId, victimId, rng = Math.random) {
@@ -1552,6 +1606,9 @@ export function endTurn(state) {
   } else {
     return { ok: false, reason: 'Zug kann in dieser Phase nicht beendet werden.' };
   }
+
+  // Aktuellen Spielzug im Siegpunkt-Verlauf festhalten, bevor der nächste Zug beginnt
+  recordVpHistoryPoint(state);
 
   // Nächster Hauptzug
   state.activePlayerIndex = (state.activePlayerIndex + 1) % state.playerOrder.length;

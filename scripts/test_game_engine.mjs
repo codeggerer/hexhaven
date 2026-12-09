@@ -9,7 +9,9 @@ import {
   getActivePlayerId,
   getPlayerScore,
   getPlayerTradeRates,
+  canBuildRoadAt,
   computePlayerLongestRoad,
+  updateLongestRoadAward,
   applyStarterRoll,
   performFoundingSettlement,
   performFoundingRoad,
@@ -31,6 +33,17 @@ import {
   endTurn,
   canPlaceRobberAtHex,
 } from '../src/gameEngine.js';
+import { canPlaceRoad } from '../src/rules.js';
+import {
+  serializeGameStateForPlayer,
+  deserializeGameState,
+  serializeAuthoritativeState,
+  deserializeAuthoritativeState,
+  serializeBoardConfig,
+  encodeSaveSnapshotBase64,
+  decodeSaveSnapshotBase64,
+} from '../src/mpSync.js';
+import { NOSTR_RELAYS, buildTrysteroRoomConfig } from '../src/net.js';
 import {
   chooseBotFoundingSettlement,
   chooseBotFoundingRoad,
@@ -630,6 +643,377 @@ function deterministicRng(seed = 42) {
   }
   assert.equal(simState.phase, 'gameover', '4er Profi-Simulation erreicht reguläres Spielende');
   console.log(`4er Profi-Simulation nach ${g} Schritten in Phase "${simState.phase}" (Zug ${simState.turnNumber}, Handelsangebote: ${tradeSeen}, Sieger: ${simState.winnerId})`);
+}
+
+// Test 10: Gleichzeitiges Abwerfen bei 7 & Zug-Sperre bis alle fertig sind
+{
+  const { modeData, boardConfig } = makeTestBoard('3-4');
+  const state = createGameState({
+    modeKey: '3-4',
+    modeData,
+    boardConfig,
+    playerColors: slots.playerColors,
+    setupPlayers: [
+      { id: 'rot', name: 'Rot', isBot: false },
+      { id: 'blau', name: 'Blau', isBot: false },
+      { id: 'gelb', name: 'Gelb', isBot: false },
+      { id: 'gruen', name: 'Grün', isBot: false },
+    ],
+  });
+  state.players.rot.resources = { holz: 4, lehm: 2, schaf: 2, weizen: 0, erz: 0 }; // 8 -> 4 abwerfen
+  state.players.blau.resources = { holz: 2, lehm: 3, schaf: 3, weizen: 2, erz: 0 }; // 10 -> 5 abwerfen
+  state.players.gelb.resources = { holz: 3, lehm: 3, schaf: 0, weizen: 2, erz: 1 }; // 9 -> 4 abwerfen
+  state.players.gruen.resources = { holz: 2, lehm: 2, schaf: 0, weizen: 0, erz: 0 }; // 4 -> kein Abwurf
+  state.phase = 'roll';
+
+  const roll7 = applyDiceRoll(state, 4, 3);
+  assert.equal(roll7.sum, 7);
+  assert.equal(state.phase, 'discard');
+  assert.deepEqual(
+    state.discardQueue.map((d) => d.playerId),
+    ['rot', 'blau', 'gelb']
+  );
+
+  // Zug bleibt gesperrt während noch Spieler abwerfen müssen
+  const targetHex = modeData.hexes.find((h) => h.id !== state.robberHexId).id;
+  assert.equal(performMoveRobber(state, 'rot', targetHex).ok, false, 'Räuber vor Abwurfende blockiert');
+  assert.equal(endTurn(state).ok, false, 'Zugende vor Abwurfende blockiert');
+  assert.equal(performDiscard(state, 'gruen', { holz: 0, lehm: 0, schaf: 0, weizen: 0, erz: 0 }).ok, false);
+
+  // Letzter in der Queue (gelb) darf parallel zuerst abwerfen
+  const dGelb = performDiscard(state, 'gelb', { holz: 2, lehm: 2, schaf: 0, weizen: 0, erz: 0 });
+  assert.equal(dGelb.ok, true);
+  assert.equal(totalCards(state.players.gelb.resources), 5);
+  assert.equal(state.phase, 'discard', 'Phase bleibt discard bis rot & blau fertig sind');
+  assert.equal(performDiscard(state, 'gelb', { holz: 1, lehm: 0, schaf: 0, weizen: 0, erz: 0 }).ok, false, 'Doppeltes Abwerfen blockiert');
+  assert.equal(performMoveRobber(state, 'rot', targetHex).ok, false, 'Räuber weiterhin blockiert');
+
+  // rot wirft als Zweiter ab -> blau fehlt noch -> weiterhin gesperrt
+  const dRot = performDiscard(state, 'rot', { holz: 2, lehm: 2, schaf: 0, weizen: 0, erz: 0 });
+  assert.equal(dRot.ok, true);
+  assert.equal(totalCards(state.players.rot.resources), 4);
+  assert.equal(state.discardQueue.length, 1);
+  assert.equal(state.phase, 'discard', 'Phase bleibt discard solange blau noch fehlt');
+  assert.equal(performMoveRobber(state, 'rot', targetHex).ok, false, 'Räuber blockiert bis blau abwirft');
+  assert.equal(endTurn(state).ok, false, 'Zugende blockiert bis blau abwirft');
+
+  // Erst wenn blau (letzter Betroffener) abwirft, geht es weiter auf robber_move
+  const dBlau = performDiscard(state, 'blau', { holz: 1, lehm: 2, schaf: 2, weizen: 0, erz: 0 });
+  assert.equal(dBlau.ok, true);
+  assert.equal(totalCards(state.players.blau.resources), 5);
+  assert.equal(state.discardQueue.length, 0);
+  assert.equal(state.phase, 'robber_move', 'Phase wechselt erst nach letztem Abwurf auf robber_move');
+  assert.equal(performMoveRobber(state, 'rot', targetHex).ok, true, 'Räuber nach letztem Abwurf erlaubt');
+}
+
+// Test 11: Optionale Straßen-Hausregeln (Durch fremde Orte bauen & Längste Straße nicht spalten)
+{
+  const { modeData, boardConfig } = makeTestBoard('3-4');
+
+  // Finde eine Kette aus 5 aufeinanderfolgenden Kanten ohne Verzweigung/Rückkehr auf denselben Knoten
+  let chainVertices = null;
+  let chainEdges = null;
+  const searchChain = (vPath, ePath) => {
+    if (ePath.length === 5) {
+      chainVertices = vPath;
+      chainEdges = ePath;
+      return true;
+    }
+    const curV = modeData.vertices[vPath[vPath.length - 1]];
+    for (const eid of curV.edgeIds) {
+      const edge = modeData.edges[eid];
+      const nextV = edge.u === curV.id ? edge.v : edge.u;
+      if (vPath.includes(nextV)) continue;
+      if (searchChain([...vPath, nextV], [...ePath, eid])) return true;
+    }
+    return false;
+  };
+  for (const v of modeData.vertices) {
+    if (searchChain([v.id], [])) break;
+  }
+  assert.ok(chainEdges && chainEdges.length === 5, '5er Straßenkette gefunden');
+
+  // 11a: Standard-Regeln (beide false -> offizielle Regeln)
+  const stdState = createGameState({
+    modeKey: '3-4',
+    modeData,
+    boardConfig,
+    playerColors: slots.playerColors,
+    setupPlayers: [
+      { id: 'rot', name: 'Rot', isBot: false },
+      { id: 'blau', name: 'Blau', isBot: false },
+      { id: 'gelb', name: 'Gelb', isBot: false },
+    ],
+  });
+  assert.equal(stdState.allowRoadThroughSettlements, false, 'Default: Straßen durch fremde Orte AUS');
+  assert.equal(stdState.noSplitLongestRoad, false, 'Default: Längste Straße wird gespalten (Hausregel AUS)');
+
+  stdState.phase = 'main';
+  stdState.activePlayerIndex = 0;
+  stdState.players.rot.resources = { holz: 5, lehm: 5, schaf: 0, weizen: 0, erz: 0 };
+  stdState.roads.set(chainEdges[0], { playerId: 'rot' });
+  stdState.roads.set(chainEdges[1], { playerId: 'rot' });
+  stdState.settlements.set(chainVertices[2], { playerId: 'blau', variant: 0, kind: 'settlement' });
+
+  // Mit Standardregel darf Rot nicht durch Blaus Siedlung an chainVertices[2] auf chainEdges[2] weiterbauen
+  assert.equal(canBuildRoadAt(stdState, 'rot', chainEdges[2]), false);
+  assert.equal(performBuildRoad(stdState, 'rot', chainEdges[2]).ok, false);
+  assert.equal(canPlaceRoad(stdState, modeData, 'rot', chainEdges[2], true).ok, false);
+
+  // Wenn alle 5 Straßen bereits existieren, spaltet Blaus Siedlung an chainVertices[2] die 5er-Kette in 2 + 3
+  stdState.roads.set(chainEdges[2], { playerId: 'rot' });
+  stdState.roads.set(chainEdges[3], { playerId: 'rot' });
+  stdState.roads.set(chainEdges[4], { playerId: 'rot' });
+  assert.equal(computePlayerLongestRoad(stdState, 'rot'), 3);
+  updateLongestRoadAward(stdState);
+  assert.equal(stdState.longestRoadPlayerId, null);
+
+  // 11b: Hausregeln aktiv (beide true)
+  const hrState = createGameState({
+    modeKey: '3-4',
+    modeData,
+    boardConfig,
+    playerColors: slots.playerColors,
+    setupPlayers: [
+      { id: 'rot', name: 'Rot', isBot: false },
+      { id: 'blau', name: 'Blau', isBot: false },
+      { id: 'gelb', name: 'Gelb', isBot: false },
+    ],
+    allowRoadThroughSettlements: true,
+    noSplitLongestRoad: true,
+  });
+  assert.equal(hrState.allowRoadThroughSettlements, true);
+  assert.equal(hrState.noSplitLongestRoad, true);
+
+  hrState.phase = 'main';
+  hrState.activePlayerIndex = 0;
+  hrState.players.rot.resources = { holz: 5, lehm: 5, schaf: 0, weizen: 0, erz: 0 };
+  hrState.roads.set(chainEdges[0], { playerId: 'rot' });
+  hrState.roads.set(chainEdges[1], { playerId: 'rot' });
+  hrState.settlements.set(chainVertices[2], { playerId: 'blau', variant: 0, kind: 'settlement' });
+
+  // Hausregel 1: Durch Blaus Siedlung weiterbauen erlaubt
+  assert.equal(canBuildRoadAt(hrState, 'rot', chainEdges[2]), true);
+  assert.equal(canPlaceRoad(hrState, modeData, 'rot', chainEdges[2], true).ok, true);
+  assert.equal(performBuildRoad(hrState, 'rot', chainEdges[2]).ok, true);
+  assert.equal(performBuildRoad(hrState, 'rot', chainEdges[3]).ok, true);
+  assert.equal(performBuildRoad(hrState, 'rot', chainEdges[4]).ok, true);
+
+  // Hausregel 2: Blaus Siedlung spaltet Längste Handelsstraße nicht -> volle Länge 5 & Sonderkarte vergeben
+  assert.equal(computePlayerLongestRoad(hrState, 'rot'), 5);
+  assert.equal(hrState.longestRoadPlayerId, 'rot');
+  assert.equal(hrState.longestRoadLength, 5);
+}
+
+// Test 12: Endstatistik – versteckte VP-Karten direkt mitzählen & bei Gameover an alle synchronisieren
+{
+  const { modeData, boardConfig } = makeTestBoard('3-4');
+  const state = createGameState({
+    modeKey: '3-4',
+    modeData,
+    boardConfig,
+    playerColors: slots.playerColors,
+    setupPlayers: [
+      { id: 'rot', name: 'Rot', isBot: false },
+      { id: 'blau', name: 'Blau', isBot: false },
+      { id: 'gelb', name: 'Gelb', isBot: false },
+    ],
+  });
+  state.phase = 'main';
+  state.activePlayerIndex = 0;
+  // Blau hat 6 sichtbare Punkte (3 Städte) + 1 versteckte Siegpunkt-Karte = 7 gesamt
+  state.settlements.set(0, { playerId: 'blau', variant: 0, kind: 'city' });
+  state.settlements.set(5, { playerId: 'blau', variant: 1, kind: 'city' });
+  state.settlements.set(10, { playerId: 'blau', variant: 2, kind: 'city' });
+  state.players.blau.devCards.push({ id: 501, type: 'vp', boughtTurn: 2 });
+
+  assert.equal(getPlayerScore(state, 'blau', false), 6);
+  assert.equal(getPlayerScore(state, 'blau', true), 7);
+
+  // Während des Spiels bleiben fremde VP-Karten für Mitspieler (rot) verdeckt
+  const midGuestState = deserializeGameState(serializeGameStateForPlayer(state, 'rot'));
+  assert.equal(midGuestState.players.blau.devCards[0].type, 'hidden');
+  assert.equal(getPlayerScore(midGuestState, 'blau', true), 6);
+
+  // Bei Spielende werden alle geheimen VP-Karten mitgesendet, sodass Gäste direkt 7 zählen
+  state.settlements.set(15, { playerId: 'rot', variant: 0, kind: 'city' });
+  state.settlements.set(20, { playerId: 'rot', variant: 1, kind: 'city' });
+  state.settlements.set(25, { playerId: 'rot', variant: 2, kind: 'city' });
+  state.settlements.set(30, { playerId: 'rot', variant: 3, kind: 'city' });
+  state.players.rot.devCards.push({ id: 502, type: 'vp', boughtTurn: 3 });
+  state.players.rot.devCards.push({ id: 503, type: 'vp', boughtTurn: 4 });
+  const endRes = endTurn(state);
+  assert.equal(endRes.gameover, true);
+  assert.equal(state.phase, 'gameover');
+
+  const endGuestState = deserializeGameState(serializeGameStateForPlayer(state, 'gelb'));
+  assert.equal(endGuestState.players.blau.devCards[0].type, 'vp');
+  assert.equal(getPlayerScore(endGuestState, 'blau', true), 7);
+  assert.equal(getPlayerScore(endGuestState, 'rot', true), 10);
+}
+
+// Test 13: Mario-Party-Siegpunktverlauf (vpHistory inkl. Awards, VP-Karten & Sync-Schutz)
+{
+  const { modeData, boardConfig } = makeTestBoard('3-4');
+  const state = createGameState({
+    modeKey: '3-4',
+    modeData,
+    boardConfig,
+    playerColors: slots.playerColors,
+    setupPlayers: [
+      { id: 'rot', name: 'Rot', isBot: false },
+      { id: 'blau', name: 'Blau', isBot: false },
+      { id: 'gelb', name: 'Gelb', isBot: false },
+    ],
+  });
+  state.phase = 'main';
+  state.activePlayerIndex = 0;
+
+  // Zug 1: Rot & Blau gleichauf bei 2 VP
+  state.settlements.set(0, { playerId: 'rot', variant: 0, kind: 'city' });
+  state.settlements.set(5, { playerId: 'blau', variant: 0, kind: 'city' });
+  endTurn(state); // Zug 1 -> 2
+  assert.equal(state.stats.vpHistory.length, 1);
+  assert.deepEqual(state.stats.vpHistory[0], { turn: 1, scores: { rot: 2, blau: 2, gelb: 0 } });
+
+  // Zug 2: Blau holt Längste Handelsstraße (5 Straßen) + 1 versteckte VP-Karte => 5 VP!
+  state.phase = 'main';
+  let curV = 10;
+  const seenV = new Set([curV]);
+  for (let k = 0; k < 5; k++) {
+    const eId = modeData.vertices[curV].edgeIds.find((id) => {
+      const e = modeData.edges[id];
+      const other = e.u === curV ? e.v : e.u;
+      return !seenV.has(other) && !state.settlements.has(other);
+    });
+    const edge = modeData.edges[eId];
+    state.roads.set(eId, { playerId: 'blau' });
+    curV = edge.u === curV ? edge.v : edge.u;
+    seenV.add(curV);
+  }
+  updateLongestRoadAward(state);
+  assert.equal(state.longestRoadPlayerId, 'blau');
+  state.players.blau.devCards.push({ id: 701, type: 'vp', boughtTurn: 2 });
+  endTurn(state); // Zug 2 -> 3
+  assert.equal(state.stats.vpHistory.length, 2);
+  assert.deepEqual(state.stats.vpHistory[1], { turn: 2, scores: { rot: 2, blau: 5, gelb: 0 } });
+
+  // Während laufender Partie bleibt vpHistory für Gast-Clients leer (kein Leak geheimer VP-Karten!)
+  const midGuest = deserializeGameState(serializeGameStateForPlayer(state, 'rot'));
+  assert.deepEqual(midGuest.stats.vpHistory, []);
+
+  // Zug 3: Gelb baut auf 10 VP -> checkVictory speichert finalen Punkt
+  state.activePlayerIndex = 2; // Gelb
+  state.phase = 'main';
+  state.settlements.set(20, { playerId: 'gelb', variant: 0, kind: 'city' });
+  state.settlements.set(25, { playerId: 'gelb', variant: 1, kind: 'city' });
+  state.settlements.set(30, { playerId: 'gelb', variant: 2, kind: 'city' });
+  state.settlements.set(35, { playerId: 'gelb', variant: 3, kind: 'city' });
+  state.players.gelb.devCards.push({ id: 702, type: 'vp', boughtTurn: 3 });
+  state.players.gelb.devCards.push({ id: 703, type: 'vp', boughtTurn: 3 });
+  const winRes = endTurn(state);
+  assert.equal(winRes.gameover, true);
+  assert.equal(state.stats.vpHistory.length, 3);
+  assert.deepEqual(state.stats.vpHistory[2], { turn: 3, scores: { rot: 2, blau: 5, gelb: 10 } });
+
+  const endGuest = deserializeGameState(serializeGameStateForPlayer(state, 'rot'));
+  assert.equal(endGuest.stats.vpHistory.length, 3);
+  assert.equal(endGuest.stats.vpHistory[2].scores.gelb, 10);
+}
+
+// Test 14: Authoritative Persistenz-Serialisierung (Offline-Save & Host-Recovery)
+{
+  const { modeData, boardConfig } = makeTestBoard('3-4');
+  const state = createGameState({
+    modeKey: '3-4',
+    modeData,
+    boardConfig,
+    playerColors: slots.playerColors,
+    setupPlayers: [
+      { id: 'rot', name: 'Host', isBot: false },
+      { id: 'blau', name: 'Gast', isBot: false },
+      { id: 'gelb', name: 'Bot', isBot: true },
+    ],
+  });
+  state.phase = 'main';
+  state.turnNumber = 9;
+  state.robberHexId = 4;
+  state.roads.set(2, { playerId: 'rot' });
+  state.settlements.set(6, { playerId: 'blau', variant: 1, kind: 'city' });
+  state.players.blau.devCards.push({ id: 88, type: 'vp', boughtTurn: 5 });
+
+  const serializedBoard = serializeBoardConfig(boardConfig);
+  const serializedState = JSON.parse(JSON.stringify(serializeAuthoritativeState(state)));
+  assert.equal(serializedState.modeData, undefined);
+  assert.equal(serializedState.tileByHex, undefined);
+
+  const restored = deserializeAuthoritativeState(serializedState, serializedBoard, modeData);
+  assert.equal(restored.turnNumber, 9);
+  assert.equal(restored.robberHexId, 4);
+  assert.equal(restored.roads instanceof Map, true);
+  assert.equal(restored.roads.get(2).playerId, 'rot');
+  assert.equal(restored.settlements instanceof Map, true);
+  assert.equal(restored.settlements.get(6).kind, 'city');
+  assert.equal(restored.tileByHex instanceof Map, true);
+  assert.equal(restored.tileByHex.get(4).hexId, 4);
+  assert.equal(restored.players.blau.devCards[0].type, 'vp');
+}
+
+// Test 15: Base64 Export & Import (inkl. UTF-8 Namen & Legacy-Format)
+{
+  const { modeData, boardConfig } = makeTestBoard('3-4');
+  const state = createGameState({
+    modeKey: '3-4',
+    modeData,
+    boardConfig,
+    playerColors: slots.playerColors,
+    setupPlayers: [
+      { id: 'rot', name: 'Jürgen', isBot: false },
+      { id: 'blau', name: 'Céline', isBot: false },
+      { id: 'gelb', name: 'Bot 3', isBot: true },
+    ],
+  });
+  state.phase = 'main';
+  state.turnNumber = 14;
+  state.roads.set(4, { playerId: 'rot' });
+  state.settlements.set(8, { playerId: 'blau', variant: 0, kind: 'settlement' });
+
+  const b64 = encodeSaveSnapshotBase64({
+    modeKey: '3-4',
+    boardConfig: serializeBoardConfig(boardConfig),
+    state: serializeAuthoritativeState(state),
+    localPlayerId: 'rot',
+  });
+  const decoded = decodeSaveSnapshotBase64(b64);
+  assert.equal(decoded.modeKey, '3-4');
+  assert.equal(decoded.localPlayerId, 'rot');
+  assert.equal(decoded.state.players.rot.name, 'Jürgen');
+  assert.equal(decoded.state.players.blau.name, 'Céline');
+
+  const rebuilt = deserializeAuthoritativeState(decoded.state, decoded.boardConfig, modeData);
+  assert.equal(rebuilt.turnNumber, 14);
+  assert.equal(rebuilt.roads.get(4).playerId, 'rot');
+
+  // Legacy-Snippet ohne hexhavenSave-Header
+  const legacyB64 = Buffer.from(
+    JSON.stringify({ state: serializeAuthoritativeState(state), boardConfig: serializeBoardConfig(boardConfig) }),
+    'utf8'
+  ).toString('base64');
+  const legacyDecoded = decodeSaveSnapshotBase64(legacyB64);
+  assert.equal(legacyDecoded.modeKey, '3-4');
+  assert.equal(legacyDecoded.state.turnNumber, 14);
+
+  assert.throws(() => decodeSaveSnapshotBase64('not_valid_base64!!'));
+}
+
+// Test 16: Bereinigte Nostr-Relays & WebRTC-Standardkonfiguration
+{
+  const cfg = buildTrysteroRoomConfig();
+  assert.ok(Array.isArray(NOSTR_RELAYS) && NOSTR_RELAYS.length >= 3);
+  assert.ok(NOSTR_RELAYS.every((u) => u.startsWith('wss://')));
+  assert.deepEqual(cfg.relayUrls, NOSTR_RELAYS);
+  assert.ok(cfg.relayRedundancy >= 2);
+  assert.ok(Array.isArray(cfg.rtcConfig?.iceServers) && cfg.rtcConfig.iceServers.length >= 1);
 }
 
 console.log('ALL GAME ENGINE TESTS PASSED!');

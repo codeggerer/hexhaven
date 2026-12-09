@@ -1,13 +1,17 @@
 // Game Controller für Phase 2: Startwurf, Fragezeichen-Aufdecken, 2W6-Fokuswürfel, 15s-Handel & Bot-KI
 import { DicePhysicsEngine } from './dicePhysics.js';
 import { playDiceImpact, playRobberThud, playToneChime, setSoundEnabled, isSoundEnabled } from './sound.js';
-import { SUPPORTED_LANGS, applyDOMTranslations, isAutoColorName, setLang, t, tColor, tCountWord, tDev, tOrdinal, tRes } from './i18n.js';
+import { SUPPORTED_LANGS, applyDOMTranslations, isAutoColorName, setLang, t, tAward, tColor, tCountWord, tDev, tOrdinal, tRes } from './i18n.js';
 import { IslandNet } from './net.js';
 import {
   sanitizePlayerName,
   serializeBoardConfig,
   serializeGameStateForPlayer,
   deserializeGameState,
+  serializeAuthoritativeState,
+  deserializeAuthoritativeState,
+  encodeSaveSnapshotBase64,
+  decodeSaveSnapshotBase64,
   personalizeEventForPlayer,
 } from './mpSync.js';
 import {
@@ -29,6 +33,7 @@ import {
   getValidSettlementVertices,
   getValidCityVertices,
   getPlayableDevCards,
+  computePlayerLongestRoadDetail,
   canBuildRoadAt,
   canBuildSettlementAt,
   canUpgradeCityAt,
@@ -67,6 +72,14 @@ import {
 
 const COLOR_ORDER = ['rot', 'blau', 'gelb', 'gruen', 'schwarz', 'weiss'];
 const TIMER_OPTIONS = [0, 15, 30, 45, 60, 90, 120];
+const LS_CLIENT_ID = 'hexhaven_client_id_v1';
+const LS_OFFLINE_SAVE = 'hexhaven_offline_save_v1';
+const LS_HOST_SAVE = 'hexhaven_online_host_v1';
+const LS_GUEST_SAVE = 'hexhaven_online_guest_v1';
+const LS_OFFLINE_SAVES = 'hexhaven_offline_saves_v2';
+const LS_HOST_SAVES = 'hexhaven_online_hosts_v2';
+const LS_GUEST_SAVES = 'hexhaven_online_guests_v2';
+const MAX_SAVED_MATCHES = 25;
 const BOT_TIMING = {
   TURN_START: 1050,
   DICE_HOLD: 1050,
@@ -96,6 +109,7 @@ export class GameController {
     this._diceHoldBanner = null;
     this._starterBannerHold = null;
     this._visualTurnPid = null;
+    this._submittedDiscardKey = null;
     this._lastDiceExpanded = null;
     this._diceResizeTimer = null;
     this._turnTimerInterval = null;
@@ -121,6 +135,11 @@ export class GameController {
     this._quitConfirmUntil = 0;
     this._quitConfirmTimer = null;
     this._goActiveTab = 'overview';
+    this._keyboardMode = false;
+    this._activeSaveId = null;
+    this.isSandboxHostLobbyPreview = false;
+    this.isSandboxGuestLobbyPreview = false;
+    this.isSandboxDisconnectPreview = false;
 
     this.userPrefs = this._loadUserPrefs();
     setLang(this.userPrefs.lang);
@@ -129,6 +148,9 @@ export class GameController {
     document.getElementById('game-build-bar')?.classList.toggle('hide-costs', !this.userPrefs.showBuildCosts);
     document.getElementById('game-build-bar')?.classList.toggle('show-counts', Boolean(this.userPrefs.showPieceCounts));
     this.app.setActionBarPosition?.(this.userPrefs.actionBarPos, false);
+    this.app.setShowHexTooltips?.(this.userPrefs.showHexTooltips);
+    this.app.setShowHarborLabels?.(this.userPrefs.showHarborLabels);
+    this.app.setDistinctBorderColor?.(this.userPrefs.distinctBorderColor);
     this._applyUiScale(this.userPrefs.uiScale);
     this._renderSandboxScenarios();
 
@@ -146,6 +168,9 @@ export class GameController {
       balancedTerrain: true,
       friendlyRobber: false,
       hideBankCounts: false,
+      allowRoadThroughSettlements: false,
+      noSplitLongestRoad: false,
+      fullTurnHistory: false,
       botDifficulty: savedDiff,
       slots: [
         { id: 'rot', name: tColor('rot'), isBot: false },
@@ -157,6 +182,7 @@ export class GameController {
 
     // Modal & Live Trade state
     this.discardDraft = emptyHand();
+    this._submittedDiscardKey = null;
     this.tradeTab = 'player';
     this.bankGiveRes = 'holz';
     this.bankGetRes = 'erz';
@@ -183,13 +209,180 @@ export class GameController {
     this.mpPeerToColor = new Map();
     this.mpColorToPeer = new Map();
     this.mpGuestInfo = null;
+    this.mpSeatClients = {};
+    this.mpIsRecoveryLobby = false;
+    this.mpRecoverySave = null;
+    this.mpRecoverySeats = [];
+    this.mpPendingRecoveryPeers = new Map();
+    this.mpPendingMidGamePeers = new Map();
+    this.mpPendingDisconnects = [];
+    this.mpIsImportedLobby = false;
     this._tradeSeq = 0;
 
     this._initDiceEngine();
+    this._hoveredAwardState = null;
+    this._feedHoverTarget = null;
     this._bindUI();
     this._setupCardStageCallbacks();
     this._checkUrlRoomInvite();
     this.openSetupModal();
+  }
+
+  _syncSandboxBoardIntoPreviewState() {
+    if (!this.isSandboxScenarioPreview || !this.state || !this.app?.boardState) return;
+    this.state.roads = new Map(this.app.boardState.roads);
+    this.state.settlements = new Map(this.app.boardState.settlements);
+  }
+
+  _syncOverviewHoverHighlight() {
+    if (this._hoveredAwardState && this.state && (this.isGameActive || this.isSandboxScenarioPreview)) {
+      if (this.isSandboxScenarioPreview && !this.isGameActive) {
+        this._syncSandboxBoardIntoPreviewState();
+      }
+      const { holderId } = this._hoveredAwardState;
+      if (holderId && this.state.players[holderId]) {
+        const { edgeIds } = computePlayerLongestRoadDetail(this.state, holderId);
+        this.app.setOverviewHighlight?.({
+          edgeIds,
+          vertexIds: new Set(),
+          robber: false,
+          muteTokens: true,
+        });
+        return;
+      }
+    }
+    if (this._feedHoverTarget && this.state && this.isGameActive) {
+      const tgt = this._feedHoverTarget;
+      if (tgt.kind === 'road') {
+        this.app.setOverviewHighlight?.({
+          edgeIds: new Set([tgt.id]),
+          vertexIds: new Set(),
+          robber: false,
+          muteTokens: true,
+        });
+        return;
+      }
+      if (tgt.kind === 'settlement' || tgt.kind === 'city') {
+        this.app.setOverviewHighlight?.({
+          edgeIds: new Set(),
+          vertexIds: new Set([tgt.id]),
+          robber: false,
+          muteTokens: true,
+        });
+        return;
+      }
+      if (tgt.kind === 'robber') {
+        const fromId = tgt.fromId ?? null;
+        const isCurrentRobberHex = this.state.robberHexId === tgt.id || (fromId != null && this.state.robberHexId === fromId);
+        const tokenIds = new Set();
+        if (this.state.robberHexId !== tgt.id && this.app.tokenMeshes?.has(tgt.id)) {
+          tokenIds.add(tgt.id);
+        }
+        if (fromId != null && this.state.robberHexId !== fromId && this.app.tokenMeshes?.has(fromId)) {
+          tokenIds.add(fromId);
+        }
+        this.app.setOverviewHighlight?.({
+          edgeIds: new Set(),
+          vertexIds: new Set(),
+          robber: isCurrentRobberHex,
+          tokenIds: tokenIds.size > 0 ? tokenIds : null,
+          robberFromHexId: fromId,
+          robberToHexId: tgt.id,
+          muteTokens: true,
+        });
+        return;
+      }
+    }
+    this.app.setOverviewHighlight?.(null);
+  }
+
+  _setFeedHoverTarget(target) {
+    if (!target || !this.isGameActive || !this.state) {
+      this._clearFeedHoverHighlight();
+      return;
+    }
+    const nextFromId = target.fromId ?? null;
+    if (
+      this._feedHoverTarget?.kind === target.kind &&
+      this._feedHoverTarget?.id === target.id &&
+      (this._feedHoverTarget?.fromId ?? null) === nextFromId
+    ) {
+      return;
+    }
+    this._feedHoverTarget = { kind: target.kind, id: target.id, fromId: nextFromId };
+    const panel = document.getElementById('turn-feed-panel');
+    if (panel) {
+      panel.querySelectorAll('.tf-item-line.is-active-hover').forEach((el) => el.classList.remove('is-active-hover'));
+      const fromSel =
+        nextFromId != null ? `[data-feed-target-from-id="${nextFromId}"]` : ':not([data-feed-target-from-id])';
+      const activeRow = panel.querySelector(
+        `.tf-item-line.is-hoverable[data-feed-target-kind="${target.kind}"][data-feed-target-id="${target.id}"]${fromSel}`
+      );
+      activeRow?.classList.add('is-active-hover');
+    }
+    this._syncOverviewHoverHighlight();
+  }
+
+  _clearFeedHoverHighlight() {
+    if (!this._feedHoverTarget) return;
+    this._feedHoverTarget = null;
+    document
+      .querySelectorAll('#turn-feed-panel .tf-item-line.is-active-hover')
+      .forEach((el) => el.classList.remove('is-active-hover'));
+    this._syncOverviewHoverHighlight();
+  }
+
+  _handleCardStageHover(item) {
+    const cs = this.app.cardStage;
+    if (
+      item?.clickKind === 'award' &&
+      item.awardType === 'longestRoad' &&
+      this.state &&
+      (this.isGameActive || this.isSandboxScenarioPreview)
+    ) {
+      const holderId = cs?.awardHolderOverrides?.has('longestRoad')
+        ? cs.awardHolderOverrides.get('longestRoad')
+        : this.state.longestRoadPlayerId;
+      if (holderId && this.state.players[holderId]) {
+        if (this.isSandboxScenarioPreview && !this.isGameActive) {
+          this._syncSandboxBoardIntoPreviewState();
+        }
+        const { length } = computePlayerLongestRoadDetail(this.state, holderId);
+        const shownLen = length || this.state.longestRoadLength || 0;
+        this._hoveredAwardState = { awardType: 'longestRoad', holderId };
+        const el = document.getElementById('award-hover-tooltip');
+        if (el) {
+          el.style.setProperty('--hex-badge-color', this.state.players[holderId].hex || '#b4822c');
+          const lbl = el.querySelector('.hht-label');
+          if (lbl) lbl.textContent = `${tAward('longestRoad').title} (${shownLen})`;
+        }
+        this._syncAwardHoverTooltipPosition();
+        this._syncOverviewHoverHighlight();
+        return;
+      }
+    }
+    this._hoveredAwardState = null;
+    document.getElementById('award-hover-tooltip')?.classList.add('hidden');
+    this._syncOverviewHoverHighlight();
+  }
+
+  _syncAwardHoverTooltipPosition() {
+    const el = document.getElementById('award-hover-tooltip');
+    const hs = this._hoveredAwardState;
+    if (!el || !hs || !this.app.cardStage?.active) {
+      el?.classList.add('hidden');
+      return;
+    }
+    const scr = this.app.cardStage.getAwardScreenPos(hs.awardType, hs.holderId);
+    if (!scr) {
+      el.classList.add('hidden');
+      return;
+    }
+    const sx = Math.max(72, Math.min(window.innerWidth - 72, scr.x));
+    const sy = Math.max(44, Math.min(window.innerHeight - 24, scr.y - 8));
+    el.style.left = `${sx.toFixed(1)}px`;
+    el.style.top = `${sy.toFixed(1)}px`;
+    el.classList.remove('hidden');
   }
 
   _checkUrlRoomInvite() {
@@ -208,7 +401,14 @@ export class GameController {
   }
 
   _isLocalHumanTurn() {
-    if (!this.isGameActive || !this.state || this.isIntroAnimating || this.isRevealingTokens || this.isRollingDice) {
+    if (
+      !this.isGameActive ||
+      !this.state ||
+      this.state.phase === 'discard' ||
+      this.isIntroAnimating ||
+      this.isRevealingTokens ||
+      this.isRollingDice
+    ) {
       return false;
     }
     const active = getActivePlayer(this.state);
@@ -217,6 +417,23 @@ export class GameController {
       return active.id === this.localPlayerId;
     }
     return true;
+  }
+
+  _getLocalDiscardEntry() {
+    const queue = this.state?.discardQueue;
+    if (!this.state || this.state.phase !== 'discard' || !Array.isArray(queue) || queue.length === 0) {
+      return null;
+    }
+    if (this.isOnline) {
+      if (!this.localPlayerId) return null;
+      return queue.find((d) => d.playerId === this.localPlayerId) || null;
+    }
+    return queue.find((d) => !this.state.players[d.playerId]?.isBot) || queue[0];
+  }
+
+  _getDiscardSubmitKey(entry) {
+    if (!this.state || !entry) return null;
+    return `${this._matchSeq}:${this.state.turnNumber}:${entry.playerId}:${entry.required}`;
   }
 
   _initDiceEngine() {
@@ -238,7 +455,11 @@ export class GameController {
 
     cs.onAwardClick = (awardType) => {
       if (!this.state || (!this.isGameActive && !this.isSandboxScenarioPreview)) return;
+      this._handleCardStageHover(null);
       cs.showAwardCardInspect(awardType, this.state);
+    };
+    cs.onHoverChange = (item) => {
+      this._handleCardStageHover(item);
     };
     cs.onPlayedKnightClick = (playerId) => {
       if (!this.state || (!this.isGameActive && !this.isSandboxScenarioPreview)) return;
@@ -342,23 +563,25 @@ export class GameController {
       this._playDevCardInteractive(pid, card);
     };
 
+    cs.canQuickTradeHand = () => this._canQuickTradeFromHand();
+
     cs.onHandResourceClick = (res, idx, wasSelected = false) => {
       if ((!this.isGameActive && !this.isSandboxScenarioPreview) || !this.state) return;
       const discardModal = document.getElementById('modal-discard');
-      if (discardModal && !discardModal.classList.contains('hidden') && this.state.discardQueue.length > 0) {
-        const head = this.state.discardQueue[0];
-        const p = this.state.players[head.playerId];
+      const discardEntry = discardModal && !discardModal.classList.contains('hidden') ? this._getLocalDiscardEntry() : null;
+      if (discardEntry) {
+        const p = this.state.players[discardEntry.playerId];
         const have = p?.resources[res] || 0;
         const cur = this.discardDraft[res] || 0;
         const sum = totalCards(this.discardDraft);
         if (wasSelected && cur > 0) {
           this.discardDraft[res] = cur - 1;
-        } else if (sum < head.required && cur < have) {
+        } else if (sum < discardEntry.required && cur < have) {
           this.discardDraft[res] = cur + 1;
         } else if (cur > 0) {
           this.discardDraft[res] = cur - 1;
         }
-        this._renderDiscardRows(head.playerId, head.required);
+        this._renderDiscardRows(discardEntry.playerId, discardEntry.required);
         return;
       }
 
@@ -374,6 +597,33 @@ export class GameController {
         } else if (cur > 0) {
           this.playerTradeOffer[res] = cur - 1;
         }
+        this._renderTradeModal();
+        return;
+      }
+
+      if (this._canQuickTradeFromHand()) {
+        this.openTradeModal({ offerRes: res, handIdx: idx, handWasSelected: wasSelected });
+      }
+    };
+
+    cs.onHandResourceDrag = (res, idx, direction, wasSelected = false) => {
+      if (!this._canQuickTradeFromHand()) return;
+      const tradeModal = document.getElementById('modal-trade');
+      const isTradeOpen = Boolean(tradeModal && !tradeModal.classList.contains('hidden'));
+      if (!isTradeOpen) {
+        if (direction === 'up') {
+          this.openTradeModal({ offerRes: res, handIdx: idx, handWasSelected: wasSelected });
+        }
+        return;
+      }
+      const pid = getTurnOwnerId(this.state);
+      const have = this.state.players[pid]?.resources[res] || 0;
+      const cur = this.playerTradeOffer[res] || 0;
+      if (direction === 'up' && !wasSelected && cur < have) {
+        this.playerTradeOffer[res] = cur + 1;
+        this._renderTradeModal();
+      } else if (direction === 'down' && wasSelected && cur > 0) {
+        this.playerTradeOffer[res] = cur - 1;
         this._renderTradeModal();
       }
     };
@@ -400,6 +650,14 @@ export class GameController {
         document.getElementById('modal-steal')?.classList.add('hidden');
         if (stealRes.ok && stealRes.stolenResource) {
           cs.animateStealCard(clickedPid, thiefId, stealRes.stolenResource, this.state);
+        }
+        if (stealRes.ok) {
+          this._pushEventToTurnFeed({
+            kind: 'steal_card',
+            victimId: clickedPid,
+            thiefId,
+            resKey: stealRes.stolenResource || null,
+          });
         }
         playToneChime([587, 784], 0.12, 0.06);
         this._syncToolForPhase();
@@ -651,7 +909,13 @@ export class GameController {
         if (this.state.phase === 'robber_steal' && res.targets.length >= 2 && (!this.isOnline || pid === this.localPlayerId)) {
           this.openStealModal(res.targets);
         }
-        ev = { kind: 'move_robber', pid, hexId: id, autoStolen: res.autoStolen || null };
+        ev = {
+          kind: 'move_robber',
+          pid,
+          hexId: id,
+          fromHexId: res.prevHexId ?? null,
+          autoStolen: res.autoStolen || null,
+        };
       }
     }
 
@@ -724,9 +988,12 @@ export class GameController {
     const defaults = {
       soundEnabled: true,
       showBuildCosts: false,
-      showPieceCounts: false,
+      showPieceCounts: true,
       showTurnFeed: true,
       keepBadgesOnScreen: true,
+      showHexTooltips: false,
+      showHarborLabels: false,
+      distinctBorderColor: false,
       actionBarPos: 'right',
       lang: 'en',
       playerName: '',
@@ -739,10 +1006,13 @@ export class GameController {
       return {
         soundEnabled: parsed.soundEnabled !== undefined ? Boolean(parsed.soundEnabled) : true,
         showBuildCosts: Boolean(parsed.showBuildCosts),
-        showPieceCounts: Boolean(parsed.showPieceCounts),
+        showPieceCounts: parsed.showPieceCounts !== undefined ? Boolean(parsed.showPieceCounts) : true,
         showTurnFeed: parsed.showTurnFeed !== undefined ? Boolean(parsed.showTurnFeed) : true,
         keepBadgesOnScreen: parsed.keepBadgesOnScreen !== undefined ? Boolean(parsed.keepBadgesOnScreen) : true,
-        actionBarPos: parsed.actionBarPos === 'bottom' ? 'bottom' : 'right',
+        showHexTooltips: Boolean(parsed.showHexTooltips),
+        showHarborLabels: Boolean(parsed.showHarborLabels),
+        distinctBorderColor: Boolean(parsed.distinctBorderColor),
+        actionBarPos: 'right',
         lang: SUPPORTED_LANGS.includes(parsed.lang) ? parsed.lang : 'en',
         playerName: typeof parsed.playerName === 'string' ? parsed.playerName.slice(0, 16) : '',
         uiScale: Math.max(50, Math.min(200, Math.round(Number(parsed.uiScale) || 100))),
@@ -795,6 +1065,16 @@ export class GameController {
     }
   }
 
+  _syncOverviewBtn() {
+    const btn = document.getElementById('btn-overview-mode');
+    if (!btn) return;
+    const inGame = Boolean(this.isGameActive || this._isGameOverBoardView || this.app?.isSandboxMode);
+    btn.classList.toggle('hidden', !inGame);
+    const isOn = Boolean(this.app?.overviewMode);
+    btn.classList.toggle('is-active', isOn);
+    btn.setAttribute('aria-pressed', String(isOn));
+  }
+
   _syncFullscreenBtn() {
     const btn = document.getElementById('btn-fullscreen');
     if (!btn) return;
@@ -843,6 +1123,7 @@ export class GameController {
     applyDOMTranslations();
     this.app.renderPlayerPalette?.();
     this.app.renderInventory?.();
+    this.app.refreshHarborBadges?.();
     this._renderSandboxScenarios();
     this._renderTurnFeed();
     this._syncQuitButtonUI();
@@ -862,9 +1143,11 @@ export class GameController {
       if (!document.getElementById('modal-dev-pick')?.classList.contains('hidden')) {
         this._renderDevPickModal();
       }
-      if (this.state.phase === 'discard' && this.state.discardQueue.length > 0 && !document.getElementById('modal-discard')?.classList.contains('hidden')) {
-        const head = this.state.discardQueue[0];
-        this._renderDiscardRows(head.playerId, head.required);
+      const discardEntry = !document.getElementById('modal-discard')?.classList.contains('hidden')
+        ? this._getLocalDiscardEntry()
+        : null;
+      if (discardEntry) {
+        this._renderDiscardRows(discardEntry.playerId, discardEntry.required);
       }
       if (this.state.phase === 'gameover') {
         this._showGameOverModal();
@@ -896,17 +1179,42 @@ export class GameController {
     if (feedChk) feedChk.checked = Boolean(this.userPrefs.showTurnFeed);
     const badgesChk = document.getElementById('chk-pref-keep-badges');
     if (badgesChk) badgesChk.checked = this.userPrefs.keepBadgesOnScreen !== false;
-    const camMode = this.app.camViewMode || 'angle';
-    document.querySelectorAll('.pref-cam-btn').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.camMode === camMode);
-    });
-    const barPos = this.userPrefs.actionBarPos === 'right' ? 'right' : 'bottom';
-    document.querySelectorAll('.pref-barpos-btn').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.barPos === barPos);
-    });
+    const hexTipChk = document.getElementById('chk-pref-hex-tooltips');
+    if (hexTipChk) hexTipChk.checked = Boolean(this.userPrefs.showHexTooltips);
+    const harborChk = document.getElementById('chk-pref-harbor-labels');
+    if (harborChk) harborChk.checked = Boolean(this.userPrefs.showHarborLabels);
+    const borderChk = document.getElementById('chk-pref-distinct-border');
+    if (borderChk) borderChk.checked = Boolean(this.userPrefs.distinctBorderColor);
     const scaleVal = document.getElementById('val-pref-scale');
     if (scaleVal) {
       scaleVal.textContent = `${Math.max(50, Math.min(200, Math.round(Number(this.userPrefs.uiScale) || 100)))}%`;
+    }
+    const exportCard = document.getElementById('settings-export-card');
+    const canExport = Boolean(
+      this.isGameActive &&
+        this.state &&
+        !this.isSandboxScenarioPreview &&
+        this.state.phase !== 'gameover' &&
+        (!this.isOnline || this.isNetHost)
+    );
+    exportCard?.classList.toggle('hidden', !canExport);
+    const exportTxt = document.getElementById('txt-settings-export-save');
+    if (exportTxt) {
+      exportTxt.value = '';
+      exportTxt.classList.add('hidden');
+    }
+    const exportBtn = document.getElementById('btn-settings-export-save');
+    if (exportBtn) exportBtn.textContent = t('prefExportSaveBtn');
+
+    const importCard = document.getElementById('settings-import-card');
+    const canImport = Boolean(!this.isGameActive && !this.app.isSandboxMode);
+    importCard?.classList.toggle('hidden', !canImport);
+    document.getElementById('mp-import-panel')?.classList.add('hidden');
+    const importSt = document.getElementById('settings-import-status');
+    if (importSt) {
+      importSt.textContent = '';
+      importSt.classList.add('hidden');
+      importSt.classList.remove('is-error');
     }
   }
 
@@ -1018,6 +1326,7 @@ export class GameController {
         utilClone.appendChild(clone);
       });
     }
+    this._syncSelfVpHud(sampleState, meId, document.getElementById('usp-self-vp'));
 
     // 2. Top-left timer (3D dice canvas is synced right after overlay becomes visible)
     const timerBox = document.getElementById('usp-timer-box');
@@ -1030,6 +1339,7 @@ export class GameController {
         opp2 && {
           name: opp2.name || tColor(opp2Id),
           hex: opp2.hex || '#eab308',
+          roundLabel: t('feedRoundTurn', { turn: 5 }),
           isPrev: true,
           items: [
             t('feedRolled', { sum: 9 }),
@@ -1039,6 +1349,7 @@ export class GameController {
         opp3 && {
           name: opp3.name || tColor(opp3Id),
           hex: opp3.hex || '#22c55e',
+          roundLabel: t('feedRoundTurn', { turn: 6 }),
           isPrev: true,
           items: [
             t('feedRolled', { sum: 5 }),
@@ -1048,6 +1359,7 @@ export class GameController {
         opp1 && {
           name: opp1.name || tColor(opp1Id),
           hex: opp1.hex || '#2563eb',
+          roundLabel: t('feedRoundTurn', { turn: 7 }),
           isPrev: true,
           items: [
             t('feedRolled', { sum: 8 }),
@@ -1061,6 +1373,7 @@ export class GameController {
         {
           name: me?.name || tColor(meId),
           hex: me?.hex || '#d11a1a',
+          roundLabel: t('feedRoundTurn', { turn: 8 }),
           isPrev: false,
           isActiveTurn: true,
           items: [
@@ -1072,7 +1385,12 @@ export class GameController {
           ],
         },
       ].filter(Boolean);
-      feedBox.innerHTML = sampleGroups
+      const roomHeadHtml = `
+        <div class="tf-room-head">
+          <span class="tf-room-label">${t('mpFeedRoomHeading', { code: '123456' })}</span>
+        </div>
+      `;
+      const groupsHtml = sampleGroups
         .map((grp) => {
           const itemLines = grp.items.map(
             (line) => `<div class="tf-item-line"><span class="tf-bullet">·</span><span>${line}</span></div>`
@@ -1084,20 +1402,21 @@ export class GameController {
             <div class="tf-turn-group${grp.isPrev ? ' is-prev' : ''}">
               <div class="tf-turn-head">
                 <span class="tf-dot" style="background:${grp.hex};box-shadow:0 0 6px ${grp.hex}"></span>
-                <span>${grp.name}</span>
+                <span class="tf-turn-name">${grp.name}</span>
+                ${grp.roundLabel ? `<span class="tf-turn-tag">${grp.roundLabel}</span>` : ''}
               </div>
               <div class="tf-turn-items">${itemLines.join('')}</div>
             </div>
           `;
         })
         .join('');
+      feedBox.innerHTML = `${roomHeadHtml}<div class="tf-feed-list">${groupsHtml}</div>`;
     }
 
     // 4. Action / build dock clone (Road / Settlement / City / Dev / Trade / End Turn)
     const dockWrap = document.getElementById('usp-dock-wrap');
     const dockClone = document.getElementById('usp-dock-clone');
-    const isRight = this.userPrefs.actionBarPos === 'right';
-    dockWrap?.classList.toggle('bar-right', isRight);
+    dockWrap?.classList.toggle('bar-right', true);
     if (dockClone) {
       dockClone.innerHTML = '';
       const origBar = document.getElementById('game-build-bar');
@@ -1141,13 +1460,18 @@ export class GameController {
         const rLabel = tRes(r).label;
         const src = cardThumbs[r] || '';
         const selected = r === 'erz';
+        const cnt = selected ? 1 : 0;
         return `
           <div class="want-card-wrap">
             <div class="want-card-stage">
               <button type="button" class="want-card-btn${selected ? ' selected' : ''}">
                 ${src ? `<img src="${src}" alt="${rLabel}" />` : `<span>${RESOURCE_META[r].icon}</span>`}
               </button>
-              ${selected ? '<span class="want-count-badge">1×</span><button type="button" class="want-minus-btn">−</button>' : ''}
+            </div>
+            <div class="want-stepper${selected ? ' is-active' : ''}">
+              <button type="button" class="want-step-btn want-step-minus"${selected ? '' : ' disabled'}><svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="M2.5 6h7"/></svg></button>
+              <span class="want-step-count${selected ? ' is-nonzero' : ''}">${cnt}</span>
+              <button type="button" class="want-step-btn want-step-plus"><svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="M6 2.5v7M2.5 6h7"/></svg></button>
             </div>
           </div>`;
       }).join('');
@@ -1160,7 +1484,10 @@ export class GameController {
           <span class="trade-sublabel">${t('tradeTo')}</span>
           <div class="partner-chips">${chipsHtml}</div>
         </div>
-        <div class="ite-want-picker">${wantHtml}</div>
+        <div class="trade-want-block">
+          <span class="trade-sublabel trade-want-label">${t('tradeWantLabel')}</span>
+          <div class="ite-want-picker">${wantHtml}</div>
+        </div>
         <div class="tf-actions trade-exec-actions">
           <button type="button" class="btn btn-ghost trade-bank-btn" disabled>${t('tradeBankBtn', { rate: 4 })}</button>
           <div class="pvs-arrows-badge trade-fan-arrows" aria-hidden="true">
@@ -1205,6 +1532,12 @@ export class GameController {
   _updateUiScalePreview(pct) {
     const clamped = Math.max(50, Math.min(200, Math.round(Number(pct) || 100)));
     this._previewScaleDraft = clamped;
+    const slider = document.getElementById('range-ui-scale');
+    if (slider) slider.value = String(clamped);
+    const minusBtn = document.getElementById('btn-scale-minus');
+    const plusBtn = document.getElementById('btn-scale-plus');
+    if (minusBtn) minusBtn.disabled = clamped <= 50;
+    if (plusBtn) plusBtn.disabled = clamped >= 200;
     const overlay = document.getElementById('ui-scale-preview-overlay');
     overlay?.style.setProperty('--usp-preview-scale', String(clamped / 100));
 
@@ -1227,12 +1560,7 @@ export class GameController {
     }
   }
 
-  _saveUiScalePreview() {
-    const finalScale = Math.max(50, Math.min(200, Math.round(Number(this._previewScaleDraft) || 100)));
-    this.userPrefs.uiScale = finalScale;
-    this._saveUserPrefs();
-    this._applyUiScale(finalScale);
-
+  _teardownUiScalePreview(reopenSettings = true) {
     document.getElementById('ui-scale-preview-overlay')?.classList.add('hidden');
     const badgeHost = document.getElementById('usp-badges');
     if (badgeHost) badgeHost.innerHTML = '';
@@ -1241,10 +1569,21 @@ export class GameController {
     this.isUiScalePreview = false;
     this._previewSampleState = null;
 
-    this.openSettingsModal();
+    if (reopenSettings) {
+      this.openSettingsModal();
+    }
+  }
+
+  _saveUiScalePreview() {
+    const finalScale = Math.max(50, Math.min(200, Math.round(Number(this._previewScaleDraft) || 100)));
+    this.userPrefs.uiScale = finalScale;
+    this._saveUserPrefs();
+    this._applyUiScale(finalScale);
+    this._teardownUiScalePreview(true);
   }
 
   _syncQuitButtonUI() {
+    this._syncOverviewBtn();
     const btn = document.getElementById('btn-open-setup');
     if (!btn) return;
     if (this._isGameOverBoardView) {
@@ -1292,6 +1631,7 @@ export class GameController {
     clearTimeout(this._quitConfirmTimer);
     this._quitConfirmTimer = null;
     this._quitConfirmUntil = 0;
+    this._activeSaveId = null;
     this._mpLeaveRoom();
     this.isOnline = false;
     this.isNetHost = false;
@@ -1299,6 +1639,7 @@ export class GameController {
     this.app.cardStage?.setLocalPlayerId(null);
     this._cancelBot();
     this._stopTurnTimer();
+    this._clearFeedHoverHighlight();
     this._clearLiveTrade();
     this._stopVictoryConfetti();
     this.app.cardStage?.closeInspect({ skipReturnAnim: true });
@@ -1312,12 +1653,18 @@ export class GameController {
     this.app.cardStage?.setRevealAllDevs(false);
     this._starterBannerHold = null;
     this._visualTurnPid = null;
+    this._submittedDiscardKey = null;
     this.state = null;
     this._resetTurnFeed();
     document.getElementById('phase-banner')?.classList.add('hidden');
+    document.getElementById('robber-alert-box')?.classList.add('is-hidden');
+    document.getElementById('hud-self-vp')?.classList.add('hidden');
     document.getElementById('victory-intro-overlay')?.classList.add('hidden');
     this._hideAllModals();
     this.app.isSandboxMode = false;
+    this._handleCardStageHover(null);
+    this.app.setOverviewMode?.(false);
+    this._syncOverviewBtn();
     this.app.setTokensHidden(false);
     this.app.setGameModeActive(false);
     this.app.clearPlacedPieces(false);
@@ -1346,6 +1693,9 @@ export class GameController {
     }
     this._cancelBot();
     this._stopTurnTimer();
+    document.getElementById('phase-banner')?.classList.add('hidden');
+    document.getElementById('robber-alert-box')?.classList.add('is-hidden');
+    document.getElementById('hud-self-vp')?.classList.add('hidden');
     this._clearLiveTrade();
     this._renderSetupModal();
     document.getElementById('modal-setup').classList.remove('hidden');
@@ -1353,6 +1703,7 @@ export class GameController {
 
   closeSetupModal() {
     document.getElementById('modal-setup').classList.add('hidden');
+    if (this.isGameActive) this._renderPhaseBanner();
   }
 
   _mpClampCapacity(modeKey, curCap) {
@@ -1364,6 +1715,16 @@ export class GameController {
   _mpGetLobbySeats() {
     if (this.mpView === 'lobby' && !this.isNetHost && this.mpGuestInfo?.seats) {
       return this.mpGuestInfo.seats;
+    }
+    if (this.mpView === 'lobby' && this.mpIsRecoveryLobby && this.mpRecoverySeats.length > 0) {
+      return this.mpRecoverySeats.map((s) => ({
+        id: s.id,
+        name: s.name,
+        isBot: Boolean(s.wasBot),
+        isHost: Boolean(s.isHost),
+        peerId: s.peerId || null,
+        waiting: !s.wasBot && !s.isHost && !s.peerId,
+      }));
     }
     const cap = this._mpClampCapacity(this.setupDraft.modeKey, this.mpCapacity);
     const seats = [];
@@ -1420,6 +1781,7 @@ export class GameController {
     this._ensureSlotsMatchMode();
     const inLobby = this.mpView === 'lobby';
     const isGuestLobby = inLobby && !this.isNetHost;
+    const isRecoveryHost = inLobby && this.isNetHost && this.mpIsRecoveryLobby;
     const isHome = !inLobby && this.setupPlayTab === 'home';
     const isOnlineHub = !inLobby && this.setupPlayTab === 'online';
     const isSoloSetup = !inLobby && this.setupPlayTab === 'solo';
@@ -1436,9 +1798,10 @@ export class GameController {
     }
     document.getElementById('btn-setup-back')?.classList.toggle('hidden', isHome || inLobby);
     document.getElementById('setup-home-hub')?.classList.toggle('hidden', !isHome);
+    if (isHome) this._renderHomeResumeSection();
     document.getElementById('setup-online-hub')?.classList.toggle('hidden', !isOnlineHub);
     document.getElementById('setup-lobby-banner')?.classList.toggle('hidden', !inLobby);
-    document.getElementById('setup-config-section')?.classList.toggle('hidden', isHome || isOnlineHub || isGuestLobby);
+    document.getElementById('setup-config-section')?.classList.toggle('hidden', isHome || isOnlineHub || isGuestLobby || isRecoveryHost);
     document.getElementById('setup-players-section')?.classList.toggle('hidden', isHome || isOnlineHub);
     document.getElementById('setup-solo-footer')?.classList.toggle('hidden', !isSoloSetup);
     document.getElementById('setup-lobby-footer')?.classList.toggle('hidden', !inLobby);
@@ -1453,36 +1816,54 @@ export class GameController {
       if (codeEl) codeEl.textContent = this.mpRoomCode || '000000';
 
       const hostVisRow = document.getElementById('mp-host-vis-row');
-      const guestSummary = document.getElementById('mp-guest-summary');
-      hostVisRow?.classList.toggle('hidden', isGuestLobby);
-      guestSummary?.classList.toggle('hidden', !isGuestLobby);
+      hostVisRow?.classList.toggle('hidden', isGuestLobby || isRecoveryHost);
 
       document.querySelectorAll('.mp-vis-btn').forEach((b) => {
         b.classList.toggle('active', (b.dataset.vis === 'public') === this.mpIsPublic);
       });
 
-      if (isGuestLobby && this.mpGuestInfo) {
-        const g = this.mpGuestInfo;
-        const visPill = document.getElementById('mp-guest-vis-pill');
-        if (visPill) visPill.textContent = g.isPublic ? t('mpPublic') : t('mpPrivate');
-        const rulesText = document.getElementById('mp-guest-rules-text');
-        if (rulesText) {
-          rulesText.textContent = t('mpGuestSummary', {
-            mode: g.modeKey === '5-6' ? t('mode56Label') : t('mode34Label'),
-            vp: g.winVp,
-            terrain: g.balancedTerrain ? t('terrainBalanced') : t('terrainRandom'),
-          });
+      const waitEl = document.getElementById('mp-guest-wait-status');
+      if (waitEl) {
+        waitEl.classList.toggle('hidden', !isGuestLobby);
+        if (isGuestLobby && this.mpGuestInfo) {
+          const selfPeer = this.isSandboxGuestLobbyPreview ? 'sb_me' : this.net?.selfId;
+          const selfClaimed = Boolean((this.mpGuestInfo.seats || []).find((s) => s.peerId && s.peerId === selfPeer));
+          const needClaim = Boolean(this.mpGuestInfo.isRecoveryLobby && !selfClaimed);
+          waitEl.textContent = needClaim ? t('mpClaimPrompt') : t('mpWaitingHost');
+          waitEl.classList.toggle('is-claim-prompt', needClaim);
+        } else {
+          waitEl.textContent = t('mpWaitingHost');
+          waitEl.classList.remove('is-claim-prompt');
         }
       }
 
       const seats = this._mpGetLobbySeats();
       const humanCount = seats.filter((s) => !s.isBot).length;
+      const deleteAllBtn = document.getElementById('btn-mp-delete-all');
+      if (deleteAllBtn) {
+        deleteAllBtn.classList.toggle('hidden', !isRecoveryHost);
+        deleteAllBtn.textContent = t('mpDeleteForAll');
+      }
+
+      const waitHumans = this.mpIsRecoveryLobby
+        ? this.mpRecoverySeats.filter((s) => !s.wasBot && !s.isHost)
+        : [];
+      const joinedCount = waitHumans.filter((s) => Boolean(s.peerId)).length;
+      const allHumansJoined = waitHumans.length === 0 || joinedCount >= waitHumans.length;
+
       const startBtn = document.getElementById('btn-mp-start');
       if (isGuestLobby) {
         startBtn?.classList.add('hidden');
       } else {
         startBtn?.classList.remove('hidden');
-        if (startBtn) startBtn.disabled = humanCount < 2;
+        if (startBtn) {
+          startBtn.textContent = isRecoveryHost
+            ? allHumansJoined
+              ? t('mpResumeMatch')
+              : t('mpImportFillBots')
+            : t('mpStartGame');
+          startBtn.disabled = isRecoveryHost ? false : humanCount < 2;
+        }
       }
     } else {
       this.setupDraft.slots.forEach((s, idx) => {
@@ -1499,6 +1880,9 @@ export class GameController {
     document.getElementById('chk-hide-tokens').checked = this.setupDraft.hideTokensInFounding;
     document.getElementById('chk-friendly-robber').checked = this.setupDraft.friendlyRobber;
     document.getElementById('chk-hide-bank').checked = this.setupDraft.hideBankCounts;
+    document.getElementById('chk-road-through-settlements').checked = this.setupDraft.allowRoadThroughSettlements;
+    document.getElementById('chk-no-split-longest-road').checked = this.setupDraft.noSplitLongestRoad;
+    document.getElementById('chk-full-turn-history').checked = this.setupDraft.fullTurnHistory;
     const activeSlots = inLobby ? this._mpGetLobbySeats() : this.setupDraft.slots;
     const is34 = this.setupDraft.modeKey !== '5-6' && activeSlots.length < 5;
     const sbpChk = document.getElementById('chk-sbp');
@@ -1536,7 +1920,11 @@ export class GameController {
     }
 
     const countBtns = document.getElementById('setup-count-btns');
-    countBtns?.classList.toggle('hidden', isGuestLobby);
+    countBtns?.classList.toggle('hidden', isGuestLobby || isRecoveryHost);
+    const botDiffCard = document.getElementById('wrap-bot-diff');
+    if (botDiffCard) {
+      botDiffCard.classList.toggle('hidden', isRecoveryHost || isGuestLobby);
+    }
     if (inLobby) {
       const minAllowed = Math.max(3, this.mpHumans.length);
       document.getElementById('btn-remove-slot').disabled = this.mpCapacity <= minAllowed;
@@ -1568,7 +1956,7 @@ export class GameController {
       colorBtn.type = 'button';
       colorBtn.className = 'slot-color-btn';
       colorBtn.style.background = cInfo.hex;
-      if (isGuestLobby || (inLobby && slot.isBot)) {
+      if (isGuestLobby || (inLobby && slot.isBot) || isRecoveryHost) {
         colorBtn.disabled = true;
       } else {
         colorBtn.title = t('slotChangeColor', { color: cName });
@@ -1620,19 +2008,80 @@ export class GameController {
       }
 
       if (inLobby) {
-        const badge = document.createElement('span');
-        const isYou = this.net?.selfId && slot.peerId === this.net.selfId;
-        badge.className = `slot-role-pill${isYou ? ' is-you' : ''}`;
-        badge.textContent = slot.isBot
-          ? t('mpBotTag')
-          : slot.isHost
-          ? isYou
-            ? `${t('mpHostTag')} (${t('mpYouTag')})`
-            : t('mpHostTag')
-          : isYou
-          ? t('mpYouTag')
-          : t('slotHuman');
-        row.append(colorBtn, nameInput, badge);
+        const inRecovery = Boolean(this.mpIsRecoveryLobby || (isGuestLobby && this.mpGuestInfo?.isRecoveryLobby));
+        const isYou = Boolean(
+          (this.net?.selfId && slot.peerId === this.net.selfId) ||
+            (this.isSandboxHostLobbyPreview && slot.isHost) ||
+            (this.isSandboxGuestLobbyPreview && slot.peerId === 'sb_me')
+        );
+        const isWaiting = Boolean(slot.waiting);
+        const isJoinedGuest = Boolean(!slot.isBot && !slot.isHost && !isWaiting && inRecovery);
+
+        const selfPeer = this.isSandboxGuestLobbyPreview ? 'sb_me' : this.net?.selfId;
+        const selfClaimed = Boolean((this.mpGuestInfo?.seats || []).find((s) => s.peerId && s.peerId === selfPeer));
+        const canClaimSeat = Boolean(
+          isGuestLobby &&
+            inRecovery &&
+            !slot.isBot &&
+            !slot.isHost &&
+            isWaiting &&
+            (!selfClaimed || this.mpGuestInfo?.allowSwitch)
+        );
+
+        if (canClaimSeat) {
+          const claimBtn = document.createElement('button');
+          claimBtn.type = 'button';
+          claimBtn.className = 'btn btn-primary btn-compact slot-claim-btn';
+          claimBtn.textContent = t('mpClaimSeatBtn');
+          claimBtn.addEventListener('click', () => {
+            if (this.isSandboxGuestLobbyPreview && this.mpGuestInfo?.seats) {
+              for (const s of this.mpGuestInfo.seats) {
+                if (s.peerId === 'sb_me') {
+                  s.peerId = null;
+                  s.waiting = true;
+                }
+              }
+              const chosen = this.mpGuestInfo.seats.find((s) => s.id === slot.id);
+              if (chosen) {
+                chosen.peerId = 'sb_me';
+                chosen.waiting = false;
+              }
+              this._renderSetupModal();
+              return;
+            }
+            this.net?.sendGuestAction({
+              t: 'claim_seat',
+              colorId: slot.id,
+              clientId: this._getClientId(),
+            });
+          });
+          row.append(colorBtn, nameInput, claimBtn);
+        } else {
+          const badge = document.createElement('span');
+          badge.className = `slot-role-pill${isYou ? ' is-you' : isWaiting ? ' is-waiting' : isJoinedGuest ? ' is-connected' : ''}${this.isSandboxHostLobbyPreview && !slot.isBot && !slot.isHost ? ' is-clickable' : ''}`;
+          badge.textContent = slot.isBot
+            ? t('mpBotTag')
+            : slot.isHost
+            ? isYou
+              ? `${t('mpHostTag')} (${t('mpYouTag')})`
+              : t('mpHostTag')
+            : isYou
+            ? t('mpYouTag')
+            : isWaiting
+            ? t('mpWaitingRejoinTag')
+            : isJoinedGuest
+            ? t('mpConnectedTag')
+            : t('slotHuman');
+          if (this.isSandboxHostLobbyPreview && !slot.isBot && !slot.isHost) {
+            badge.addEventListener('click', () => {
+              const targetSeat = this.mpRecoverySeats.find((s) => s.id === slot.id);
+              if (!targetSeat) return;
+              targetSeat.peerId = targetSeat.peerId ? null : `sb_${slot.id}`;
+              this._renderSetupModal();
+            });
+          }
+          row.append(colorBtn, nameInput, badge);
+        }
       } else {
         const badge = document.createElement('span');
         badge.className = `slot-role-pill${slot.isBot ? '' : ' is-you'}`;
@@ -1654,6 +2103,7 @@ export class GameController {
     this.app.cardStage?.setLocalPlayerId(null);
     this._cancelBot();
     this._stopTurnTimer();
+    this._clearFeedHoverHighlight();
     this._clearLiveTrade();
     this.isGameActive = false;
     this.isRevealingTokens = false;
@@ -1661,13 +2111,17 @@ export class GameController {
     this.isRollingDice = false;
     this._starterBannerHold = null;
     this._visualTurnPid = null;
+    this._submittedDiscardKey = null;
     this.isSandboxScenarioPreview = false;
     this.state = null;
     this._resetTurnFeed();
     document.getElementById('phase-banner')?.classList.add('hidden');
+    document.getElementById('robber-alert-box')?.classList.add('is-hidden');
+    document.getElementById('hud-self-vp')?.classList.add('hidden');
     this.closeSetupModal();
     this._hideAllModals();
     this.app.isSandboxMode = true;
+    this.app.camMovedSinceReset = false;
     this.app.setTokensHidden(false);
     this.app.setGameModeActive(false);
     this.app.clearPlacedPieces();
@@ -1675,6 +2129,7 @@ export class GameController {
     this._renderSandboxScenarios();
     this._syncQuitButtonUI();
     applyDOMTranslations();
+    this.app.resetCamera(true, this.app.camViewMode);
   }
 
   async startNewMatch() {
@@ -1693,6 +2148,9 @@ export class GameController {
   _startMatchInternal() {
     this._cancelBot();
     this._stopTurnTimer();
+    document.getElementById('phase-banner')?.classList.add('hidden');
+    document.getElementById('robber-alert-box')?.classList.add('is-hidden');
+    document.getElementById('hud-self-vp')?.classList.add('hidden');
     this._clearLiveTrade();
     this.closeSetupModal();
     this._hideAllModals();
@@ -1713,6 +2171,7 @@ export class GameController {
     this.isGameActive = true;
     this.isRollingDice = false;
     this.isRevealingTokens = false;
+    this._activeSaveId = this.isOnline ? this.mpRoomCode || null : `off_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     this._matchSeq += 1;
     this._victoryShownMatchSeq = -1;
     this._turnActivePid = null;
@@ -1725,6 +2184,7 @@ export class GameController {
     this._diceHoldBanner = null;
     this._starterBannerHold = null;
     this._visualTurnPid = null;
+    this._submittedDiscardKey = null;
     this.app.cardStage?.clearAllVisuals();
 
     // Zuerst Felder + ?-Steine ins leere Gitter fliegen lassen, danach startet Würfeln!
@@ -1752,6 +2212,9 @@ export class GameController {
       hideTokensInFounding: this.setupDraft.hideTokensInFounding,
       friendlyRobber: this.setupDraft.friendlyRobber,
       hideBankCounts: this.setupDraft.hideBankCounts,
+      allowRoadThroughSettlements: this.setupDraft.allowRoadThroughSettlements,
+      noSplitLongestRoad: this.setupDraft.noSplitLongestRoad,
+      fullTurnHistory: this.setupDraft.fullTurnHistory,
       discardLimit: this.setupDraft.discardLimit,
       turnTimerSec: this.setupDraft.turnTimerSec,
       winVp: this.setupDraft.winVp,
@@ -1798,6 +2261,7 @@ export class GameController {
         this.app.setGameModeActive(false);
         this._hideAllModals();
         document.getElementById('phase-banner')?.classList.add('hidden');
+        document.getElementById('robber-alert-box')?.classList.add('is-hidden');
         this.setupPlayTab = 'online';
         this.mpView = null;
         this.openSetupModal();
@@ -1828,6 +2292,7 @@ export class GameController {
     const humanCount = this.mpHumans.length;
     const open =
       this.mpView === 'lobby' &&
+      !this.mpIsRecoveryLobby &&
       this.mpIsPublic &&
       !this.isGameActive &&
       humanCount < seats.length;
@@ -1854,6 +2319,8 @@ export class GameController {
         kind: 'lobby',
         roomCode: this.mpRoomCode,
         isPublic: this.mpIsPublic,
+        isRecoveryLobby: Boolean(this.mpIsRecoveryLobby),
+        allowSwitch: Boolean(this.mpIsImportedLobby),
         capacity: seats.length,
         modeKey: this.setupDraft.modeKey,
         balancedTerrain: this.setupDraft.balancedTerrain,
@@ -1863,6 +2330,9 @@ export class GameController {
         hideTokensInFounding: this.setupDraft.hideTokensInFounding,
         friendlyRobber: this.setupDraft.friendlyRobber,
         hideBankCounts: this.setupDraft.hideBankCounts,
+        allowRoadThroughSettlements: this.setupDraft.allowRoadThroughSettlements,
+        noSplitLongestRoad: this.setupDraft.noSplitLongestRoad,
+        fullTurnHistory: this.setupDraft.fullTurnHistory,
         useSpecialBuildPhase: this.setupDraft.useSpecialBuildPhase,
         botDifficulty: this.setupDraft.botDifficulty,
         seats,
@@ -1886,7 +2356,11 @@ export class GameController {
       this.mpRoomCode = code;
       this.mpIsPublic = false;
       this.mpCapacity = this._mpClampCapacity(this.setupDraft.modeKey, this.setupDraft.slots.length);
-      this.mpHumans = [{ peerId: n.selfId, name, colorId: 'rot', isHost: true }];
+      this.mpIsRecoveryLobby = false;
+      this.mpRecoverySave = null;
+      this.mpRecoverySeats = [];
+      this.mpSeatClients = {};
+      this.mpHumans = [{ peerId: n.selfId, clientId: this._getClientId(), name, colorId: 'rot', isHost: true }];
       this.mpView = 'lobby';
       this.mpGuestInfo = null;
       this._mpSetHubStatus('', false);
@@ -1899,35 +2373,63 @@ export class GameController {
     }
   }
 
-  async _mpJoinByCode(explicitCode = null) {
+  async _mpJoinByCode(explicitCode = null, reconnectMeta = null) {
     const raw = String(explicitCode || document.getElementById('input-mp-join-code')?.value || '').replace(/\D/g, '');
     if (!/^\d{6}$/.test(raw)) {
       this._mpSetHubStatus(t('mpErrInvalidCode'), true);
       return;
     }
-    const name = this._mpGetSavedPlayerName();
-    this._mpSetHubStatus(t('mpConnecting'), false);
+    const name = sanitizePlayerName(reconnectMeta?.playerName || this._mpGetSavedPlayerName(), t('defaultPlayerName'));
+    const statusTarget = reconnectMeta ? 'setup-resume-status' : 'mp-hub-status';
+    const setStatus = (msg, isErr) => {
+      if (statusTarget === 'setup-resume-status') {
+        const el = document.getElementById('setup-resume-status');
+        if (el) {
+          el.textContent = msg || '';
+          el.classList.toggle('is-error', Boolean(isErr));
+        }
+      } else {
+        this._mpSetHubStatus(msg, isErr);
+      }
+    };
+    setStatus(t('mpConnecting'), false);
     const joinBtn = document.getElementById('btn-mp-join');
     const randBtn = document.getElementById('btn-mp-random');
+    const resumeBtns = Array.from(document.querySelectorAll('.setup-resume-btn'));
     if (joinBtn) joinBtn.disabled = true;
     if (randBtn) randBtn.disabled = true;
+    resumeBtns.forEach((b) => {
+      b.disabled = true;
+    });
     try {
       const n = this._ensureNet();
       await n.init();
-      const res = await n.joinRoomByCode(raw, name, 8500);
+      const res = await n.joinRoomByCode(raw, name, 8500, {
+        clientId: reconnectMeta?.clientId || this._getClientId(),
+        colorId: reconnectMeta?.seatColorId || null,
+      });
       this.mpNetKind = res.kind;
       this.isOnline = true;
       this.isNetHost = false;
       this.mpRoomCode = raw;
-      this._mpSetHubStatus('', false);
+      setStatus('', false);
       this._mpHandleGuestState(res.state);
     } catch (err) {
       const m = err?.message;
+      if (m === 'deleted') {
+        this._clearSavedGuestSession(raw);
+        this._renderHomeResumeSection();
+        setStatus(t('mpRoomDeletedNotice'), true);
+        return;
+      }
       const key = m === 'full' ? 'mpErrFull' : m === 'started' ? 'mpErrStarted' : 'mpErrTimeout';
-      this._mpSetHubStatus(t(key), true);
+      setStatus(t(key), true);
     } finally {
       if (joinBtn) joinBtn.disabled = false;
       if (randBtn) randBtn.disabled = false;
+      resumeBtns.forEach((b) => {
+        b.disabled = false;
+      });
     }
   }
 
@@ -1966,13 +2468,30 @@ export class GameController {
     this.mpPeerToColor.clear();
     this.mpColorToPeer.clear();
     this.mpGuestInfo = null;
+    this.mpIsRecoveryLobby = false;
+    this.mpRecoverySave = null;
+    this.mpRecoverySeats = [];
+    this.mpPendingRecoveryPeers?.clear();
+    this.mpPendingMidGamePeers?.clear();
+    this.mpPendingDisconnects = [];
+    this.mpIsImportedLobby = false;
+    this.mpSeatClients = {};
+    document.getElementById('modal-mp-disconnect')?.classList.add('hidden');
     applyDOMTranslations();
   }
 
   async _mpHostStartMatch() {
+    if (this.isSandboxHostLobbyPreview) {
+      this._exitSandboxHostLobbyPreview();
+      return;
+    }
     if (!this.isNetHost || this.mpView !== 'lobby') return;
     if (!this.app.assetsReady && this.app.assetsReadyPromise) {
       await this.app.assetsReadyPromise;
+    }
+    if (this.mpIsRecoveryLobby && this.mpRecoverySave) {
+      await this._mpStartRecoveredMatch();
+      return;
     }
     const seats = this._mpGetLobbySeats();
     const humanCount = seats.filter((s) => !s.isBot).length;
@@ -1983,7 +2502,16 @@ export class GameController {
     this.isNetHost = true;
     this.mpPeerToColor.clear();
     this.mpColorToPeer.clear();
+    this.mpSeatClients = {};
     for (const s of seats) {
+      const hObj = this.mpHumans.find((h) => h.peerId === s.peerId);
+      this.mpSeatClients[s.id] = {
+        id: s.id,
+        name: s.name,
+        isBot: Boolean(s.isBot),
+        isHost: Boolean(s.isHost),
+        clientId: hObj?.clientId || null,
+      };
       if (!s.isBot && s.peerId) {
         this.mpPeerToColor.set(s.peerId, s.id);
         this.mpColorToPeer.set(s.id, s.peerId);
@@ -2026,6 +2554,7 @@ export class GameController {
     if (!this.isOnline || !this.isNetHost) return;
     this._cancelBot();
     this._stopTurnTimer();
+    this._clearFeedHoverHighlight();
     this._clearLiveTrade();
     this.app.cardStage?.closeInspect({ skipReturnAnim: true });
     this._hideAllModals();
@@ -2035,6 +2564,8 @@ export class GameController {
     this.app.cardStage?.setLocalPlayerId(null);
     this.app.setGameModeActive(false);
     document.getElementById('phase-banner')?.classList.add('hidden');
+    document.getElementById('robber-alert-box')?.classList.add('is-hidden');
+    document.getElementById('hud-self-vp')?.classList.add('hidden');
     this.mpView = 'lobby';
     this._renderSetupModal();
     document.getElementById('modal-setup')?.classList.remove('hidden');
@@ -2126,6 +2657,26 @@ export class GameController {
   _mpHandlePeerLeave(peerId) {
     if (!this.isNetHost || !peerId) return;
     if (this.mpView === 'lobby') {
+      if (this.mpIsRecoveryLobby && this.mpRecoverySeats.length > 0) {
+        this.mpPendingRecoveryPeers?.delete(peerId);
+        let changed = false;
+        for (const s of this.mpRecoverySeats) {
+          if (s.peerId === peerId && !s.isHost) {
+            s.peerId = null;
+            changed = true;
+          }
+        }
+        const idx = this.mpHumans.findIndex((h) => h.peerId === peerId);
+        if (idx >= 0 && !this.mpHumans[idx].isHost) {
+          this.mpHumans.splice(idx, 1);
+          changed = true;
+        }
+        if (changed) {
+          this._renderSetupModal();
+          this._mpBroadcastLobby();
+        }
+        return;
+      }
       const idx = this.mpHumans.findIndex((h) => h.peerId === peerId);
       if (idx >= 0 && !this.mpHumans[idx].isHost) {
         this.mpHumans.splice(idx, 1);
@@ -2138,21 +2689,160 @@ export class GameController {
       const colorId = this.mpPeerToColor.get(peerId);
       if (colorId && this.state.players[colorId]) {
         const p = this.state.players[colorId];
-        p.isBot = true;
-        if (!p.name.includes('Bot')) p.name = `${p.name} (Bot)`;
+        const cleanName = p.name.replace(/ \(Bot\)$/, '');
         const idx = this.mpHumans.findIndex((h) => h.peerId === peerId);
         if (idx >= 0) this.mpHumans.splice(idx, 1);
         this.mpPeerToColor.delete(peerId);
         this.mpColorToPeer.delete(colorId);
-        this._mpBroadcastGameState();
-        this.renderAll();
-        if (this.state.phase === 'discard') {
-          this._processDiscardQueue();
-        } else {
-          this._maybeRunBotTurn(BOT_TIMING.BETWEEN_ACTIONS);
+
+        if (!this.mpPendingDisconnects.some((d) => d.colorId === colorId)) {
+          this.mpPendingDisconnects.push({ colorId, name: cleanName });
         }
+        this._cancelBot();
+        this._syncTurnTimer();
+        this._renderMpDisconnectModal(false);
+        const first = this.mpPendingDisconnects[0];
+        const hex = this.state?.players?.[first.colorId]?.hex || this.app?.assets?.boardSlots?.playerColors?.[first.colorId]?.hex || '#f2cd37';
+        this.net?.sendFX({ fx: 'disconnect_pause', colorId: first.colorId, name: first.name, hex });
       }
     }
+  }
+
+  _renderMpDisconnectModal(isGuestView = false) {
+    const modal = document.getElementById('modal-mp-disconnect');
+    if (!modal) return;
+    if (!this.mpPendingDisconnects || this.mpPendingDisconnects.length === 0) {
+      modal.classList.add('hidden');
+      return;
+    }
+    const cur = this.mpPendingDisconnects[0];
+    const hex = cur.hex || this.state?.players?.[cur.colorId]?.hex || this.app?.assets?.boardSlots?.playerColors?.[cur.colorId]?.hex || '#f2cd37';
+    const dot = document.getElementById('mp-disconnect-dot');
+    if (dot) dot.style.background = hex;
+    const titleEl = document.getElementById('mp-disconnect-title');
+    if (titleEl) titleEl.textContent = t('mpDisconnectTitle', { name: cur.name });
+    document.getElementById('mp-disconnect-guest-wait')?.classList.toggle('hidden', !isGuestView);
+    document.getElementById('mp-disconnect-actions')?.classList.toggle('hidden', isGuestView);
+    modal.classList.remove('hidden');
+  }
+
+  _resolveMpDisconnectAsBots() {
+    if (this.isSandboxDisconnectPreview) {
+      this.isSandboxDisconnectPreview = false;
+      this.mpPendingDisconnects = [];
+      document.getElementById('modal-mp-disconnect')?.classList.add('hidden');
+      return;
+    }
+    if (!this.isOnline || !this.isNetHost || !this.state) {
+      this.mpPendingDisconnects = [];
+      document.getElementById('modal-mp-disconnect')?.classList.add('hidden');
+      return;
+    }
+    for (const d of this.mpPendingDisconnects) {
+      const p = this.state.players?.[d.colorId];
+      if (!p) continue;
+      p.isBot = true;
+      if (!p.name.includes('Bot')) p.name = `${p.name} (Bot)`;
+    }
+    this.mpPendingDisconnects = [];
+    document.getElementById('modal-mp-disconnect')?.classList.add('hidden');
+    this.net?.sendFX({ fx: 'disconnect_resume' });
+    this._mpBroadcastGameState();
+    this.renderAll();
+    this._syncTurnTimer();
+    if (this.state.phase === 'discard') {
+      this._processDiscardQueue();
+    } else {
+      this._maybeRunBotTurn(BOT_TIMING.BETWEEN_ACTIONS);
+    }
+  }
+
+  _mpPauseToRecoveryLobby() {
+    if (this.isSandboxDisconnectPreview) {
+      this.isSandboxDisconnectPreview = false;
+      this.mpPendingDisconnects = [];
+      document.getElementById('modal-mp-disconnect')?.classList.add('hidden');
+      this._triggerSandboxHostLobbyPreview();
+      return;
+    }
+    if (!this.isOnline || !this.isNetHost || !this.state || !this.mpRoomCode) return;
+    this._persistActiveSession();
+    const disconnectedSet = new Set(this.mpPendingDisconnects.map((d) => d.colorId));
+    this.mpPendingDisconnects = [];
+    document.getElementById('modal-mp-disconnect')?.classList.add('hidden');
+
+    const saved = {
+      version: 2,
+      saveId: this.mpRoomCode,
+      savedAt: Date.now(),
+      roomCode: this.mpRoomCode,
+      mpIsPublic: Boolean(this.mpIsPublic),
+      localPlayerId: this.localPlayerId || 'rot',
+      modeKey: this.state.modeKey,
+      boardConfig: serializeBoardConfig(this.app.boardConfig),
+      state: serializeAuthoritativeState(this.state),
+      setupDraft: structuredClone(this.setupDraft),
+      seatClients: structuredClone(this.mpSeatClients),
+      turnFeedGroups: (this.turnFeedGroups || []).slice(-12),
+    };
+
+    const hostClientId = this._getClientId();
+    const selfId = this.net?.selfId || 'host';
+    this.mpRecoverySeats = (this.state.playerOrder || []).map((pid) => {
+      const p = this.state.players?.[pid];
+      const meta = this.mpSeatClients?.[pid] || {};
+      const isHost = pid === this.localPlayerId;
+      const connectedPeerId = isHost ? selfId : this.mpColorToPeer.get(pid) || null;
+      const isDisc = disconnectedSet.has(pid);
+      const wasBot = !isHost && !connectedPeerId && !isDisc && Boolean(p?.isBot);
+      const cleanName = (meta.name || p?.name || tColor(pid)).replace(/ \(Bot\)$/, '');
+      return {
+        id: pid,
+        name: cleanName,
+        wasBot,
+        isHost,
+        clientId: isHost ? hostClientId : meta.clientId || null,
+        peerId: connectedPeerId,
+      };
+    });
+
+    this.mpHumans = this.mpRecoverySeats
+      .filter((s) => !s.wasBot && s.peerId)
+      .map((s) => ({
+        peerId: s.peerId,
+        clientId: s.clientId || null,
+        name: s.name,
+        colorId: s.id,
+        isHost: s.isHost,
+      }));
+
+    this._cancelBot();
+    this._stopTurnTimer();
+    this._clearFeedHoverHighlight();
+    this._clearLiveTrade();
+    this.app.cardStage?.closeInspect({ skipReturnAnim: true });
+    this._hideAllModals();
+    this.isGameActive = false;
+    this.state = null;
+    this.app.setGameModeActive(false);
+    document.getElementById('phase-banner')?.classList.add('hidden');
+    document.getElementById('robber-alert-box')?.classList.add('is-hidden');
+    document.getElementById('hud-self-vp')?.classList.add('hidden');
+
+    this.mpRecoverySave = saved;
+    this.mpIsRecoveryLobby = true;
+    this.mpIsImportedLobby = false;
+    this.mpPendingRecoveryPeers.clear();
+    this.mpPendingMidGamePeers.clear();
+    this.mpCapacity = this.mpRecoverySeats.length;
+    this.mpView = 'lobby';
+    this.mpGuestInfo = null;
+    this.setupPlayTab = 'online';
+
+    this._renderSetupModal();
+    document.getElementById('modal-setup')?.classList.remove('hidden');
+    this._mpBroadcastLobby();
+    applyDOMTranslations();
   }
 
   _mpHandleHostReceive(msg, peerId) {
@@ -2160,8 +2850,10 @@ export class GameController {
     if (msg.t === 'hello') {
       const existing = this.mpHumans.find((h) => h.peerId === peerId);
       const cleanName = sanitizePlayerName(msg.name, t('defaultPlayerName'));
+      const recClientId = msg.reconnectClientId || msg.clientId || null;
       if (existing) {
         existing.name = cleanName;
+        if (recClientId) existing.clientId = recClientId;
         if (this.mpView === 'lobby') {
           this._renderSetupModal();
           this._mpBroadcastLobby(peerId);
@@ -2170,6 +2862,82 @@ export class GameController {
         }
         return;
       }
+
+      if (this.mpView === 'lobby' && this.mpIsRecoveryLobby && this.mpRecoverySeats.length > 0) {
+        const claimed = this.mpRecoverySeats.find((s) => s.peerId === peerId);
+        if (claimed || this.mpPendingRecoveryPeers?.has(peerId)) {
+          this._mpBroadcastLobby(peerId);
+          return;
+        }
+        const hasOpenHumanSeat = this.mpRecoverySeats.some((s) => !s.wasBot && !s.isHost && !s.peerId);
+        if (!hasOpenHumanSeat) {
+          this.net.sendReject(peerId, 'full');
+          return;
+        }
+        this.mpPendingRecoveryPeers.set(peerId, { peerId, clientId: recClientId, name: cleanName });
+        this._mpBroadcastLobby(peerId);
+        return;
+      }
+
+      // Laufende Partie: bekannten/getrennten Gast nahtlos wieder auf seinen Sitz lassen oder Sitzwahl anbieten
+      if (this.mpView !== 'lobby' && this.isOnline && this.isGameActive && this.state) {
+        const hasBotOrWaiting = (this.state.playerOrder || []).some(
+          (pid) =>
+            pid !== this.localPlayerId &&
+            (this.state.players?.[pid]?.isBot || this.mpPendingDisconnects.some((d) => d.colorId === pid))
+        );
+        if (!hasBotOrWaiting) {
+          this.net.sendReject(peerId, 'started');
+          return;
+        }
+        const seatColorId = this._mpMatchMidGameSeat(recClientId, msg.preferColorId, cleanName);
+        if (!seatColorId || !this.state.players?.[seatColorId]) {
+          // Unbekannter Browser / manuelle Code-Eingabe: Gast wählen lassen, wer er war
+          this.mpPendingMidGamePeers.set(peerId, { peerId, clientId: recClientId, name: cleanName });
+          const hasFormerHumanOpen = (this.state.playerOrder || []).some((pid) => {
+            if (pid === this.localPlayerId || this.mpColorToPeer.has(pid)) return false;
+            const p = this.state.players?.[pid];
+            const isDisc = this.mpPendingDisconnects.some((d) => d.colorId === pid);
+            const wasHuman = !this.mpSeatClients?.[pid]?.isBot;
+            return isDisc || (Boolean(p?.isBot) && wasHuman);
+          });
+          const midSeats = (this.state.playerOrder || []).map((pid) => {
+            const p = this.state.players[pid];
+            const isHost = pid === this.localPlayerId;
+            const isDisc = this.mpPendingDisconnects.some((d) => d.colorId === pid);
+            const wasRealBot = !isHost && !isDisc && Boolean(p?.isBot) && this.mpSeatClients?.[pid]?.isBot === true;
+            const isOpenSeat =
+              !isHost &&
+              !this.mpColorToPeer.has(pid) &&
+              (isDisc || (Boolean(p?.isBot) && (!hasFormerHumanOpen || !wasRealBot)));
+            return {
+              id: pid,
+              name: p?.name || tColor(pid),
+              isBot: Boolean(wasRealBot && hasFormerHumanOpen),
+              isHost,
+              peerId: isHost ? this.net.selfId : this.mpColorToPeer.get(pid) || null,
+              waiting: isOpenSeat,
+            };
+          });
+          this.net.broadcastState(
+            {
+              kind: 'pick_midgame_seat',
+              roomCode: this.mpRoomCode,
+              isPublic: this.mpIsPublic,
+              isRecoveryLobby: true,
+              allowSwitch: false,
+              capacity: midSeats.length,
+              modeKey: this.state.modeKey,
+              seats: midSeats,
+            },
+            peerId
+          );
+          return;
+        }
+        this._mpAttachMidGamePeerToSeat(peerId, seatColorId, recClientId, cleanName);
+        return;
+      }
+
       if (this.mpView !== 'lobby') {
         this.net.sendReject(peerId, 'started');
         return;
@@ -2181,7 +2949,53 @@ export class GameController {
       }
       const used = new Set(this.mpHumans.map((h) => h.colorId));
       const nextColor = COLOR_ORDER.find((c) => !used.has(c)) || 'weiss';
-      this.mpHumans.push({ peerId, name: cleanName, colorId: nextColor, isHost: false });
+      this.mpHumans.push({ peerId, clientId: recClientId, name: cleanName, colorId: nextColor, isHost: false });
+      this._renderSetupModal();
+      this._mpBroadcastLobby();
+      return;
+    }
+
+    if (msg.t === 'claim_seat' && this.mpView !== 'lobby' && this.isOnline && this.isGameActive && this.state) {
+      const pid = msg.colorId;
+      const p = this.state.players?.[pid];
+      const canTake =
+        p &&
+        pid !== this.localPlayerId &&
+        !this.mpColorToPeer.has(pid) &&
+        (Boolean(p.isBot) || this.mpPendingDisconnects.some((d) => d.colorId === pid));
+      if (!canTake) return;
+      const pending = this.mpPendingMidGamePeers.get(peerId);
+      this.mpPendingMidGamePeers.delete(peerId);
+      this._mpAttachMidGamePeerToSeat(
+        peerId,
+        pid,
+        pending?.clientId || msg.clientId || null,
+        p.name.replace(/ \(Bot\)$/, '')
+      );
+      return;
+    }
+
+    if (msg.t === 'claim_seat' && this.mpView === 'lobby' && this.mpIsRecoveryLobby) {
+      const target = this.mpRecoverySeats.find((s) => s.id === msg.colorId && !s.wasBot && !s.isHost);
+      if (!target || (target.peerId && target.peerId !== peerId)) {
+        this._mpBroadcastLobby(peerId);
+        return;
+      }
+      for (const s of this.mpRecoverySeats) {
+        if (s.peerId === peerId) s.peerId = null;
+      }
+      const pending = this.mpPendingRecoveryPeers.get(peerId);
+      target.peerId = peerId;
+      if (pending?.clientId || msg.clientId) target.clientId = pending?.clientId || msg.clientId;
+      this.mpPendingRecoveryPeers.delete(peerId);
+      this.mpHumans = this.mpHumans.filter((h) => h.colorId !== target.id && h.peerId !== peerId);
+      this.mpHumans.push({
+        peerId,
+        clientId: target.clientId || null,
+        name: target.name,
+        colorId: target.id,
+        isHost: false,
+      });
       this._renderSetupModal();
       this._mpBroadcastLobby();
       return;
@@ -2193,11 +3007,15 @@ export class GameController {
     const activeId = getActivePlayerId(this.state);
 
     if (msg.act === 'discard') {
-      const head = this.state.discardQueue?.[0];
-      if (this.state.phase !== 'discard' || !head || head.playerId !== actorPid) return;
+      const req = this.state.discardQueue?.find((d) => d.playerId === actorPid);
+      if (this.state.phase !== 'discard' || !req) return;
       const res = performDiscard(this.state, actorPid, msg.plan);
-      if (!res.ok) return;
+      if (!res.ok) {
+        this._mpBroadcastGameState(null, peerId);
+        return;
+      }
       this.app.cardStage?.animateSpendToBank(actorPid, msg.plan, this.state);
+      this._pushEventToTurnFeed({ kind: 'discard', pid: actorPid, plan: msg.plan });
       this._mpBroadcastGameState({ kind: 'discard', pid: actorPid, plan: msg.plan });
       this._processDiscardQueue();
       return;
@@ -2229,7 +3047,7 @@ export class GameController {
       return;
     }
 
-    if (actorPid !== activeId) return;
+    if (this.state.phase === 'discard' || actorPid !== activeId) return;
 
     if (msg.act === 'dice_shake') {
       if (this.state.phase !== 'roll' && this.state.phase !== 'determine_starter') return;
@@ -2279,7 +3097,9 @@ export class GameController {
 
   async _mpHandleGuestState(msg) {
     if (!msg || this.isNetHost) return;
-    if (msg.kind === 'lobby') {
+    if (msg.kind === 'lobby' || msg.kind === 'pick_midgame_seat') {
+      this.mpPendingDisconnects = [];
+      document.getElementById('modal-mp-disconnect')?.classList.add('hidden');
       const wasActive = this.isGameActive;
       if (wasActive) {
         this._cancelBot();
@@ -2291,12 +3111,22 @@ export class GameController {
         this.state = null;
         this.app.setGameModeActive(false);
         document.getElementById('phase-banner')?.classList.add('hidden');
+        document.getElementById('robber-alert-box')?.classList.add('is-hidden');
       }
       this.isOnline = true;
       this.mpRoomCode = msg.roomCode || this.mpRoomCode;
       this.mpIsPublic = Boolean(msg.isPublic);
       this.mpCapacity = msg.capacity || 4;
       this.setupDraft.modeKey = msg.modeKey || '3-4';
+      if (msg.allowRoadThroughSettlements !== undefined) {
+        this.setupDraft.allowRoadThroughSettlements = Boolean(msg.allowRoadThroughSettlements);
+      }
+      if (msg.noSplitLongestRoad !== undefined) {
+        this.setupDraft.noSplitLongestRoad = Boolean(msg.noSplitLongestRoad);
+      }
+      if (msg.fullTurnHistory !== undefined) {
+        this.setupDraft.fullTurnHistory = Boolean(msg.fullTurnHistory);
+      }
       if (msg.botDifficulty) this.setupDraft.botDifficulty = msg.botDifficulty;
       this.mpGuestInfo = msg;
       this.setupPlayTab = 'online';
@@ -2315,6 +3145,8 @@ export class GameController {
       }
       this._cancelBot();
       this._stopTurnTimer();
+      document.getElementById('phase-banner')?.classList.add('hidden');
+      document.getElementById('robber-alert-box')?.classList.add('is-hidden');
       this._clearLiveTrade();
       this.closeSetupModal();
       this._hideAllModals();
@@ -2334,30 +3166,48 @@ export class GameController {
 
       this.state = deserializeGameState(msg.state);
       this.state.modeData = this.app.getModeData();
-      this.isIntroAnimating = true;
-      this.isGameActive = true;
-      this.isRollingDice = false;
-      this.isRevealingTokens = false;
-      this._diceHoldUntil = 0;
-    this._diceEnlargeWaitUntil = 0;
-    clearTimeout(this._diceEnlargeTimer);
-      this._starterBannerHold = null;
-      this._visualTurnPid = null;
+      const hasExistingBoardState =
+        this.state.roads.size > 0 || this.state.settlements.size > 0 || this.state.turnNumber > 1 || this.state.phase !== 'determine_starter';
 
-      this.app.shuffleIsland(false, {
-        boardConfig: msg.boardConfig,
-        animateIntro: true,
-        hideTokens: this.state.hideTokensInFounding,
-        onIntroComplete: () => {
-          if (!this.isGameActive || !this.state) return;
-          this.isIntroAnimating = false;
-          this._syncToolForPhase();
-          this.renderAll();
-        },
-      });
+      if (hasExistingBoardState) {
+        this.isIntroAnimating = false;
+        this.isGameActive = true;
+        this.isRollingDice = false;
+        this.isRevealingTokens = false;
+        this._diceHoldUntil = 0;
+        this._diceEnlargeWaitUntil = 0;
+        clearTimeout(this._diceEnlargeTimer);
+        this._starterBannerHold = null;
+        this._visualTurnPid = null;
+
+        this._hydrateBoardFromState(msg.boardConfig, this.state);
+      } else {
+        this.isIntroAnimating = true;
+        this.isGameActive = true;
+        this.isRollingDice = false;
+        this.isRevealingTokens = false;
+        this._diceHoldUntil = 0;
+        this._diceEnlargeWaitUntil = 0;
+        clearTimeout(this._diceEnlargeTimer);
+        this._starterBannerHold = null;
+        this._visualTurnPid = null;
+
+        this.app.shuffleIsland(false, {
+          boardConfig: msg.boardConfig,
+          animateIntro: true,
+          hideTokens: this.state.hideTokensInFounding,
+          onIntroComplete: () => {
+            if (!this.isGameActive || !this.state) return;
+            this.isIntroAnimating = false;
+            this._syncToolForPhase();
+            this.renderAll();
+          },
+        });
+      }
 
       this.app.setGameModeActive(true);
       if (this.diceEngine) this.diceEngine.resetBoard([3, 4]);
+      this._saveGuestSession();
       this._syncToolForPhase();
       this.renderAll();
       if (!this.app.camMovedSinceReset) {
@@ -2379,6 +3229,11 @@ export class GameController {
       }
       this.state = deserializeGameState(msg.state);
       this.state.modeData = this.app.getModeData();
+      if (this.state.phase === 'gameover') {
+        this._clearSavedGuestSession();
+      } else {
+        this._saveGuestSession();
+      }
       if (msg.ev) this._mpApplyRemoteEvent(msg.ev);
       if (msg.liveTrade !== undefined) {
         this._mpApplyGuestLiveTrade(msg.liveTrade);
@@ -2391,14 +3246,20 @@ export class GameController {
 
   _mpSyncGuestPrompts() {
     if (!this.isOnline || this.isNetHost || !this.state) return;
-    // 1. Discard prompt
+    // 1. Discard prompt (parallel for all affected online guests)
     const discardEl = document.getElementById('modal-discard');
-    const needLocalDiscard =
-      this.state.phase === 'discard' &&
-      this.state.discardQueue?.[0]?.playerId === this.localPlayerId;
+    const localDiscard = this._getLocalDiscardEntry();
+    const discardKey = localDiscard ? this._getDiscardSubmitKey(localDiscard) : null;
+    if (!localDiscard) {
+      this._submittedDiscardKey = null;
+    }
+    const canShowDicePrompts = !this.isRollingDice && performance.now() >= this._diceHoldUntil;
+    const needLocalDiscard = Boolean(
+      localDiscard && canShowDicePrompts && this._submittedDiscardKey !== discardKey
+    );
     if (needLocalDiscard) {
       if (discardEl?.classList.contains('hidden')) {
-        this.openDiscardModal(this.state.discardQueue[0].playerId, this.state.discardQueue[0].required);
+        this.openDiscardModal(localDiscard.playerId, localDiscard.required);
       }
     } else {
       discardEl?.classList.add('hidden');
@@ -2463,7 +3324,15 @@ export class GameController {
       cs?.animateStealCard(ev.victimId, ev.thiefId, ev.resKey, this.state);
       playToneChime([587, 784], 0.12, 0.06);
     } else if (ev.kind === 'discard') {
-      cs?.animateSpendToBank(ev.pid, ev.plan, this.state);
+      if (ev.pid && ev.pid !== this.localPlayerId) {
+        cs?.animateSpendToBank(ev.pid, ev.plan, this.state);
+      }
+    } else if (ev.kind === 'discard_batch') {
+      for (const item of ev.items || []) {
+        if (item?.pid && item.pid !== this.localPlayerId) {
+          cs?.animateSpendToBank(item.pid, item.plan, this.state);
+        }
+      }
     } else if (ev.kind === 'buy_dev') {
       playToneChime([523, 698], 0.14, 0.06);
       cs?.animateBuyDevCard(ev.pid, ev.card, BUILD_COSTS.devCard, this.state);
@@ -2581,6 +3450,38 @@ export class GameController {
   }
 
   _mpHandleRemoteFx(fx) {
+    if (fx?.fx === 'room_deleted' && this.isOnline && !this.isNetHost) {
+      if (!fx.roomCode || fx.roomCode === this.mpRoomCode) {
+        this._clearSavedGuestSession(fx.roomCode || this.mpRoomCode);
+        this._mpLeaveRoom();
+        this.isGameActive = false;
+        this.state = null;
+        this.app.setGameModeActive(false);
+        this._hideAllModals();
+        document.getElementById('phase-banner')?.classList.add('hidden');
+        document.getElementById('robber-alert-box')?.classList.add('is-hidden');
+        document.getElementById('hud-self-vp')?.classList.add('hidden');
+        this.setupPlayTab = 'home';
+        this.mpView = null;
+        this.openSetupModal();
+        const stEl = document.getElementById('setup-resume-status');
+        if (stEl) {
+          stEl.textContent = t('mpRoomDeletedNotice');
+          stEl.classList.add('is-error');
+        }
+      }
+      return;
+    }
+    if (fx.fx === 'disconnect_pause' && this.isOnline && !this.isNetHost && this.isGameActive) {
+      this.mpPendingDisconnects = [{ colorId: fx.colorId, name: fx.name || tColor(fx.colorId), hex: fx.hex }];
+      this._renderMpDisconnectModal(true);
+      return;
+    }
+    if (fx.fx === 'disconnect_resume' && this.isOnline && !this.isNetHost) {
+      this.mpPendingDisconnects = [];
+      document.getElementById('modal-mp-disconnect')?.classList.add('hidden');
+      return;
+    }
     if (!this.isOnline || this.isNetHost || !this.isGameActive || !fx) return;
     if (fx.fx === 'trade_sync') {
       this._mpApplyGuestLiveTrade(fx.liveTrade);
@@ -2599,9 +3500,9 @@ export class GameController {
       this.app.cardStage?.syncState(this.state, this.getVisualActivePlayerId());
       this._syncDiceStage();
       if (this.diceEngine.mode === 'interactive_cup') {
-        this.diceEngine.throwCup(null, fx.seed);
+        this.diceEngine.throwCup(null, fx.seed, fx.targetValues || null);
       } else {
-        this.diceEngine.quickRoll([false, false], fx.shakeDuration || 0.44, null, fx.seed);
+        this.diceEngine.quickRoll([false, false], fx.shakeDuration || 0.44, null, fx.seed, fx.targetValues || null);
       }
       return;
     }
@@ -2619,6 +3520,13 @@ export class GameController {
       this._visualTurnPid = fx.visualTurnPid || fx.rollerId || null;
       this._starterBannerHold = fx.starterHold || null;
       if (fx.isStarter) {
+        if (fx.sum != null) {
+          const r = fx.starterRound || 1;
+          this._pushTurnFeed(fx.rollerId, t('feedRolled', { sum: fx.sum }), {
+            turnKey: `starter:${r}:${fx.rollerId}`,
+            roundLabel: r > 1 ? t('feedRoundTie', { round: r }) : t('feedRoundStarter'),
+          });
+        }
         if (fx.stage === 'winner') playToneChime([523, 659, 784], 0.15, 0.07);
         else if (fx.stage === 'tiebreaker') playToneChime([440, 440], 0.12, 0.06);
         else playToneChime([523], 0.1, 0.05);
@@ -2734,10 +3642,25 @@ export class GameController {
     return this.state ? getActivePlayerId(this.state) : null;
   }
 
+  _rollDieFace() {
+    if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+      const buf = new Uint32Array(1);
+      const limit = Math.floor(0x100000000 / 6) * 6;
+      let val = 0;
+      do {
+        crypto.getRandomValues(buf);
+        val = buf[0];
+      } while (val >= limit);
+      return (val % 6) + 1;
+    }
+    return Math.floor(Math.random() * 6) + 1;
+  }
+
   _executePhysicsRoll(shakeDuration = 0.44) {
     if (!this.diceEngine || this.isRollingDice) return;
     const seq = this._matchSeq;
     const seed = (Math.random() * 0xffffffff) >>> 0;
+    const targetValues = [this._rollDieFace(), this._rollDieFace()];
     const rollerId = getActivePlayerId(this.state);
     const isStarterStart = this.state.phase === 'determine_starter';
 
@@ -2752,6 +3675,7 @@ export class GameController {
         fx: 'dice_roll_start',
         seed,
         shakeDuration,
+        targetValues,
         isStarter: isStarterStart,
         rollerId,
       });
@@ -2760,8 +3684,8 @@ export class GameController {
     const handleSettled = (values) => {
       this.isRollingDice = false;
       if (!this.isGameActive || !this.state || seq !== this._matchSeq) return;
-      const d1 = values[0] || 1;
-      const d2 = values[1] || 1;
+      const d1 = targetValues[0] || values[0] || 1;
+      const d2 = targetValues[1] || values[1] || 1;
 
       const curRollerId = getActivePlayerId(this.state);
       const isStarter = this.state.phase === 'determine_starter';
@@ -2785,7 +3709,10 @@ export class GameController {
         };
         // Keep previous roller marked while their dice settle/display until next player actually gets roll button / rolls!
         this._visualTurnPid = curRollerId;
-        this._pushTurnFeed(curRollerId, t('feedRolled', { sum: sr.sum }));
+        this._pushTurnFeed(curRollerId, t('feedRolled', { sum: sr.sum }), {
+          turnKey: `starter:${prevRound}:${curRollerId}`,
+          roundLabel: prevRound > 1 ? t('feedRoundTie', { round: prevRound }) : t('feedRoundStarter'),
+        });
         if (sr.stage === 'winner') {
           playToneChime([523, 659, 784], 0.15, 0.07);
         } else if (sr.stage === 'tiebreaker') {
@@ -2799,6 +3726,8 @@ export class GameController {
             fx: 'dice_roll_result',
             rollerId: curRollerId,
             isStarter: true,
+            sum: sr.sum,
+            starterRound: prevRound,
             stage: sr.stage,
             holdMs,
             snapshot: snap,
@@ -2890,9 +3819,9 @@ export class GameController {
     };
 
     if (this.diceEngine.mode === 'interactive_cup') {
-      this.diceEngine.throwCup(handleSettled, seed);
+      this.diceEngine.throwCup(handleSettled, seed, targetValues);
     } else {
-      this.diceEngine.quickRoll([false, false], shakeDuration, handleSettled, seed);
+      this.diceEngine.quickRoll([false, false], shakeDuration, handleSettled, seed, targetValues);
     }
   }
 
@@ -2937,6 +3866,9 @@ export class GameController {
         (!this.isOnline || active.id === this.localPlayerId)
     );
     actionsEl.classList.toggle('hidden', !showHumanButtons);
+    if (this.diceEngine) {
+      this.diceEngine.setInteractiveEnabled(showHumanButtons);
+    }
 
     if (showHumanButtons) {
       const cupOpen = this.diceEngine && this.diceEngine.mode === 'interactive_cup';
@@ -3026,29 +3958,39 @@ export class GameController {
   _processDiscardQueue() {
     if (!this.state || (this.state.phase !== 'discard' && this.state.phase !== 'robber_move')) return;
     if (this.isOnline && !this.isNetHost) return;
-    while (this.state.phase === 'discard' && this.state.discardQueue.length > 0) {
-      const head = this.state.discardQueue[0];
-      const p = this.state.players[head.playerId];
-      if (p.isBot) {
-        const plan = chooseBotDiscard(this.state, p.id, head.required);
-        performDiscard(this.state, p.id, plan);
-        this.app.cardStage?.animateSpendToBank(p.id, plan, this.state);
-        if (this.isOnline && this.isNetHost) {
-          this._mpBroadcastGameState({ kind: 'discard', pid: p.id, plan });
+
+    const botDiscards = [];
+    if (this.state.phase === 'discard' && Array.isArray(this.state.discardQueue)) {
+      const botEntries = this.state.discardQueue.filter((d) => this.state.players[d.playerId]?.isBot);
+      for (const entry of botEntries) {
+        if (this.state.phase !== 'discard') break;
+        const plan = chooseBotDiscard(this.state, entry.playerId, entry.required);
+        const res = performDiscard(this.state, entry.playerId, plan);
+        if (res.ok) {
+          this.app.cardStage?.animateSpendToBank(entry.playerId, plan, this.state);
+          this._pushEventToTurnFeed({ kind: 'discard', pid: entry.playerId, plan });
+          botDiscards.push({ pid: entry.playerId, plan });
         }
-      } else {
-        if (!this.isOnline || head.playerId === this.localPlayerId) {
-          this.openDiscardModal(head.playerId, head.required);
-        } else {
-          this._mpBroadcastGameState();
-        }
-        this.renderAll();
-        return;
       }
     }
-    if (this.isOnline && this.isNetHost) {
-      this._mpBroadcastGameState();
+
+    if (this.isOnline && this.isNetHost && botDiscards.length > 0) {
+      const ev =
+        botDiscards.length === 1
+          ? { kind: 'discard', pid: botDiscards[0].pid, plan: botDiscards[0].plan }
+          : { kind: 'discard_batch', items: botDiscards };
+      this._mpBroadcastGameState(ev);
     }
+
+    if (this.state.phase === 'discard' && this.state.discardQueue.length > 0) {
+      const localEntry = this._getLocalDiscardEntry();
+      if (localEntry && document.getElementById('modal-discard')?.classList.contains('hidden')) {
+        this.openDiscardModal(localEntry.playerId, localEntry.required);
+      }
+      this.renderAll();
+      return;
+    }
+
     this._syncToolForPhase();
     this._syncQuitButtonUI();
     this.renderAll();
@@ -3159,6 +4101,14 @@ export class GameController {
         if (stealRes.ok && stealRes.stolenResource) {
           this.app.cardStage?.animateStealCard(pid, thiefId, stealRes.stolenResource, this.state);
         }
+        if (stealRes.ok) {
+          this._pushEventToTurnFeed({
+            kind: 'steal_card',
+            victimId: pid,
+            thiefId,
+            resKey: stealRes.stolenResource || null,
+          });
+        }
         playToneChime([587, 784], 0.12, 0.06);
         this._syncToolForPhase();
         this.renderAll();
@@ -3180,10 +4130,21 @@ export class GameController {
 
   // --- Inline Tabletop Trade & Visual Opponent Trade Pop-Up ------------------
 
+  _canQuickTradeFromHand() {
+    if (!this.isGameActive || !this.state || this.state.phase !== 'main') return false;
+    if (!this._isLocalHumanTurn() || this.liveTrade || this._isCardAnimBusy()) return false;
+    const blockingIds = ['modal-discard', 'modal-steal', 'modal-dev', 'modal-dev-pick', 'modal-setup', 'modal-settings', 'modal-gameover', 'trade-proposal-popup'];
+    for (const id of blockingIds) {
+      const el = document.getElementById(id);
+      if (el && !el.classList.contains('hidden')) return false;
+    }
+    return true;
+  }
+
   openTradeModal(opts = {}) {
     if (!this.state || this.state.phase !== 'main') return;
     const tradeEl = document.getElementById('modal-trade');
-    if (tradeEl && !tradeEl.classList.contains('hidden') && !opts.recipientId && !opts.getRes && !this.liveTrade) {
+    if (tradeEl && !tradeEl.classList.contains('hidden') && !opts.recipientId && !opts.getRes && !opts.offerRes && !this.liveTrade) {
       this._closeTradeUI();
       return;
     }
@@ -3194,6 +4155,16 @@ export class GameController {
     if (opts.getRes && RESOURCES.includes(opts.getRes)) {
       this.playerTradeRequest[opts.getRes] = 1;
     }
+    if (opts.offerRes && RESOURCES.includes(opts.offerRes)) {
+      const pid = getTurnOwnerId(this.state);
+      const have = this.state.players[pid]?.resources[opts.offerRes] || 0;
+      if (have > 0) {
+        this.playerTradeOffer[opts.offerRes] = 1;
+        if (opts.handIdx != null) {
+          this.app.cardStage?.rememberHandCardInteraction(opts.offerRes, opts.handIdx, Boolean(opts.handWasSelected));
+        }
+      }
+    }
     this._renderTradeModal();
     tradeEl?.classList.remove('hidden');
     this._syncTradeComposeCenter();
@@ -3203,14 +4174,26 @@ export class GameController {
   _syncTradeComposeCenter() {
     if (!this.state) return;
     const pid = getTurnOwnerId(this.state);
-    const recCount =
-      this.tradeRecipientId && this.tradeRecipientId !== 'ALL'
-        ? 1
-        : Math.max(1, (this.state.playerOrder || []).filter((id) => id !== pid).length);
+    const maxRecCount = Math.max(1, (this.state.playerOrder || []).filter((id) => id !== pid).length);
     const scale = this._getUiScaleFactor();
-    const estLiveMaxH = (225 + recCount * 48) * scale;
+    const estLiveMaxH = (225 + maxRecCount * 48) * scale;
     this._pendingTradeComposeMaxH = estLiveMaxH;
     this._syncActionBoxCenter('modal-trade', { minMaxH: estLiveMaxH });
+  }
+
+  _cancelOrCloseLiveTrade() {
+    const hadLive = Boolean(this.liveTrade);
+    const isMyLive = Boolean(
+      this.liveTrade && (!this.isOnline || this.liveTrade.proposerId === this.localPlayerId)
+    );
+    if (this.isOnline && !this.isNetHost && isMyLive) {
+      this.net?.sendGuestAction({ t: 'act', act: 'trade_close' });
+    }
+    this._closeTradeUI();
+    if (this.isOnline && this.isNetHost && hadLive) {
+      this.net?.broadcastFx({ fx: 'trade_sync', liveTrade: null });
+    }
+    this.renderAll();
   }
 
   _closeTradeUI() {
@@ -3306,27 +4289,49 @@ export class GameController {
         }
       });
       cardStageBox.appendChild(cardBtn);
+      wrap.appendChild(cardStageBox);
 
-      if (cnt > 0) {
-        const badge = document.createElement('span');
-        badge.className = 'want-count-badge';
-        badge.textContent = `${cnt}×`;
-        cardStageBox.appendChild(badge);
+      const stepper = document.createElement('div');
+      stepper.className = `want-stepper${cnt > 0 ? ' is-active' : ''}`;
 
-        const minusBtn = document.createElement('button');
-        minusBtn.type = 'button';
-        minusBtn.className = 'want-minus-btn';
-        minusBtn.textContent = '−';
-        minusBtn.title = t('tradeRequestSubTitle', { label: rLabel });
-        minusBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
+      const minusBtn = document.createElement('button');
+      minusBtn.type = 'button';
+      minusBtn.className = 'want-step-btn want-step-minus';
+      minusBtn.innerHTML =
+        '<svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="M2.5 6h7"/></svg>';
+      minusBtn.disabled = cnt <= 0;
+      minusBtn.title = t('tradeRequestSubTitle', { label: rLabel });
+      minusBtn.setAttribute('aria-label', t('tradeRequestSubTitle', { label: rLabel }));
+      minusBtn.addEventListener('click', () => {
+        if ((this.playerTradeRequest[r] || 0) > 0) {
           this.playerTradeRequest[r] = Math.max(0, (this.playerTradeRequest[r] || 0) - 1);
           this._renderTradeModal();
-        });
-        cardStageBox.appendChild(minusBtn);
-      }
+        }
+      });
 
-      wrap.appendChild(cardStageBox);
+      const countSpan = document.createElement('span');
+      countSpan.className = `want-step-count${cnt > 0 ? ' is-nonzero' : ''}`;
+      countSpan.textContent = String(cnt);
+
+      const plusBtn = document.createElement('button');
+      plusBtn.type = 'button';
+      plusBtn.className = 'want-step-btn want-step-plus';
+      plusBtn.innerHTML =
+        '<svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="M6 2.5v7M2.5 6h7"/></svg>';
+      plusBtn.disabled = cnt >= 8;
+      plusBtn.title = t('tradeRequestAddTitle', { label: rLabel });
+      plusBtn.setAttribute('aria-label', t('tradeRequestAddTitle', { label: rLabel }));
+      plusBtn.addEventListener('click', () => {
+        if ((this.playerTradeRequest[r] || 0) < 8) {
+          this.playerTradeRequest[r] = (this.playerTradeRequest[r] || 0) + 1;
+          this._renderTradeModal();
+        }
+      });
+
+      stepper.appendChild(minusBtn);
+      stepper.appendChild(countSpan);
+      stepper.appendChild(plusBtn);
+      wrap.appendChild(stepper);
 
       if (rates[r] === 2) {
         const rateRow = document.createElement('div');
@@ -3626,7 +4631,6 @@ export class GameController {
     if (titleEl) {
       titleEl.innerHTML = t('tradePopupFromHtml', { hex: proposer.hex, name: proposer.name });
     }
-    document.getElementById('btn-cancel-live-trade')?.classList.add('hidden');
 
     const singleTarget = lt.recipients.length === 1 ? this.state.players[lt.recipients[0]] : null;
     const acceptedPartner = lt.acceptedBy ? this.state.players[lt.acceptedBy] : null;
@@ -3680,8 +4684,12 @@ export class GameController {
       !lt.isSandboxPreview &&
       (!this.isOnline || lt.proposerId === this.localPlayerId);
     const canEditTrade = lt.finished && !lt.succeeded && isMyProposal;
+    const canCancelOrClose = isMyProposal && (!lt.finished || !lt.succeeded);
     editBtn?.classList.toggle('hidden', !canEditTrade);
-    cancelBtn?.classList.toggle('hidden', !canEditTrade);
+    if (cancelBtn) {
+      cancelBtn.classList.toggle('hidden', !canCancelOrClose);
+      cancelBtn.textContent = !lt.finished ? t('tradeCancelBtn') : t('tradeCloseBtn');
+    }
 
     const remMs = lt.finished ? 0 : Math.max(0, lt.deadline - performance.now());
     this._updateLiveTradeTimerOnly(remMs);
@@ -4128,6 +5136,7 @@ export class GameController {
 
   _maybeRunBotTurn(delayMs = BOT_TIMING.TURN_START) {
     if (!this.isGameActive || !this.state || this.isIntroAnimating || this.isRevealingTokens || this.state.phase === 'gameover') return;
+    if (this.mpPendingDisconnects?.length > 0) return;
     if (this.isOnline && !this.isNetHost) return;
     const active = getActivePlayer(this.state);
     if (!active || !active.isBot) return;
@@ -4256,7 +5265,13 @@ export class GameController {
       const res = performMoveRobber(this.state, pid, hx);
       if (res.ok) {
         this.app.animateMoveRobber(hx);
-        const mvEv = { kind: 'move_robber', pid, hexId: hx, autoStolen: res.autoStolen || null };
+        const mvEv = {
+          kind: 'move_robber',
+          pid,
+          hexId: hx,
+          fromHexId: res.prevHexId ?? null,
+          autoStolen: res.autoStolen || null,
+        };
         this._pushEventToTurnFeed(mvEv);
         if (res.autoStolen?.stolenResource) {
           this.app.cardStage?.animateStealCard(res.autoStolen.victimId, pid, res.autoStolen.stolenResource, this.state);
@@ -4490,7 +5505,7 @@ export class GameController {
       this._stopTurnTimer();
       return;
     }
-    if (this.state.phase === 'discard') {
+    if (this.state.phase === 'discard' || this.mpPendingDisconnects?.length > 0) {
       if (this._turnTimerDeadline > 0) {
         this._turnTimerPausedMsLeft = Math.max(0, this._turnTimerDeadline - performance.now());
         this._turnTimerPausedKey = this._turnTimerKey;
@@ -4563,9 +5578,12 @@ export class GameController {
     if (phase === 'discard' && this.state.discardQueue.length > 0) {
       const head = this.state.discardQueue[0];
       const plan = chooseBotDiscard(this.state, head.playerId, head.required);
-      performDiscard(this.state, head.playerId, plan);
+      const discRes = performDiscard(this.state, head.playerId, plan);
       this.app.cardStage?.setDiscardSelection(emptyHand(), false);
       this.app.cardStage?.animateSpendToBank(head.playerId, plan, this.state);
+      if (discRes.ok) {
+        this._pushEventToTurnFeed({ kind: 'discard', pid: head.playerId, plan });
+      }
       document.getElementById('modal-discard')?.classList.add('hidden');
       if (this.isOnline && this.isNetHost) {
         this._mpBroadcastGameState({ kind: 'discard', pid: head.playerId, plan });
@@ -4598,6 +5616,7 @@ export class GameController {
         timeoutEv = { kind: 'place_road', pid: activeId, id: eid, isFounding: true, isFree: false, revealTokens: Boolean(res.revealTokens) };
       }
       if (res.revealTokens) {
+        if (timeoutEv) this._pushEventToTurnFeed(timeoutEv);
         if (this.isOnline && this.isNetHost) this._mpBroadcastGameState(timeoutEv);
         this._triggerTokenRevealCascade();
         return;
@@ -4610,8 +5629,15 @@ export class GameController {
         if (res.autoStolen?.stolenResource) {
           cs?.animateStealCard(res.autoStolen.victimId, activeId, res.autoStolen.stolenResource, this.state);
         }
-        timeoutEv = { kind: 'move_robber', pid: activeId, hexId: hx, autoStolen: res.autoStolen || null };
+        timeoutEv = {
+          kind: 'move_robber',
+          pid: activeId,
+          hexId: hx,
+          fromHexId: res.prevHexId ?? null,
+          autoStolen: res.autoStolen || null,
+        };
         if (this.state.phase === 'robber_steal' && res.targets.length >= 2) {
+          this._pushEventToTurnFeed(timeoutEv);
           if (this.isOnline && this.isNetHost) this._mpBroadcastGameState(timeoutEv);
           timeoutEv = null;
           const victim = chooseBotStealVictim(this.state, activeId, res.targets);
@@ -4662,6 +5688,9 @@ export class GameController {
       this._holdDiceEnlarge(1000);
     }
     const awards = this._checkAwardChanges(prevRoad, prevArmy);
+    if (timeoutEv) {
+      this._pushEventToTurnFeed(timeoutEv);
+    }
 
     this._syncToolForPhase();
     this._syncQuitButtonUI();
@@ -4674,8 +5703,38 @@ export class GameController {
   }
 
   _renderPhaseBanner() {
+    const activePlayer = this.state ? getActivePlayer(this.state) : null;
+    const isDiceExpanded = Boolean(
+      this.isRollingDice ||
+        performance.now() < this._diceHoldUntil ||
+        performance.now() < (this._diceEnlargeWaitUntil || 0)
+    );
+    const showRobberAlert = Boolean(
+      this.isGameActive &&
+        this.state &&
+        this.state.phase === 'robber_move' &&
+        !this.isIntroAnimating &&
+        !this.isRevealingTokens &&
+        !isDiceExpanded &&
+        activePlayer &&
+        !activePlayer.isBot &&
+        (!this.isOnline || activePlayer.id === this.localPlayerId)
+    );
+
+    const robberAlertEl = document.getElementById('robber-alert-box');
+    if (robberAlertEl) {
+      if (showRobberAlert) {
+        const textEl = robberAlertEl.querySelector('.robber-alert-text');
+        if (textEl) textEl.textContent = t('robberMoveHint');
+        robberAlertEl.classList.remove('is-hidden');
+      } else {
+        robberAlertEl.classList.add('is-hidden');
+      }
+    }
+
     const timerEl = document.getElementById('turn-timer-box');
     const showTimer =
+      !showRobberAlert &&
       this.isGameActive &&
       this.state &&
       this.state.phase !== 'gameover' &&
@@ -4701,7 +5760,7 @@ export class GameController {
     }
 
     const visId = this.getVisualActivePlayerId();
-    const active = (visId && this.state.players[visId]) || getActivePlayer(this.state);
+    const active = (visId && this.state.players[visId]) || activePlayer;
     const activeHint = this.state.phase === 'robber_move' ? (this._robberHint || this._hoverRobberHint) : '';
 
     if (!activeHint) {
@@ -4715,7 +5774,9 @@ export class GameController {
   }
 
   _resetTurnFeed() {
+    this._clearFeedHoverHighlight();
     this.turnFeedGroups = [];
+    this._turnFeedInitialScrollDone = false;
     this._renderTurnFeed();
   }
 
@@ -4729,41 +5790,94 @@ export class GameController {
     return parts.join(', ');
   }
 
-  _pushTurnFeed(pid, text, { appendToLatestSetup = false } = {}) {
+  _getCurrentTurnFeedMeta(pidOverride = null) {
+    if (!this.state) return { turnKey: null, roundLabel: '' };
+    const pid = pidOverride || getActivePlayerId(this.state);
+    const phase = this.state.phase;
+    if (this._starterBannerHold) {
+      const r = this._starterBannerHold.round || 1;
+      return {
+        turnKey: `starter:${r}:${pid}`,
+        roundLabel: r > 1 ? t('feedRoundTie', { round: r }) : t('feedRoundStarter'),
+      };
+    }
+    if (phase === 'determine_starter') {
+      const r = this.state.starterRoll?.round || 1;
+      return {
+        turnKey: `starter:${r}:${pid}`,
+        roundLabel: r > 1 ? t('feedRoundTie', { round: r }) : t('feedRoundStarter'),
+      };
+    }
+    if (phase === 'founding_settlement' || phase === 'founding_road') {
+      const step = this.state.founding?.index ?? 0;
+      const nPlayers = this.state.playerOrder?.length || 4;
+      const round = step >= nPlayers ? 2 : 1;
+      return {
+        turnKey: `founding:${step}:${pid}`,
+        roundLabel: t('feedRoundFounding', { round }),
+      };
+    }
+    if (phase === 'special_build') {
+      return {
+        turnKey: `sb:${this.state.turnNumber}:${pid}`,
+        roundLabel: t('phaseSpecialBuild'),
+      };
+    }
+    return {
+      turnKey: `t${this.state.turnNumber}:${pid}`,
+      roundLabel: t('feedRoundTurn', { turn: this.state.turnNumber }),
+    };
+  }
+
+  _getFoundingStepFeedMeta(pid, step) {
+    const nPlayers = this.state?.playerOrder?.length || 4;
+    const safeStep = Math.max(0, Number(step) || 0);
+    const round = safeStep >= nPlayers ? 2 : 1;
+    return {
+      turnKey: `founding:${safeStep}:${pid}`,
+      roundLabel: t('feedRoundFounding', { round }),
+    };
+  }
+
+  _pushTurnFeed(pid, text, { turnKey = null, roundLabel = null, target = null } = {}) {
     if (!this.state || !pid || !text) return;
     const player = this.state.players?.[pid];
     if (!player) return;
-    const isSetup = this.state.phase === 'founding_settlement' || this.state.phase === 'founding_road' || this.state.phase === 'determine_starter';
-    const turnKey = isSetup
-      ? `setup:${this.state.founding?.index ?? 0}:${this.state.starterRoll?.round ?? 1}:${pid}`
-      : `t${this.state.turnNumber}:${pid}`;
+    const meta = this._getCurrentTurnFeedMeta(pid);
+    const resolvedKey = turnKey || meta.turnKey;
+    const resolvedLabel = roundLabel ?? meta.roundLabel;
 
-    let grp = appendToLatestSetup
-      ? [...this.turnFeedGroups].reverse().find((g) => g.pid === pid && String(g.turnKey).startsWith('setup:'))
-      : this.turnFeedGroups.find((g) => g.pid === pid && g.turnKey === turnKey);
+    let grp = this.turnFeedGroups.find((g) => g.pid === pid && g.turnKey === resolvedKey);
     if (!grp) {
-      // Keep at most one (latest) turn block per player: replace this player's previous turn entry
-      this.turnFeedGroups = this.turnFeedGroups.filter((g) => g.pid !== pid);
-      grp = { turnKey, pid, name: player.name, hex: player.hex, items: [] };
+      // Ohne komplette Historie nur den jeweils letzten Zug pro Spieler behalten
+      if (!this.state.fullTurnHistory) {
+        this.turnFeedGroups = this.turnFeedGroups.filter((g) => g.pid !== pid);
+      }
+      grp = { turnKey: resolvedKey, roundLabel: resolvedLabel, pid, name: player.name, hex: player.hex, items: [] };
       this.turnFeedGroups.push(grp);
-    } else if (appendToLatestSetup) {
-      // Keep turnKey synced with current state so _renderTurnFeed marks it as the active turn if still active
-      grp.turnKey = turnKey;
+    } else if (resolvedLabel && !grp.roundLabel) {
+      grp.roundLabel = resolvedLabel;
     }
-    if (grp.items[grp.items.length - 1] !== text) {
-      grp.items.push(text);
-    }
+    grp.items.push({ text, target });
     this._renderTurnFeed();
   }
 
   _pushEventToTurnFeed(ev) {
     if (!ev || !this.state) return;
     if (ev.kind === 'place_road') {
-      this._pushTurnFeed(ev.pid, t('feedBuiltRoad'), { appendToLatestSetup: Boolean(ev.isFounding) });
+      const opts = ev.isFounding
+        ? this._getFoundingStepFeedMeta(ev.pid, (this.state.founding?.index ?? 1) - 1)
+        : {};
+      if (ev.id != null) opts.target = { kind: 'road', id: ev.id };
+      this._pushTurnFeed(ev.pid, t('feedBuiltRoad'), opts);
     } else if (ev.kind === 'place_settlement') {
-      this._pushTurnFeed(ev.pid, t('feedBuiltSettle'));
+      const opts = ev.isFounding ? this._getFoundingStepFeedMeta(ev.pid, this.state.founding?.index ?? 0) : {};
+      if (ev.id != null) opts.target = { kind: 'settlement', id: ev.id };
+      this._pushTurnFeed(ev.pid, t('feedBuiltSettle'), opts);
     } else if (ev.kind === 'upgrade_city') {
-      this._pushTurnFeed(ev.pid, t('feedBuiltCity'));
+      this._pushTurnFeed(ev.pid, t('feedBuiltCity'), {
+        target: ev.id != null ? { kind: 'city', id: ev.id } : null,
+      });
     } else if (ev.kind === 'buy_dev') {
       this._pushTurnFeed(ev.pid, t('feedBoughtDev'));
     } else if (ev.kind === 'play_dev' && ev.devType) {
@@ -4774,7 +5888,9 @@ export class GameController {
     } else if (ev.kind === 'monopoly') {
       this._pushTurnFeed(ev.pid, t('feedMonoTaken', { res: tRes(ev.resKey).label, n: ev.totalTaken || 0 }));
     } else if (ev.kind === 'move_robber') {
-      this._pushTurnFeed(ev.pid, t('feedRobberMoved'));
+      this._pushTurnFeed(ev.pid, t('feedRobberMoved'), {
+        target: ev.hexId != null ? { kind: 'robber', id: ev.hexId, fromId: ev.fromHexId ?? null } : null,
+      });
       if (ev.autoStolen?.victimId) {
         const vName = this.state.players?.[ev.autoStolen.victimId]?.name || '';
         this._pushTurnFeed(ev.pid, t('feedStoleCard', { name: vName }));
@@ -4784,6 +5900,12 @@ export class GameController {
       this._pushTurnFeed(ev.thiefId, t('feedStoleCard', { name: vName }));
     } else if (ev.kind === 'discard' && ev.pid) {
       this._pushTurnFeed(ev.pid, t('feedDiscarded', { n: totalCards(ev.plan || {}) }));
+    } else if (ev.kind === 'discard_batch') {
+      for (const item of ev.items || []) {
+        if (item?.pid) {
+          this._pushTurnFeed(item.pid, t('feedDiscarded', { n: totalCards(item.plan || {}) }));
+        }
+      }
     } else if (ev.kind === 'bank_trade') {
       this._pushTurnFeed(
         ev.pid,
@@ -4808,58 +5930,99 @@ export class GameController {
   _renderTurnFeed() {
     const panel = document.getElementById('turn-feed-panel');
     if (!panel) return;
-    if (!this.isGameActive || !this.userPrefs.showTurnFeed || !this.state) {
+    const roomHeadEl = document.getElementById('tf-room-head');
+    const roomLabelEl = document.getElementById('tf-room-label');
+    const listEl = document.getElementById('tf-feed-list');
+    const showRoomHead = Boolean(this.isGameActive && this.isOnline && this.mpRoomCode);
+    const showFeedItems = Boolean(this.isGameActive && this.userPrefs.showTurnFeed && this.state);
+
+    if (!showRoomHead && !showFeedItems) {
+      this._clearFeedHoverHighlight();
       panel.classList.add('hidden');
-      panel.innerHTML = '';
+      panel.classList.remove('has-history', 'is-room-only');
+      roomHeadEl?.classList.add('hidden');
+      if (listEl) listEl.innerHTML = '';
       return;
     }
 
-    const activePid = this.state.phase !== 'gameover' ? this.getVisualActivePlayerId() : null;
-    const isSetup =
-      this.state.phase === 'founding_settlement' ||
-      this.state.phase === 'founding_road' ||
-      this.state.phase === 'determine_starter';
-    const currentTurnKey = activePid
-      ? isSetup
-        ? `setup:${this.state.founding?.index ?? 0}:${this.state.starterRoll?.round ?? 1}:${activePid}`
-        : `t${this.state.turnNumber}:${activePid}`
-      : null;
-
-    let groups = this.turnFeedGroups.map((g) => ({ ...g, isActiveTurn: false }));
-    if (activePid && this.state.players?.[activePid]) {
-      const p = this.state.players[activePid];
-      const existingIdx = groups.findIndex((g) => g.pid === activePid && g.turnKey === currentTurnKey);
-      if (existingIdx >= 0) {
-        const [activeGrp] = groups.splice(existingIdx, 1);
-        activeGrp.isActiveTurn = true;
-        groups.push(activeGrp);
-      } else {
-        groups = groups.filter((g) => g.pid !== activePid);
-        groups.push({
-          turnKey: currentTurnKey,
-          pid: activePid,
-          name: p.name,
-          hex: p.hex,
-          items: [],
-          isActiveTurn: true,
-        });
+    if (roomHeadEl) {
+      roomHeadEl.classList.toggle('hidden', !showRoomHead);
+      if (showRoomHead && roomLabelEl) {
+        roomLabelEl.textContent = t('mpFeedRoomHeading', { code: this.mpRoomCode });
       }
     }
 
-    if (groups.length === 0) {
+    const scrollHost = listEl || panel;
+    const fullHistory = showFeedItems && Boolean(this.state?.fullTurnHistory);
+    const wasAtBottom = scrollHost.scrollHeight - scrollHost.scrollTop - scrollHost.clientHeight <= 16;
+    panel.classList.toggle('has-history', fullHistory);
+
+    let groups = [];
+    const activePid = showFeedItems && this.state.phase !== 'gameover' ? this.getVisualActivePlayerId() : null;
+    if (showFeedItems) {
+      const activeMeta = activePid ? this._getCurrentTurnFeedMeta(activePid) : { turnKey: null, roundLabel: '' };
+      const currentTurnKey = activeMeta.turnKey;
+
+      groups = this.turnFeedGroups.map((g) => ({ ...g, isActiveTurn: false }));
+      if (activePid && this.state.players?.[activePid]) {
+        const p = this.state.players[activePid];
+        const existingIdx = groups.findIndex((g) => g.pid === activePid && g.turnKey === currentTurnKey);
+        if (existingIdx >= 0) {
+          const [activeGrp] = groups.splice(existingIdx, 1);
+          activeGrp.isActiveTurn = true;
+          if (!activeGrp.roundLabel && activeMeta.roundLabel) activeGrp.roundLabel = activeMeta.roundLabel;
+          groups.push(activeGrp);
+        } else {
+          if (!fullHistory) {
+            groups = groups.filter((g) => g.pid !== activePid);
+          }
+          groups.push({
+            turnKey: currentTurnKey,
+            roundLabel: activeMeta.roundLabel,
+            pid: activePid,
+            name: p.name,
+            hex: p.hex,
+            items: [],
+            isActiveTurn: true,
+          });
+        }
+      }
+    }
+
+    if (!showRoomHead && groups.length === 0) {
+      this._clearFeedHoverHighlight();
       panel.classList.add('hidden');
-      panel.innerHTML = '';
+      panel.classList.remove('has-history', 'is-room-only');
+      if (listEl) listEl.innerHTML = '';
       return;
     }
 
     panel.classList.remove('hidden');
+    panel.classList.toggle('is-room-only', showRoomHead && groups.length === 0);
     const len = groups.length;
-    panel.innerHTML = groups
+    let activeTargetVisible = false;
+    const groupsHtml = groups
       .map((grp, idx) => {
         const isPrev = activePid ? !grp.isActiveTurn : idx < len - 1;
-        const itemLines = grp.items
-          .slice(-5)
-          .map((line) => `<div class="tf-item-line"><span class="tf-bullet">·</span><span>${line}</span></div>`);
+        const visibleItems = fullHistory ? grp.items : grp.items.slice(-5);
+        const itemLines = visibleItems.map((entry) => {
+          const line = typeof entry === 'string' ? entry : entry?.text || '';
+          const tgt = typeof entry === 'string' ? null : entry?.target || null;
+          const isHover = Boolean(
+            tgt &&
+              this._feedHoverTarget &&
+              this._feedHoverTarget.kind === tgt.kind &&
+              this._feedHoverTarget.id === tgt.id &&
+              (this._feedHoverTarget.fromId ?? null) === (tgt.fromId ?? null)
+          );
+          if (isHover) activeTargetVisible = true;
+          const hoverCls = tgt ? ` is-hoverable${isHover ? ' is-active-hover' : ''}` : '';
+          const fromAttr = tgt?.fromId != null ? ` data-feed-target-from-id="${tgt.fromId}"` : '';
+          const dataAttrs = tgt
+            ? ` data-feed-target-kind="${tgt.kind}" data-feed-target-id="${tgt.id}"${fromAttr}`
+            : '';
+          return `<div class="tf-item-line${hoverCls}"${dataAttrs}><span class="tf-bullet">·</span><span>${line}</span></div>`;
+        });
         if (grp.isActiveTurn) {
           itemLines.push(`<div class="tf-item-line tf-thinking">${t('feedThinking')}</div>`);
         }
@@ -4867,13 +6030,28 @@ export class GameController {
           <div class="tf-turn-group${isPrev ? ' is-prev' : ''}">
             <div class="tf-turn-head">
               <span class="tf-dot" style="background:${grp.hex};box-shadow:0 0 6px ${grp.hex}"></span>
-              <span>${grp.name}</span>
+              <span class="tf-turn-name">${grp.name}</span>
+              ${grp.roundLabel ? `<span class="tf-turn-tag">${grp.roundLabel}</span>` : ''}
             </div>
             <div class="tf-turn-items">${itemLines.join('')}</div>
           </div>
         `;
       })
       .join('');
+    if (listEl) {
+      listEl.innerHTML = groupsHtml;
+    } else {
+      panel.innerHTML = groupsHtml;
+    }
+
+    if (this._feedHoverTarget && !activeTargetVisible) {
+      this._clearFeedHoverHighlight();
+    }
+
+    if (wasAtBottom || !this._turnFeedInitialScrollDone) {
+      scrollHost.scrollTop = scrollHost.scrollHeight;
+      this._turnFeedInitialScrollDone = true;
+    }
   }
 
   _announceDevCardPlay(pid, devType, { isSelf = false, autoDismissSec = 2.35, releaseDeckHold = false, onDone = null } = {}) {
@@ -4942,8 +6120,16 @@ export class GameController {
           )
           .join('')}
       </div>
-      <div class="sb-win-row">
+      <div class="sb-win-row is-single">
         <button type="button" class="sb-scenario-btn is-win-btn" data-sb-scenario="${winScenario[0]}">${t(winScenario[1])}</button>
+      </div>
+      <div class="sb-win-row">
+        <button type="button" class="sb-scenario-btn" data-sb-scenario="host_lobby">${t('sbScenHostLobby')}</button>
+        <button type="button" class="sb-scenario-btn" data-sb-scenario="guest_lobby">${t('sbScenGuestLobby')}</button>
+      </div>
+      <div class="sb-win-row">
+        <button type="button" class="sb-scenario-btn" data-sb-scenario="disconnect_prompt">${t('sbScenDisconnect')}</button>
+        <button type="button" class="sb-scenario-btn" data-sb-scenario="guest_disconnect">${t('sbScenGuestDisconnect')}</button>
       </div>
     `;
     box.querySelectorAll('[data-sb-persp]').forEach((btn) => {
@@ -4985,6 +6171,7 @@ export class GameController {
       }
     }
     this.isSandboxScenarioPreview = true;
+    this._syncSandboxBoardIntoPreviewState();
     this.localPlayerId = humanId;
     if (!this.app.cardStage?.active) {
       this.app.cardStage?.setLocalPlayerId(humanId);
@@ -4994,7 +6181,110 @@ export class GameController {
     return this.state;
   }
 
+  _triggerSandboxHostLobbyPreview() {
+    this._hideAllModals();
+    this.isSandboxHostLobbyPreview = true;
+    this.isSandboxGuestLobbyPreview = false;
+    this.isOnline = false;
+    this.isNetHost = true;
+    this.mpView = 'lobby';
+    this.mpRoomCode = '482910';
+    this.mpIsPublic = false;
+    this.mpIsRecoveryLobby = true;
+    this.mpIsImportedLobby = true;
+    this.mpCapacity = 4;
+    this.mpRecoverySave = null;
+    this.mpGuestInfo = null;
+    const hostName = this._mpGetSavedPlayerName() || tColor('rot');
+    this.mpRecoverySeats = [
+      { id: 'rot', name: hostName, wasBot: false, isHost: true, peerId: 'sb_host' },
+      { id: 'blau', name: 'Max', wasBot: false, isHost: false, peerId: 'sb_p2' },
+      { id: 'gelb', name: 'Anna', wasBot: false, isHost: false, peerId: null },
+      { id: 'gruen', name: 'Tim (Bot)', wasBot: true, isHost: false, peerId: null },
+    ];
+    this.mpHumans = [
+      { peerId: 'sb_host', name: hostName, colorId: 'rot', isHost: true },
+      { peerId: 'sb_p2', name: 'Max', colorId: 'blau', isHost: false },
+    ];
+    this._renderSetupModal();
+    document.getElementById('modal-setup')?.classList.remove('hidden');
+  }
+
+  _triggerSandboxGuestLobbyPreview() {
+    this._hideAllModals();
+    this.isSandboxHostLobbyPreview = false;
+    this.isSandboxGuestLobbyPreview = true;
+    this.isOnline = false;
+    this.isNetHost = false;
+    this.mpView = 'lobby';
+    this.mpRoomCode = '482910';
+    this.mpIsPublic = false;
+    this.mpIsRecoveryLobby = true;
+    this.mpIsImportedLobby = true;
+    this.mpCapacity = 4;
+    this.mpRecoverySave = null;
+    this.mpGuestInfo = {
+      kind: 'lobby',
+      roomCode: '482910',
+      isPublic: false,
+      isRecoveryLobby: true,
+      capacity: 4,
+      modeKey: '3-4',
+      winVp: 10,
+      balancedTerrain: true,
+      seats: [
+        { id: 'rot', name: 'Lewin', isBot: false, isHost: true, peerId: 'sb_host', waiting: false },
+        { id: 'blau', name: 'Max', isBot: false, isHost: false, peerId: null, waiting: true },
+        { id: 'gelb', name: 'Anna', isBot: false, isHost: false, peerId: null, waiting: true },
+        { id: 'gruen', name: 'Tim (Bot)', isBot: true, isHost: false, peerId: null, waiting: false },
+      ],
+    };
+    this._renderSetupModal();
+    document.getElementById('modal-setup')?.classList.remove('hidden');
+  }
+
+  _exitSandboxHostLobbyPreview() {
+    if (!this.isSandboxHostLobbyPreview && !this.isSandboxGuestLobbyPreview) return;
+    this.isSandboxHostLobbyPreview = false;
+    this.isSandboxGuestLobbyPreview = false;
+    this.isSandboxDisconnectPreview = false;
+    this.isOnline = false;
+    this.isNetHost = false;
+    this.mpView = null;
+    this.mpRoomCode = null;
+    this.mpIsRecoveryLobby = false;
+    this.mpIsImportedLobby = false;
+    this.mpRecoverySave = null;
+    this.mpGuestInfo = null;
+    this.mpRecoverySeats = [];
+    this.mpHumans = [];
+    this.closeSetupModal();
+  }
+
+  _triggerSandboxDisconnectPreview(isGuestView = false) {
+    this._hideAllModals();
+    this.isSandboxDisconnectPreview = true;
+    this.mpPendingDisconnects = [{ colorId: 'gelb', name: 'Anna', hex: '#f2cd37' }];
+    this._renderMpDisconnectModal(isGuestView);
+  }
+
   _triggerSandboxScenario(kind) {
+    if (kind === 'host_lobby') {
+      this._triggerSandboxHostLobbyPreview();
+      return;
+    }
+    if (kind === 'guest_lobby') {
+      this._triggerSandboxGuestLobbyPreview();
+      return;
+    }
+    if (kind === 'disconnect_prompt') {
+      this._triggerSandboxDisconnectPreview(false);
+      return;
+    }
+    if (kind === 'guest_disconnect') {
+      this._triggerSandboxDisconnectPreview(true);
+      return;
+    }
     const state = this._ensureSandboxPreviewState();
     const cs = this.app.cardStage;
     const meId = this.localPlayerId || 'rot';
@@ -5271,6 +6561,7 @@ export class GameController {
 
   onSandboxPiecePlaced(kind, playerId) {
     if (!this.isSandboxScenarioPreview || this.isGameActive) return;
+    this._syncSandboxBoardIntoPreviewState();
     if (kind === 'road' && this._sandboxFreeRoads > 0) {
       this._sandboxFreeRoads -= 1;
       if (this._sandboxFreeRoads <= 0) {
@@ -5330,8 +6621,49 @@ export class GameController {
         totalTurnMs: (isW ? 46 : 38 + i * 9) * 1000,
       };
     });
+    // Beispiel-Verlauf inkl. Gleichständen und Führungswechseln (für Mario-Party-Diagramm)
+    const sampleHistory = [];
+    for (let turn = 1; turn <= state.turnNumber; turn++) {
+      const scores = {};
+      state.playerOrder.forEach((pid, i) => {
+        if (turn <= 4) {
+          scores[pid] = 2;
+        } else if (pid === state.winnerId) {
+          const base = 2 + Math.floor(((turn - 4) / (state.turnNumber - 4)) * 7);
+          scores[pid] = turn === state.turnNumber ? 10 : Math.min(9, base + (turn >= 26 && turn <= 34 ? 2 : 0));
+        } else if (i % 2 === 0) {
+          scores[pid] = turn >= 18 && turn <= 25 ? 6 : Math.min(8, 2 + Math.floor((turn / state.turnNumber) * 6));
+        } else {
+          scores[pid] = turn >= 35 ? Math.max(4, 7 - (i % 3)) : Math.min(7, 2 + Math.floor((turn / 36) * 5));
+        }
+      });
+      sampleHistory.push({ turn, scores });
+    }
+    state.stats.vpHistory = sampleHistory;
     this._victoryShownMatchSeq = -1;
     this._showGameOverModal(true);
+  }
+
+  _syncSelfVpHud(state, playerId, elOverride = null) {
+    const el = elOverride || document.getElementById('hud-self-vp');
+    if (!el) return;
+    const p = state?.players?.[playerId];
+    if (!elOverride && (!this.isGameActive || !state || !p)) {
+      el.classList.add('hidden');
+      return;
+    }
+    if (!p) {
+      el.classList.add('hidden');
+      return;
+    }
+    const totalVp = getPlayerScore(state, playerId, true);
+    const visibleVp = getPlayerScore(state, playerId, false);
+    const secretVp = Math.max(0, totalVp - visibleVp);
+    el.style.setProperty('--self-hex', p.hex || '#c91a09');
+    const pillEl = el.querySelector('.hsv-pill');
+    if (pillEl) pillEl.textContent = t('winVpShort', { vp: totalVp });
+    el.title = secretVp > 0 ? t('hudSelfVpTooltip', { visible: visibleVp, secret: secretVp }) : '';
+    el.classList.remove('hidden');
   }
 
   renderAll() {
@@ -5362,6 +6694,7 @@ export class GameController {
         ? activeId
         : state.playerOrder.find((id) => !state.players[id].isBot) || activeId;
     const dispPlayer = state.players[displayPid];
+    this._syncSelfVpHud(state, displayPid);
 
     const handEl = document.getElementById('hand-cards');
     handEl.innerHTML = '';
@@ -5463,6 +6796,923 @@ export class GameController {
     this._syncDiceStage();
     this._syncTurnTimer();
     this._renderTurnFeed();
+    this._persistActiveSession();
+  }
+
+  _getClientId() {
+    try {
+      let id = localStorage.getItem(LS_CLIENT_ID);
+      if (!id) {
+        id = `c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+        localStorage.setItem(LS_CLIENT_ID, id);
+      }
+      return id;
+    } catch {
+      return `c_${Math.random().toString(36).slice(2, 10)}`;
+    }
+  }
+
+  _readStorageJson(key) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  _writeStorageJson(key, obj) {
+    try {
+      localStorage.setItem(key, JSON.stringify(obj));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
+  _removeStorageKey(key) {
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      // ignore
+    }
+  }
+
+  _escapeHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  _readSaveList(listKey, legacyKey, normalizeFn) {
+    const rawArr = this._readStorageJson(listKey);
+    if (Array.isArray(rawArr)) {
+      return rawArr.map(normalizeFn).filter(Boolean);
+    }
+    const legacy = this._readStorageJson(legacyKey);
+    if (legacy) {
+      const normalized = normalizeFn(legacy);
+      if (normalized) {
+        this._writeSaveList(listKey, [normalized]);
+        this._removeStorageKey(legacyKey);
+        return [normalized];
+      }
+      this._removeStorageKey(legacyKey);
+    }
+    return [];
+  }
+
+  _writeSaveList(listKey, items) {
+    const trimmed = items
+      .slice()
+      .sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0))
+      .slice(0, MAX_SAVED_MATCHES);
+    for (let cap = trimmed.length; cap >= 0; cap--) {
+      try {
+        localStorage.setItem(listKey, JSON.stringify(trimmed.slice(0, cap)));
+        return;
+      } catch {
+        // Storage quota exceeded: try fewer entries
+      }
+    }
+  }
+
+  _upsertSaveListItem(listKey, legacyKey, normalizeFn, entry, matchKey = 'saveId') {
+    const list = this._readSaveList(listKey, legacyKey, normalizeFn).filter(
+      (item) => item[matchKey] !== entry[matchKey]
+    );
+    list.unshift(entry);
+    this._writeSaveList(listKey, list);
+  }
+
+  _removeFromSaveList(listKey, legacyKey, normalizeFn, idValue, matchKey = 'saveId') {
+    if (!idValue) {
+      this._removeStorageKey(listKey);
+      this._removeStorageKey(legacyKey);
+      return;
+    }
+    const list = this._readSaveList(listKey, legacyKey, normalizeFn).filter(
+      (item) => item[matchKey] !== idValue
+    );
+    this._writeSaveList(listKey, list);
+  }
+
+  _getOfflineSaves() {
+    return this._readSaveList(LS_OFFLINE_SAVES, LS_OFFLINE_SAVE, (s) => {
+      if (!s?.state?.playerOrder?.length || !s?.boardConfig?.tiles) return null;
+      return {
+        ...s,
+        saveId: s.saveId || `off_${s.savedAt || Date.now()}`,
+        playerCount: s.playerCount || s.state.playerOrder.length,
+        savedAt: s.savedAt || 0,
+      };
+    });
+  }
+
+  _getHostSaves() {
+    return this._readSaveList(LS_HOST_SAVES, LS_HOST_SAVE, (s) => {
+      if (!s?.roomCode || !s?.state?.playerOrder?.length || !s?.boardConfig?.tiles) return null;
+      return {
+        ...s,
+        saveId: s.roomCode,
+        playerCount: s.playerCount || s.state.playerOrder.length,
+        participants:
+          Array.isArray(s.participants) && s.participants.length
+            ? s.participants
+            : s.state.playerOrder.map((pid) => s.state.players?.[pid]?.name || tColor(pid)),
+        savedAt: s.savedAt || 0,
+      };
+    });
+  }
+
+  _getGuestSaves() {
+    return this._readSaveList(LS_GUEST_SAVES, LS_GUEST_SAVE, (s) => {
+      if (!s?.roomCode) return null;
+      return {
+        ...s,
+        saveId: s.roomCode,
+        playerCount: Number(s.playerCount) || 0,
+        turnNumber: Number(s.turnNumber) || 0,
+        participants:
+          Array.isArray(s.participants) && s.participants.length
+            ? s.participants
+            : s.playerName
+            ? [s.playerName]
+            : [],
+        savedAt: s.savedAt || 0,
+      };
+    });
+  }
+
+  _clearSavedOfflineSession(saveId = null) {
+    this._removeFromSaveList(
+      LS_OFFLINE_SAVES,
+      LS_OFFLINE_SAVE,
+      (s) => (s?.state?.playerOrder?.length && s?.boardConfig?.tiles ? { ...s, saveId: s.saveId || `off_${s.savedAt || 0}` } : null),
+      saveId
+    );
+  }
+
+  _clearSavedHostSession(roomCode = null) {
+    this._removeFromSaveList(
+      LS_HOST_SAVES,
+      LS_HOST_SAVE,
+      (s) => (s?.roomCode ? { ...s, saveId: s.roomCode } : null),
+      roomCode,
+      'roomCode'
+    );
+  }
+
+  _clearSavedGuestSession(roomCode = null) {
+    this._removeFromSaveList(
+      LS_GUEST_SAVES,
+      LS_GUEST_SAVE,
+      (s) => (s?.roomCode ? { ...s, saveId: s.roomCode } : null),
+      roomCode,
+      'roomCode'
+    );
+  }
+
+  _saveGuestSession() {
+    if (!this.isOnline || this.isNetHost || !this.mpRoomCode || !this.localPlayerId) return;
+    if (this.state?.phase === 'gameover') {
+      this._clearSavedGuestSession(this.mpRoomCode);
+      return;
+    }
+    const order = this.state?.playerOrder || [];
+    const participants = order.map((pid) => this.state?.players?.[pid]?.name || tColor(pid));
+    this._upsertSaveListItem(
+      LS_GUEST_SAVES,
+      LS_GUEST_SAVE,
+      (s) => (s?.roomCode ? { ...s, saveId: s.roomCode } : null),
+      {
+        version: 2,
+        saveId: this.mpRoomCode,
+        roomCode: this.mpRoomCode,
+        seatColorId: this.localPlayerId,
+        playerName: this.state?.players?.[this.localPlayerId]?.name || this._mpGetSavedPlayerName(),
+        clientId: this._getClientId(),
+        playerCount: order.length,
+        participants,
+        turnNumber: this.state?.turnNumber || 1,
+        modeKey: this.state?.modeKey || '3-4',
+        savedAt: Date.now(),
+      },
+      'roomCode'
+    );
+  }
+
+  _persistActiveSession() {
+    if (!this.isGameActive || !this.state || this.isSandboxScenarioPreview) return;
+    if (this.state.phase === 'gameover') {
+      if (!this.isOnline) this._clearSavedOfflineSession(this._activeSaveId);
+      else if (this.isNetHost) this._clearSavedHostSession(this.mpRoomCode);
+      else this._clearSavedGuestSession(this.mpRoomCode);
+      return;
+    }
+
+    const order = this.state.playerOrder || [];
+    const participants = order.map((pid) => this.state.players?.[pid]?.name || tColor(pid));
+
+    if (!this.isOnline) {
+      const saveId =
+        this._activeSaveId ||
+        (this._activeSaveId = `off_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
+      this._upsertSaveListItem(
+        LS_OFFLINE_SAVES,
+        LS_OFFLINE_SAVE,
+        (s) => (s?.state?.playerOrder?.length && s?.boardConfig?.tiles ? { ...s, saveId: s.saveId || `off_${s.savedAt || 0}` } : null),
+        {
+          version: 2,
+          saveId,
+          savedAt: Date.now(),
+          modeKey: this.state.modeKey,
+          playerCount: order.length,
+          participants,
+          boardConfig: serializeBoardConfig(this.app.boardConfig),
+          state: serializeAuthoritativeState(this.state),
+          setupDraft: structuredClone(this.setupDraft),
+          turnFeedGroups: (this.turnFeedGroups || []).slice(-12),
+        },
+        'saveId'
+      );
+      return;
+    }
+
+    if (this.isNetHost && this.mpRoomCode) {
+      const seatClients = { ...this.mpSeatClients };
+      for (const pid of order) {
+        const p = this.state.players?.[pid];
+        if (!p) continue;
+        const prev = seatClients[pid] || {};
+        const hObj = this.mpHumans.find((h) => h.colorId === pid);
+        seatClients[pid] = {
+          id: pid,
+          name: p.name.replace(/ \(Bot\)$/, ''),
+          isBot: prev.isBot !== undefined ? Boolean(prev.isBot) : Boolean(p.isBot),
+          isHost: Boolean(prev.isHost || pid === this.localPlayerId),
+          clientId: hObj?.clientId || prev.clientId || null,
+        };
+      }
+      this.mpSeatClients = seatClients;
+      this._upsertSaveListItem(
+        LS_HOST_SAVES,
+        LS_HOST_SAVE,
+        (s) => (s?.roomCode ? { ...s, saveId: s.roomCode } : null),
+        {
+          version: 2,
+          saveId: this.mpRoomCode,
+          savedAt: Date.now(),
+          roomCode: this.mpRoomCode,
+          mpIsPublic: Boolean(this.mpIsPublic),
+          localPlayerId: this.localPlayerId || 'rot',
+          modeKey: this.state.modeKey,
+          playerCount: order.length,
+          participants,
+          boardConfig: serializeBoardConfig(this.app.boardConfig),
+          state: serializeAuthoritativeState(this.state),
+          setupDraft: structuredClone(this.setupDraft),
+          seatClients,
+          turnFeedGroups: (this.turnFeedGroups || []).slice(-12),
+        },
+        'roomCode'
+      );
+    }
+  }
+
+  _hydrateBoardFromState(boardConfigSnapshot, state) {
+    if (!state) return;
+    if (state.modeKey !== this.app.modeKey) {
+      this.app.switchBoardMode(state.modeKey, true);
+    } else {
+      this.app.clearPlacedPieces(false);
+    }
+    const hydratedBoard = boardConfigSnapshot
+      ? {
+          ...boardConfigSnapshot,
+          robberHexId: state.robberHexId ?? boardConfigSnapshot.robberHexId,
+        }
+      : this.app.boardConfig;
+
+    this.app.shuffleIsland(false, {
+      boardConfig: hydratedBoard,
+      animateIntro: false,
+      hideTokens: !state.tokensRevealed,
+    });
+
+    if (state.roads instanceof Map) {
+      for (const [edgeId, road] of state.roads.entries()) {
+        if (road?.playerId) {
+          this.app.animatePlaceRoad(road.playerId, Number(edgeId), false);
+        }
+      }
+    }
+    if (state.settlements instanceof Map) {
+      for (const [vertexId, st] of state.settlements.entries()) {
+        if (!st?.playerId) continue;
+        if (st.kind === 'city') {
+          this.app.animateUpgradeCity(st.playerId, Number(vertexId), st.variant ?? 0, false);
+        } else {
+          this.app.animatePlaceSettlement(st.playerId, Number(vertexId), st.variant ?? 0, false);
+        }
+      }
+    }
+    if (state.robberHexId !== undefined && state.robberHexId !== null) {
+      this.app.placeRobberAtHex?.(state.robberHexId, false);
+    }
+  }
+
+  _renderHomeResumeSection() {
+    const wrap = document.getElementById('setup-resume-wrap');
+    const list = document.getElementById('setup-resume-list');
+    const statusEl = document.getElementById('setup-resume-status');
+    if (!wrap || !list) return;
+    if (statusEl) {
+      statusEl.textContent = '';
+      statusEl.classList.remove('is-error');
+    }
+
+    const hostSaves = this._getHostSaves();
+    const hostCodes = new Set(hostSaves.map((s) => s.roomCode));
+    const guestSaves = this._getGuestSaves().filter((g) => !hostCodes.has(g.roomCode));
+    const offlineSaves = this._getOfflineSaves();
+
+    const entries = [
+      ...hostSaves.map((s) => ({
+        kind: 'host',
+        id: s.roomCode,
+        savedAt: s.savedAt || 0,
+        count: s.playerCount || s.state.playerOrder.length,
+        turn: s.state.turnNumber || 1,
+        participants: s.participants || [],
+        title: t('homeResumeHost', { code: s.roomCode }),
+        primary: true,
+      })),
+      ...guestSaves.map((s) => ({
+        kind: 'guest',
+        id: s.roomCode,
+        savedAt: s.savedAt || 0,
+        count: s.playerCount || 0,
+        turn: s.turnNumber || 0,
+        participants: s.participants || [],
+        title: t('homeReconnectRoom', { code: s.roomCode }),
+        primary: true,
+      })),
+      ...offlineSaves.map((s) => ({
+        kind: 'offline',
+        id: s.saveId,
+        savedAt: s.savedAt || 0,
+        count: s.playerCount || s.state.playerOrder.length,
+        turn: s.state.turnNumber || 1,
+        participants: [],
+        title: t('homeResumeOffline'),
+        primary: false,
+      })),
+    ].sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+
+    if (entries.length === 0) {
+      wrap.classList.add('hidden');
+      list.innerHTML = '';
+      return;
+    }
+
+    const makeTrashSvg = () =>
+      '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>';
+
+    const delTitle = this._escapeHtml(t('homeDeleteSaveTitle'));
+    list.innerHTML = entries
+      .map((entry, idx) => {
+        const metaText =
+          entry.count > 0 && entry.turn > 0
+            ? t('homeResumeMetaCount', { count: entry.count, turn: entry.turn })
+            : entry.count > 0
+            ? t('homeResumePlayersCount', { count: entry.count })
+            : '';
+        const playersHtml =
+          entry.kind !== 'offline' && entry.participants.length > 0
+            ? `<span class="setup-resume-players">${entry.participants.map((n) => this._escapeHtml(n)).join(', ')}</span>`
+            : '';
+        const safeId = this._escapeHtml(entry.id);
+        return `
+          <div class="setup-resume-row">
+            <button type="button" class="btn ${entry.primary ? 'btn-primary' : 'btn-ghost'} setup-resume-btn" data-resume-kind="${entry.kind}" data-resume-id="${safeId}">
+              <span class="setup-resume-num">${idx + 1}.</span>
+              <span class="setup-resume-body">
+                <span class="setup-resume-main">${this._escapeHtml(entry.title)}</span>
+                ${playersHtml}
+              </span>
+              ${metaText ? `<span class="setup-resume-meta">${this._escapeHtml(metaText)}</span>` : ''}
+            </button>
+            <button type="button" class="btn btn-ghost btn-compact setup-resume-del" data-del-kind="${entry.kind}" data-del-id="${safeId}" title="${delTitle}" aria-label="${delTitle}">
+              ${makeTrashSvg()}
+            </button>
+          </div>
+        `;
+      })
+      .join('');
+    wrap.classList.remove('hidden');
+
+    list.querySelectorAll('[data-resume-kind]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const { resumeKind, resumeId } = btn.dataset;
+        if (resumeKind === 'offline') this._resumeOfflineSave(resumeId);
+        else if (resumeKind === 'host') this._mpResumeHostingSavedMatch(resumeId);
+        else if (resumeKind === 'guest') this._mpReconnectSavedGuest(resumeId);
+      });
+    });
+    list.querySelectorAll('[data-del-kind]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const { delKind, delId } = btn.dataset;
+        if (delKind === 'offline') this._clearSavedOfflineSession(delId);
+        else if (delKind === 'host') this._clearSavedHostSession(delId);
+        else if (delKind === 'guest') this._clearSavedGuestSession(delId);
+        this._renderHomeResumeSection();
+      });
+    });
+  }
+
+  async _resumeOfflineSave(saveId = null) {
+    const allSaves = this._getOfflineSaves();
+    const saved = saveId ? allSaves.find((s) => s.saveId === saveId) : allSaves[0];
+    if (!saved?.state || !saved?.boardConfig) {
+      if (saveId) this._clearSavedOfflineSession(saveId);
+      this._renderHomeResumeSection();
+      return;
+    }
+    this._activeSaveId = saved.saveId;
+    if (!this.app.assetsReady && this.app.assetsReadyPromise) {
+      await this.app.assetsReadyPromise;
+    }
+    this._mpLeaveRoom();
+    this._cancelBot();
+    this._stopTurnTimer();
+    this._clearLiveTrade();
+    this.closeSetupModal();
+    this._hideAllModals();
+    this.isOnline = false;
+    this.isNetHost = false;
+    this.localPlayerId = null;
+    this.app.cardStage?.setLocalPlayerId(null);
+    this.app.isSandboxMode = false;
+    this.isSandboxScenarioPreview = false;
+    this._isGameOverBoardView = false;
+    this.app.cardStage?.setRevealAllDevs(false);
+    this._matchSeq += 1;
+    this._victoryShownMatchSeq = -1;
+    this._turnActivePid = null;
+    this._turnActiveStartMs = 0;
+
+    if (saved.setupDraft) {
+      this.setupDraft = { ...this.setupDraft, ...saved.setupDraft };
+    }
+
+    if (saved.modeKey !== this.app.modeKey) {
+      this.app.switchBoardMode(saved.modeKey, true);
+    }
+    const modeData = this.app.getModeData();
+    this.state = deserializeAuthoritativeState(saved.state, saved.boardConfig, modeData);
+    this.turnFeedGroups = Array.isArray(saved.turnFeedGroups) ? saved.turnFeedGroups : [];
+    this.isIntroAnimating = false;
+    this.isGameActive = true;
+    this.isRollingDice = false;
+    this.isRevealingTokens = false;
+    this._diceHoldUntil = 0;
+    this._diceEnlargeWaitUntil = 0;
+    this._starterBannerHold = null;
+    this._visualTurnPid = null;
+    this._submittedDiscardKey = null;
+
+    this.app.cardStage?.clearAllVisuals();
+    this._hydrateBoardFromState(saved.boardConfig, this.state);
+    this.app.setGameModeActive(true);
+    if (this.diceEngine) this.diceEngine.resetBoard([3, 4]);
+    this._syncToolForPhase();
+    this._syncQuitButtonUI();
+    this.renderAll();
+    if (!this.app.camMovedSinceReset) {
+      this.app.resetCamera(true, this.app.camViewMode);
+    }
+    applyDOMTranslations();
+    if (this.state.phase === 'discard') {
+      this._processDiscardQueue();
+    } else {
+      this._maybeRunBotTurn(BOT_TIMING.TURN_START);
+    }
+  }
+
+  async _mpEnterRecoveryLobby(saved, { reuseRoomCode = true, isImported = false, triggerBtnId = null, statusElId = 'setup-resume-status' } = {}) {
+    if (!saved?.state || !saved?.boardConfig) return false;
+    const statusEl = document.getElementById(statusElId);
+    const btn = triggerBtnId ? document.getElementById(triggerBtnId) : null;
+    const resumeBtns = Array.from(document.querySelectorAll('.setup-resume-btn'));
+    if (btn) btn.disabled = true;
+    resumeBtns.forEach((b) => {
+      b.disabled = true;
+    });
+    if (statusEl) {
+      statusEl.textContent = t('mpConnecting');
+      statusEl.classList.remove('hidden', 'is-error');
+    }
+    try {
+      if (this.isOnline || this.net) {
+        this._mpLeaveRoom();
+      }
+      const n = this._ensureNet();
+      const targetCode = reuseRoomCode && saved.roomCode ? saved.roomCode : n.generateRoomCode();
+      const kind = await n.hostRoom(targetCode, { open: false });
+      this.mpNetKind = kind;
+      this.isOnline = true;
+      this.isNetHost = true;
+      this.mpRoomCode = targetCode;
+      this.mpIsPublic = Boolean(saved.mpIsPublic);
+      this.mpRecoverySave = saved;
+      this.mpIsRecoveryLobby = true;
+      this.mpIsImportedLobby = Boolean(isImported);
+      this.mpPendingRecoveryPeers.clear();
+      if (saved.setupDraft) {
+        this.setupDraft = { ...this.setupDraft, ...saved.setupDraft };
+      }
+      this.mpCapacity = saved.state.playerOrder.length;
+      const hostColor = saved.localPlayerId || saved.state.playerOrder[0] || 'rot';
+      const hostClientId = this._getClientId();
+      const seatClients = saved.seatClients || {};
+      this.mpRecoverySeats = saved.state.playerOrder.map((pid) => {
+        const p = saved.state.players?.[pid];
+        const meta = seatClients[pid] || {};
+        const isHost = Boolean(meta.isHost || pid === hostColor);
+        const wasBot = meta.isBot !== undefined ? Boolean(meta.isBot) : Boolean(p?.isBot);
+        const cleanName = (meta.name || p?.name || tColor(pid)).replace(/ \(Bot\)$/, '');
+        return {
+          id: pid,
+          name: cleanName,
+          wasBot,
+          isHost,
+          clientId: isHost ? hostClientId : isImported ? null : meta.clientId || null,
+          peerId: isHost ? n.selfId : null,
+        };
+      });
+      const hostSeat = this.mpRecoverySeats.find((s) => s.isHost) || this.mpRecoverySeats[0];
+      this.mpHumans = [
+        {
+          peerId: n.selfId,
+          clientId: hostClientId,
+          name: hostSeat.name,
+          colorId: hostSeat.id,
+          isHost: true,
+        },
+      ];
+      this.mpSeatClients = { ...seatClients };
+      this.mpView = 'lobby';
+      this.mpGuestInfo = null;
+      if (statusEl) statusEl.textContent = '';
+      document.getElementById('mp-import-panel')?.classList.add('hidden');
+      this._renderSetupModal();
+      this._mpBroadcastLobby();
+      return true;
+    } catch {
+      if (statusEl) {
+        statusEl.textContent = t('mpErrTimeout');
+        statusEl.classList.remove('hidden');
+        statusEl.classList.add('is-error');
+      }
+      return false;
+    } finally {
+      if (btn) btn.disabled = false;
+      resumeBtns.forEach((b) => {
+        b.disabled = false;
+      });
+    }
+  }
+
+  async _mpResumeHostingSavedMatch(roomCode = null) {
+    const allHosts = this._getHostSaves();
+    const saved = roomCode ? allHosts.find((s) => s.roomCode === roomCode) : allHosts[0];
+    if (!saved?.roomCode || !saved?.state || !saved?.boardConfig) {
+      if (roomCode) this._clearSavedHostSession(roomCode);
+      this._renderHomeResumeSection();
+      return;
+    }
+    await this._mpEnterRecoveryLobby(saved, {
+      reuseRoomCode: true,
+      isImported: false,
+      triggerBtnId: null,
+      statusElId: 'setup-resume-status',
+    });
+  }
+
+  async _mpImportAndHostFromBase64() {
+    const inputEl = document.getElementById('input-mp-import');
+    const stEl = document.getElementById('settings-import-status');
+    const raw = inputEl?.value || '';
+    let decoded = null;
+    try {
+      decoded = decodeSaveSnapshotBase64(raw);
+    } catch {
+      if (stEl) {
+        stEl.textContent = t('mpImportErrInvalid');
+        stEl.classList.remove('hidden');
+        stEl.classList.add('is-error');
+      }
+      return;
+    }
+    const ok = await this._mpEnterRecoveryLobby(decoded, {
+      reuseRoomCode: false,
+      isImported: true,
+      triggerBtnId: 'btn-mp-import-submit',
+      statusElId: 'settings-import-status',
+    });
+    if (ok) {
+      if (inputEl) inputEl.value = '';
+      if (stEl) {
+        stEl.textContent = '';
+        stEl.classList.add('hidden');
+        stEl.classList.remove('is-error');
+      }
+      this.closeSettingsModal();
+      document.getElementById('modal-setup')?.classList.remove('hidden');
+    }
+  }
+
+  async _exportCurrentMatchBase64() {
+    if (!this.isGameActive || !this.state || (this.isOnline && !this.isNetHost)) return;
+    const snap = encodeSaveSnapshotBase64({
+      modeKey: this.state.modeKey,
+      boardConfig: serializeBoardConfig(this.app.boardConfig),
+      state: serializeAuthoritativeState(this.state),
+      setupDraft: structuredClone(this.setupDraft),
+      seatClients: structuredClone(this.mpSeatClients),
+      turnFeedGroups: (this.turnFeedGroups || []).slice(-12),
+      localPlayerId: this.localPlayerId || this.state.playerOrder[0],
+    });
+    const txt = document.getElementById('txt-settings-export-save');
+    if (txt) {
+      txt.value = snap;
+      txt.classList.remove('hidden');
+      txt.focus();
+      txt.select();
+    }
+    try {
+      await navigator.clipboard?.writeText(snap);
+      const btn = document.getElementById('btn-settings-export-save');
+      if (btn) {
+        btn.textContent = t('mpCopied');
+        setTimeout(() => {
+          btn.textContent = t('prefExportSaveBtn');
+        }, 1600);
+      }
+    } catch {
+      // textarea fallback already populated & selected
+    }
+  }
+
+  async _mpStartRecoveredMatch() {
+    const saved = this.mpRecoverySave;
+    if (!saved?.state || !saved?.boardConfig) return;
+
+    this.mpView = null;
+    this.isOnline = true;
+    this.isNetHost = true;
+    this.mpPeerToColor.clear();
+    this.mpColorToPeer.clear();
+
+    if (saved.modeKey !== this.app.modeKey) {
+      this.app.switchBoardMode(saved.modeKey, true);
+    }
+    const modeData = this.app.getModeData();
+    this.state = deserializeAuthoritativeState(saved.state, saved.boardConfig, modeData);
+    this.turnFeedGroups = Array.isArray(saved.turnFeedGroups) ? saved.turnFeedGroups : [];
+
+    for (const s of this.mpRecoverySeats) {
+      const p = this.state.players?.[s.id];
+      if (!p) continue;
+      if (s.isHost || (!s.wasBot && s.peerId)) {
+        p.isBot = false;
+        p.name = s.name;
+        this.mpPeerToColor.set(s.peerId, s.id);
+        this.mpColorToPeer.set(s.id, s.peerId);
+      } else {
+        p.isBot = true;
+        if (!p.name.includes('Bot') && !s.wasBot) {
+          p.name = `${s.name} (Bot)`;
+        }
+      }
+      this.mpSeatClients[s.id] = {
+        id: s.id,
+        name: s.name,
+        isBot: Boolean(s.wasBot),
+        isHost: Boolean(s.isHost),
+        clientId: s.clientId || null,
+      };
+    }
+
+    const hostSeat = this.mpRecoverySeats.find((s) => s.isHost) || this.mpRecoverySeats[0];
+    this.localPlayerId = hostSeat.id;
+    for (const pendingPeerId of this.mpPendingRecoveryPeers.keys()) {
+      this.net?.sendReject(pendingPeerId, 'started');
+    }
+    this.mpPendingRecoveryPeers.clear();
+    this.mpIsRecoveryLobby = false;
+    this.mpIsImportedLobby = false;
+    this.mpRecoverySave = null;
+    this.mpRecoverySeats = [];
+    document.getElementById('mp-import-panel')?.classList.add('hidden');
+
+    this._cancelBot();
+    this._stopTurnTimer();
+    this.closeSetupModal();
+    this._hideAllModals();
+    this.app.cardStage?.setLocalPlayerId(this.localPlayerId);
+    this.app.cardStage?.clearAllVisuals();
+    this.app.isSandboxMode = false;
+    this.isSandboxScenarioPreview = false;
+    this._isGameOverBoardView = false;
+    this.app.cardStage?.setRevealAllDevs(false);
+    this._matchSeq += 1;
+    this._victoryShownMatchSeq = -1;
+    this.isIntroAnimating = false;
+    this.isGameActive = true;
+    this.isRollingDice = false;
+    this.isRevealingTokens = false;
+    this._diceHoldUntil = 0;
+    this._diceEnlargeWaitUntil = 0;
+    this._starterBannerHold = null;
+    this._visualTurnPid = null;
+    this._submittedDiscardKey = null;
+
+    this._mpSyncDirectory();
+    this._hydrateBoardFromState(saved.boardConfig, this.state);
+    this.app.setGameModeActive(true);
+    if (this.diceEngine) this.diceEngine.resetBoard([3, 4]);
+    this._syncToolForPhase();
+    this._syncQuitButtonUI();
+    this.renderAll();
+    if (!this.app.camMovedSinceReset) {
+      this.app.resetCamera(true, this.app.camViewMode);
+    }
+    applyDOMTranslations();
+
+    const boardSnapshot = serializeBoardConfig(this.app.boardConfig);
+    for (const h of this.mpHumans) {
+      if (h.isHost || !h.peerId) continue;
+      this.net.broadcastState(
+        {
+          kind: 'match_start',
+          modeKey: this.state.modeKey,
+          boardConfig: boardSnapshot,
+          seatColorId: h.colorId,
+          matchSeq: this._matchSeq,
+          state: serializeGameStateForPlayer(this.state, h.colorId),
+        },
+        h.peerId
+      );
+    }
+
+    if (this.state.phase === 'discard') {
+      this._processDiscardQueue();
+    } else {
+      this._maybeRunBotTurn(BOT_TIMING.TURN_START);
+    }
+  }
+
+  _mpMatchRecoverySeat(clientId, preferColorId, cleanName) {
+    const waiting = this.mpRecoverySeats.filter((s) => !s.wasBot && !s.isHost && !s.peerId);
+    if (waiting.length === 0) return null;
+    if (clientId) {
+      const byId = waiting.find((s) => s.clientId && s.clientId === clientId);
+      if (byId) return byId;
+    }
+    if (preferColorId) {
+      const byColor = waiting.find((s) => s.id === preferColorId);
+      if (byColor) return byColor;
+    }
+    if (cleanName) {
+      const byName = waiting.find((s) => s.name.toLowerCase() === cleanName.toLowerCase());
+      if (byName) return byName;
+    }
+    return waiting[0];
+  }
+
+  _mpAttachMidGamePeerToSeat(peerId, seatColorId, recClientId, cleanName) {
+    const p = this.state?.players?.[seatColorId];
+    if (!p) return;
+    p.isBot = false;
+    p.name = cleanName || p.name.replace(/ \(Bot\)$/, '');
+    const meta = this.mpSeatClients[seatColorId] || { id: seatColorId, isHost: false };
+    meta.isBot = false;
+    meta.name = p.name;
+    if (recClientId) meta.clientId = recClientId;
+    this.mpSeatClients[seatColorId] = meta;
+
+    this.mpPendingDisconnects = this.mpPendingDisconnects.filter((d) => d.colorId !== seatColorId);
+    if (this.mpPendingDisconnects.length === 0) {
+      document.getElementById('modal-mp-disconnect')?.classList.add('hidden');
+      this.net?.sendFX({ fx: 'disconnect_resume' });
+    } else {
+      const next = this.mpPendingDisconnects[0];
+      const nHex = this.state?.players?.[next.colorId]?.hex || '#f2cd37';
+      this._renderMpDisconnectModal(false);
+      this.net?.sendFX({ fx: 'disconnect_pause', colorId: next.colorId, name: next.name, hex: nHex });
+    }
+
+    const prevPeerId = this.mpColorToPeer.get(seatColorId);
+    if (prevPeerId && prevPeerId !== peerId) this.mpPeerToColor.delete(prevPeerId);
+    this.mpHumans = this.mpHumans.filter((h) => h.colorId !== seatColorId && h.peerId !== peerId);
+    this.mpHumans.push({
+      peerId,
+      clientId: recClientId,
+      name: p.name,
+      colorId: seatColorId,
+      isHost: false,
+    });
+    this.mpPeerToColor.set(peerId, seatColorId);
+    this.mpColorToPeer.set(seatColorId, peerId);
+
+    this.net.broadcastState(
+      {
+        kind: 'match_start',
+        modeKey: this.state.modeKey,
+        boardConfig: serializeBoardConfig(this.app.boardConfig),
+        seatColorId,
+        matchSeq: this._matchSeq,
+        state: serializeGameStateForPlayer(this.state, seatColorId),
+      },
+      peerId
+    );
+    this._mpBroadcastGameState();
+    this.renderAll();
+    this._syncTurnTimer();
+    if (this.state.phase === 'discard') {
+      this._processDiscardQueue();
+    } else {
+      this._maybeRunBotTurn(BOT_TIMING.BETWEEN_ACTIONS);
+    }
+  }
+
+  _mpMatchMidGameSeat(clientId, preferColorId, cleanName) {
+    const order = this.state?.playerOrder || [];
+    const pendingIds = new Set(this.mpPendingDisconnects.map((d) => d.colorId));
+    const candidates = order.filter(
+      (pid) =>
+        pid !== this.localPlayerId &&
+        !this.mpColorToPeer.has(pid) &&
+        (this.state.players?.[pid]?.isBot || pendingIds.has(pid))
+    );
+    if (candidates.length === 0) return null;
+    if (clientId) {
+      const byClient = candidates.find((pid) => this.mpSeatClients?.[pid]?.clientId === clientId);
+      if (byClient) return byClient;
+    }
+    if (preferColorId && candidates.includes(preferColorId)) {
+      const meta = this.mpSeatClients?.[preferColorId];
+      if (!meta || !meta.isBot || pendingIds.has(preferColorId)) return preferColorId;
+    }
+    if (cleanName) {
+      const lower = cleanName.toLowerCase();
+      const byName = candidates.find(
+        (pid) => (this.mpSeatClients?.[pid]?.name || this.state.players[pid].name.replace(/ \(Bot\)$/, '')).toLowerCase() === lower
+      );
+      if (byName) return byName;
+    }
+    if (pendingIds.size === 1) {
+      const only = candidates.find((pid) => pendingIds.has(pid));
+      if (only) return only;
+    }
+    return null;
+  }
+
+  async _mpReconnectSavedGuest(roomCode = null) {
+    const allGuests = this._getGuestSaves();
+    const saved = roomCode ? allGuests.find((s) => s.roomCode === roomCode) : allGuests[0];
+    if (!saved?.roomCode) {
+      if (roomCode) this._clearSavedGuestSession(roomCode);
+      this._renderHomeResumeSection();
+      return;
+    }
+    await this._mpJoinByCode(saved.roomCode, saved);
+  }
+
+  _mpDeleteSavedGameForAll() {
+    if (this.isSandboxHostLobbyPreview) {
+      this._exitSandboxHostLobbyPreview();
+      return;
+    }
+    if (!this.isNetHost || !this.mpIsRecoveryLobby) return;
+    const code = this.mpRoomCode;
+    this.net?.broadcastRoomDeleted(code);
+    this._clearSavedHostSession(code);
+    this._clearSavedGuestSession(code);
+    this.mpIsRecoveryLobby = false;
+    this.mpIsImportedLobby = false;
+    this.mpRecoverySave = null;
+    this.mpRecoverySeats = [];
+    this.mpPendingRecoveryPeers.clear();
+    setTimeout(() => {
+      this._mpLeaveRoom();
+      this.setupPlayTab = 'home';
+      this._renderSetupModal();
+    }, 180);
   }
 
   _startVictoryConfetti() {
@@ -5534,14 +7784,263 @@ export class GameController {
   }
 
   _setGameOverTab(tabKey = 'overview') {
-    const valid = ['overview', 'resources', 'dice', 'activity'].includes(tabKey) ? tabKey : 'overview';
+    const tabs = ['overview', 'timeline', 'resources', 'dice', 'activity'];
+    const valid = tabs.includes(tabKey) ? tabKey : 'overview';
     this._goActiveTab = valid;
     document.querySelectorAll('.go-tab-btn').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.goTab === valid);
     });
-    ['overview', 'resources', 'dice', 'activity'].forEach((k) => {
+    tabs.forEach((k) => {
       document.getElementById(`go-panel-${k}`)?.classList.toggle('hidden', k !== valid);
     });
+  }
+
+  _renderGameOverTimelineChart(state, sorted, isSandboxPreview = false) {
+    const legendEl = document.getElementById('gameover-vp-legend');
+    const chartEl = document.getElementById('gameover-vp-chart');
+    if (!chartEl) return;
+
+    const history = Array.isArray(state?.stats?.vpHistory) ? state.stats.vpHistory : [];
+    if (legendEl) {
+      legendEl.innerHTML = sorted
+        .map((pid, idx) => {
+          const p = state.players[pid];
+          const finalVp = isSandboxPreview
+            ? history[history.length - 1]?.scores?.[pid] ?? (pid === state.winnerId ? 10 : Math.max(4, 9 - idx))
+            : getPlayerScore(state, pid, true);
+          return `
+            <button type="button" class="go-vp-legend-item" data-vp-legend="${pid}">
+              <span class="swatch" style="background:${p.hex}"></span>
+              <span>${p.name}</span>
+              <span class="go-vp-legend-val">${finalVp}</span>
+            </button>
+          `;
+        })
+        .join('');
+    }
+
+    if (history.length === 0) {
+      chartEl.innerHTML = `<div class="go-vp-empty">${t('statTimelineEmpty')}</div>`;
+      return;
+    }
+
+    const playerIds = state.playerOrder.slice();
+    const targetVp = Math.max(3, Number(state.winVp) || 10);
+    let maxScore = targetVp;
+    for (const pt of history) {
+      for (const pid of playerIds) {
+        const s = Number(pt.scores?.[pid] ?? 0);
+        if (s > maxScore) maxScore = s;
+      }
+    }
+    const yMax = Math.max(targetVp, maxScore);
+
+    const W = 680;
+    const H = 246;
+    const padL = 36;
+    const padR = 22;
+    const padT = 18;
+    const padB = 36;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const pxPerVp = plotH / Math.max(1, yMax);
+
+    const xForIdx = (i) => {
+      if (history.length <= 1) return padL + plotW * 0.5;
+      return padL + (i / (history.length - 1)) * plotW;
+    };
+    const baseYForVp = (vp) => padT + plotH - (Math.max(0, vp) / Math.max(1, yMax)) * plotH;
+
+    // Anti-Überlagerung: Bei exakt gleichem VP-Wert im selben Zug werden die Linien leicht vertikal versetzt
+    const seriesCoords = {};
+    playerIds.forEach((pid) => {
+      seriesCoords[pid] = [];
+    });
+
+    const maxSpanPx = Math.min(20, Math.max(9, pxPerVp * 0.58));
+    history.forEach((pt, i) => {
+      const x = xForIdx(i);
+      const groups = new Map();
+      for (const pid of playerIds) {
+        const vp = Number(pt.scores?.[pid] ?? 0);
+        if (!groups.has(vp)) groups.set(vp, []);
+        groups.get(vp).push(pid);
+      }
+      for (const [vp, group] of groups.entries()) {
+        const baseY = baseYForVp(vp);
+        const k = group.length;
+        const step = k > 1 ? Math.min(5, maxSpanPx / (k - 1)) : 0;
+        group.forEach((pid, rank) => {
+          const offsetY = k > 1 ? (rank - (k - 1) / 2) * step : 0;
+          const clampedY = Math.max(padT - 6, Math.min(padT + plotH + 6, baseY + offsetY));
+          seriesCoords[pid].push({ x, y: clampedY, vp, turn: pt.turn });
+        });
+      }
+    });
+
+    const yStep = yMax <= 12 ? 1 : 2;
+    let gridSvg = '';
+    for (let v = 0; v <= yMax; v += yStep) {
+      const y = baseYForVp(v);
+      const isTarget = v === targetVp;
+      gridSvg += `
+        <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}"
+          stroke="${isTarget ? 'rgba(245, 158, 11, 0.52)' : 'rgba(148, 163, 184, 0.14)'}"
+          stroke-width="${isTarget ? '1.3' : '1'}"
+          ${isTarget ? 'stroke-dasharray="5 4"' : ''} />
+        <text class="${isTarget ? 'go-vp-target-label' : 'go-vp-axis-label'}" x="${padL - 8}" y="${(y + 3.5).toFixed(1)}" text-anchor="end">${v}</text>
+      `;
+    }
+    if (targetVp % yStep !== 0) {
+      const ty = baseYForVp(targetVp);
+      gridSvg += `
+        <line x1="${padL}" y1="${ty.toFixed(1)}" x2="${W - padR}" y2="${ty.toFixed(1)}"
+          stroke="rgba(245, 158, 11, 0.55)" stroke-width="1.3" stroke-dasharray="5 4" />
+        <text class="go-vp-target-label" x="${padL - 8}" y="${(ty + 3.5).toFixed(1)}" text-anchor="end">${targetVp}</text>
+      `;
+    }
+
+    // X-Achse: Zugnummern 1 … N gleichmäßig beschriften
+    const maxXTicks = Math.min(history.length, 8);
+    const xTickIndices = new Set([0, history.length - 1]);
+    if (history.length > 2) {
+      for (let tIdx = 1; tIdx < maxXTicks - 1; tIdx++) {
+        xTickIndices.add(Math.round((tIdx / (maxXTicks - 1)) * (history.length - 1)));
+      }
+    }
+    let xAxisSvg = '';
+    Array.from(xTickIndices)
+      .sort((a, b) => a - b)
+      .forEach((idx) => {
+        const x = xForIdx(idx);
+        const turnNum = history[idx].turn;
+        xAxisSvg += `
+          <line x1="${x.toFixed(1)}" y1="${padT}" x2="${x.toFixed(1)}" y2="${padT + plotH}" stroke="rgba(148, 163, 184, 0.08)" stroke-width="1" />
+          <text class="go-vp-axis-label" x="${x.toFixed(1)}" y="${H - 18}" text-anchor="middle">${turnNum}</text>
+        `;
+      });
+    xAxisSvg += `<text class="go-vp-axis-label" x="${(padL + plotW * 0.5).toFixed(1)}" y="${H - 3}" text-anchor="middle" opacity="0.78">${t('statTimelineAxisTurns')}</text>`;
+
+    // Sieger als letztes zeichnen, damit seine Linie bei Kreuzungen gut oben liegt
+    const drawOrder = playerIds
+      .slice()
+      .sort((a, b) => (a === state.winnerId ? 1 : b === state.winnerId ? -1 : 0));
+
+    const linesSvg = drawOrder
+      .map((pid) => {
+        const p = state.players[pid];
+        const pts = seriesCoords[pid] || [];
+        const pointsAttr = pts.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' ');
+        const lastPt = pts[pts.length - 1];
+        const isWinner = pid === state.winnerId;
+        const singleDots =
+          pts.length === 1 && lastPt
+            ? `<circle cx="${lastPt.x.toFixed(1)}" cy="${lastPt.y.toFixed(1)}" r="5" fill="${p.hex}" stroke="rgba(10,16,26,0.9)" stroke-width="1.5" />`
+            : '';
+        return `
+          <g class="go-vp-line-group" data-vp-pid="${pid}">
+            ${
+              pts.length > 1
+                ? `<polyline points="${pointsAttr}" fill="none" stroke="rgba(10, 16, 26, 0.85)" stroke-width="5.2" stroke-linejoin="round" stroke-linecap="round" />
+                   <polyline points="${pointsAttr}" fill="none" stroke="${p.hex}" stroke-width="${isWinner ? '3.1' : '2.6'}" stroke-linejoin="round" stroke-linecap="round" />`
+                : singleDots
+            }
+            ${
+              lastPt
+                ? `<circle cx="${lastPt.x.toFixed(1)}" cy="${lastPt.y.toFixed(1)}" r="${isWinner ? '5.2' : '4'}" fill="${p.hex}" stroke="${isWinner ? '#fbbf24' : 'rgba(10,16,26,0.92)'}" stroke-width="${isWinner ? '2' : '1.4'}" />`
+                : ''
+            }
+          </g>
+        `;
+      })
+      .join('');
+
+    chartEl.innerHTML = `
+      <svg class="go-vp-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${t('statTabTimeline')}">
+        ${gridSvg}
+        ${xAxisSvg}
+        <line id="go-vp-crosshair" x1="0" y1="${padT}" x2="0" y2="${padT + plotH}" stroke="rgba(248, 250, 252, 0.36)" stroke-width="1.2" stroke-dasharray="3 3" visibility="hidden" />
+        ${linesSvg}
+        <rect id="go-vp-hit" x="${padL}" y="${padT - 8}" width="${plotW}" height="${plotH + 16}" fill="transparent" />
+      </svg>
+      <div id="go-vp-tooltip" class="go-vp-tooltip hidden"></div>
+    `;
+
+    // Interaktive Legende (Fokus auf einen Spieler)
+    let focusedPid = null;
+    const applyFocus = () => {
+      legendEl?.querySelectorAll('[data-vp-legend]').forEach((btn) => {
+        const pid = btn.dataset.vpLegend;
+        btn.classList.toggle('is-active', focusedPid === pid);
+        btn.classList.toggle('is-dimmed', Boolean(focusedPid && focusedPid !== pid));
+      });
+      chartEl.querySelectorAll('.go-vp-line-group').forEach((grp) => {
+        const pid = grp.dataset.vpPid;
+        grp.classList.toggle('is-dimmed', Boolean(focusedPid && focusedPid !== pid));
+      });
+    };
+    legendEl?.querySelectorAll('[data-vp-legend]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const pid = btn.dataset.vpLegend;
+        focusedPid = focusedPid === pid ? null : pid;
+        applyFocus();
+      });
+    });
+
+    // Hover-Tooltip pro Zug
+    const svg = chartEl.querySelector('.go-vp-svg');
+    const hit = chartEl.querySelector('#go-vp-hit');
+    const crosshair = chartEl.querySelector('#go-vp-crosshair');
+    const tooltip = chartEl.querySelector('#go-vp-tooltip');
+    if (svg && hit && crosshair && tooltip) {
+      const updateTip = (clientX) => {
+        const rect = svg.getBoundingClientRect();
+        if (!rect.width) return;
+        const svgX = ((clientX - rect.left) / rect.width) * W;
+        const frac = history.length <= 1 ? 0 : Math.max(0, Math.min(1, (svgX - padL) / plotW));
+        const idx = Math.round(frac * (history.length - 1));
+        const pt = history[idx];
+        if (!pt) return;
+        const cx = xForIdx(idx);
+        crosshair.setAttribute('x1', cx.toFixed(1));
+        crosshair.setAttribute('x2', cx.toFixed(1));
+        crosshair.setAttribute('visibility', 'visible');
+
+        const rows = sorted
+          .slice()
+          .sort((a, b) => Number(pt.scores?.[b] ?? 0) - Number(pt.scores?.[a] ?? 0))
+          .map((pid) => {
+            const p = state.players[pid];
+            return `
+              <div class="go-vp-tip-row">
+                <span class="go-vp-tip-name"><span class="swatch" style="background:${p.hex}"></span>${p.name}</span>
+                <strong>${Number(pt.scores?.[pid] ?? 0)}</strong>
+              </div>
+            `;
+          })
+          .join('');
+        tooltip.innerHTML = `<div class="go-vp-tip-title">${t('statTimelineTurn', { n: pt.turn })}</div>${rows}`;
+        tooltip.classList.remove('hidden');
+
+        // Legende läuft mit der vertikalen Linie mit: links vom Cursor -> rechts der Linie, rechts -> links der Linie
+        const chartRect = chartEl.getBoundingClientRect();
+        const lineXInChart = rect.left - chartRect.left + (cx / W) * rect.width;
+        const tipW = tooltip.offsetWidth || 136;
+        const tipGap = 10;
+        const onLeftHalf = svgX <= padL + plotW * 0.5;
+        let tipLeft = onLeftHalf ? lineXInChart + tipGap : lineXInChart - tipW - tipGap;
+        tipLeft = Math.max(6, Math.min(Math.max(6, chartRect.width - tipW - 6), tipLeft));
+        const tipTop = Math.max(6, rect.top - chartRect.top + (padT / H) * rect.height);
+        tooltip.style.left = `${Math.round(tipLeft)}px`;
+        tooltip.style.top = `${Math.round(tipTop)}px`;
+      };
+      hit.addEventListener('pointermove', (e) => updateTip(e.clientX));
+      hit.addEventListener('pointerenter', (e) => updateTip(e.clientX));
+      svg.addEventListener('pointerleave', () => {
+        crosshair.setAttribute('visibility', 'hidden');
+        tooltip.classList.add('hidden');
+      });
+    }
   }
 
   _showGameOverModal(isSandboxPreview = false) {
@@ -5555,6 +8054,7 @@ export class GameController {
 
     this._cancelBot();
     this._stopTurnTimer();
+    this._clearFeedHoverHighlight();
     this._clearLiveTrade();
     this.app.cardStage?.closeInspect({ skipReturnAnim: true });
     this._hideAllModals();
@@ -5564,12 +8064,16 @@ export class GameController {
       ? state.winnerId === (this.localPlayerId || 'rot')
       : !winner?.isBot && (!this.isOnline || winner?.id === this.localPlayerId);
 
+    const getFinalSandboxVp = (pid, idx) =>
+      state.stats?.vpHistory?.[state.stats.vpHistory.length - 1]?.scores?.[pid] ??
+      (pid === state.winnerId ? 10 : Math.max(4, 9 - idx));
+
     const sorted = state.playerOrder
       .slice()
       .sort((a, b) => {
         if (a === state.winnerId) return -1;
         if (b === state.winnerId) return 1;
-        if (isSandboxPreview) return 0;
+        if (isSandboxPreview) return getFinalSandboxVp(b, 0) - getFinalSandboxVp(a, 0);
         return getPlayerScore(state, b, true) - getPlayerScore(state, a, true);
       });
 
@@ -5664,21 +8168,18 @@ export class GameController {
     const ovRows = sorted
       .map((pid, idx) => {
         const p = state.players[pid];
-        const vp = isSandboxPreview ? (pid === state.winnerId ? 10 : Math.max(4, 9 - idx)) : getPlayerScore(state, pid, true);
+        const vp = isSandboxPreview ? getFinalSandboxVp(pid, idx) : getPlayerScore(state, pid, true);
         const st = state.stats?.perPlayer?.[pid] || {};
         const eco = calcResEconomy(st);
         const avgSec = st.turnCount > 0 ? `${(st.totalTurnMs / st.turnCount / 1000).toFixed(1)}s` : '—';
         const isSelfRow = pid === selfPid;
-        const vpSecret = (p.devCards || []).filter((c) => c.type === 'vp').length;
-        const vpTags = [];
-        if (vpSecret > 0) vpTags.push(`+${vpSecret}★`);
         return `
           <div class="go-stat-row is-6col${isSelfRow ? ' is-winner' : ''}">
             <span class="go-stat-player">
               <span class="swatch" style="background:${p.hex}"></span>
               <strong>${p.name}</strong>
             </span>
-            <span class="go-stat-vp">${vp}${vpTags.length ? `<span class="go-vp-tags">${vpTags.join(' ')}</span>` : ''}</span>
+            <span class="go-stat-vp">${vp}</span>
             <span class="go-stat-num">${eco.net < 0 ? `-${Math.abs(eco.net)}` : eco.net}</span>
             <span class="go-stat-num">${st.devCardsBought || 0}</span>
             <span class="go-stat-num">${st.lostToSeven || 0}</span>
@@ -5835,6 +8336,8 @@ export class GameController {
       actTableEl.innerHTML = aHead + aRows;
     }
 
+    this._renderGameOverTimelineChart(state, sorted, isSandboxPreview);
+
     this._setGameOverTab('overview');
 
     const goBoardBtn = document.getElementById('btn-gameover-board');
@@ -5883,7 +8386,7 @@ export class GameController {
   }
 
   _hideAllModals() {
-    ['modal-discard', 'modal-steal', 'modal-trade', 'trade-proposal-popup', 'modal-dev', 'modal-dev-pick', 'modal-gameover'].forEach((id) => {
+    ['modal-discard', 'modal-steal', 'modal-mp-disconnect', 'modal-trade', 'trade-proposal-popup', 'modal-dev', 'modal-dev-pick', 'modal-gameover'].forEach((id) => {
       document.getElementById(id)?.classList.add('hidden');
     });
     this.app.cardStage?.setDiscardSelection(emptyHand(), false);
@@ -5903,9 +8406,6 @@ export class GameController {
       this._mpSetHubStatus('');
       this._renderSetupModal();
     });
-    document.getElementById('btn-home-sandbox')?.addEventListener('click', () => {
-      this.startSandboxMode();
-    });
     document.getElementById('btn-setup-back')?.addEventListener('click', () => {
       if (this.mpView === 'lobby') return;
       this.setupPlayTab = 'home';
@@ -5920,6 +8420,15 @@ export class GameController {
       this.userPrefs.playerName = e.target.value;
       this._saveUserPrefs();
     });
+    document.getElementById('btn-mp-disc-bot')?.addEventListener('click', () => this._resolveMpDisconnectAsBots());
+    document.getElementById('btn-mp-disc-wait')?.addEventListener('click', () => this._mpPauseToRecoveryLobby());
+    document.getElementById('modal-mp-disconnect')?.addEventListener('click', (e) => {
+      if (e.target.id === 'modal-mp-disconnect' && this.isSandboxDisconnectPreview) {
+        this.isSandboxDisconnectPreview = false;
+        this.mpPendingDisconnects = [];
+        document.getElementById('modal-mp-disconnect')?.classList.add('hidden');
+      }
+    });
     document.getElementById('btn-mp-create')?.addEventListener('click', () => this._mpCreateRoom());
     document.getElementById('btn-mp-random')?.addEventListener('click', () => this._mpJoinRandom());
     document.getElementById('btn-mp-code-toggle')?.addEventListener('click', () => {
@@ -5930,6 +8439,25 @@ export class GameController {
         document.getElementById('input-mp-join-code')?.focus();
       }
     });
+    document.getElementById('btn-settings-import-toggle')?.addEventListener('click', () => {
+      const panel = document.getElementById('mp-import-panel');
+      if (!panel) return;
+      panel.classList.toggle('hidden');
+      const stEl = document.getElementById('settings-import-status');
+      if (stEl) {
+        stEl.textContent = '';
+        stEl.classList.add('hidden');
+        stEl.classList.remove('is-error');
+      }
+      if (!panel.classList.contains('hidden')) {
+        document.getElementById('input-mp-import')?.focus();
+      }
+    });
+    document.getElementById('btn-mp-import-cancel')?.addEventListener('click', () => {
+      document.getElementById('mp-import-panel')?.classList.add('hidden');
+    });
+    document.getElementById('btn-mp-import-submit')?.addEventListener('click', () => this._mpImportAndHostFromBase64());
+    document.getElementById('btn-settings-export-save')?.addEventListener('click', () => this._exportCurrentMatchBase64());
     document.getElementById('btn-mp-join')?.addEventListener('click', () => this._mpJoinByCode());
     document.getElementById('input-mp-join-code')?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
@@ -5938,10 +8466,7 @@ export class GameController {
       }
     });
     document.getElementById('btn-mp-copy-code')?.addEventListener('click', async () => {
-      if (!this.mpRoomCode) return;
-      try {
-        await navigator.clipboard?.writeText(this.mpRoomCode);
-      } catch (_) {}
+      if (!(await this._copyRoomCodeToClipboard())) return;
       const btn = document.getElementById('btn-mp-copy-code');
       if (btn) {
         btn.textContent = t('mpCopied');
@@ -5959,10 +8484,15 @@ export class GameController {
       });
     });
     document.getElementById('btn-mp-leave')?.addEventListener('click', () => {
+      if (this.isSandboxHostLobbyPreview || this.isSandboxGuestLobbyPreview) {
+        this._exitSandboxHostLobbyPreview();
+        return;
+      }
       this._mpLeaveRoom();
       this.setupPlayTab = 'online';
       this._renderSetupModal();
     });
+    document.getElementById('btn-mp-delete-all')?.addEventListener('click', () => this._mpDeleteSavedGameForAll());
     document.getElementById('btn-mp-start')?.addEventListener('click', () => this._mpHostStartMatch());
     document.getElementById('btn-gameover-lobby')?.addEventListener('click', () => this._mpReturnToLobby());
 
@@ -6018,20 +8548,76 @@ export class GameController {
       if (this.mpView === 'lobby' && this.isNetHost) this._mpBroadcastLobby();
     });
 
-    // Personal In-Game Settings Modal & Fullscreen Toggle
+    document.getElementById('chk-road-through-settlements').addEventListener('change', (e) => {
+      if (this.mpView === 'lobby' && !this.isNetHost) return;
+      this.setupDraft.allowRoadThroughSettlements = e.target.checked;
+      if (this.mpView === 'lobby' && this.isNetHost) this._mpBroadcastLobby();
+    });
+
+    document.getElementById('chk-no-split-longest-road').addEventListener('change', (e) => {
+      if (this.mpView === 'lobby' && !this.isNetHost) return;
+      this.setupDraft.noSplitLongestRoad = e.target.checked;
+      if (this.mpView === 'lobby' && this.isNetHost) this._mpBroadcastLobby();
+    });
+
+    document.getElementById('chk-full-turn-history').addEventListener('change', (e) => {
+      if (this.mpView === 'lobby' && !this.isNetHost) return;
+      this.setupDraft.fullTurnHistory = e.target.checked;
+      if (this.mpView === 'lobby' && this.isNetHost) this._mpBroadcastLobby();
+    });
+
+    // Personal In-Game Settings Modal & Fullscreen / Overview Toggle
+    document.getElementById('btn-overview-mode')?.addEventListener('click', () => {
+      this.app.toggleOverviewMode?.();
+      this._syncOverviewBtn();
+    });
+    this._syncOverviewBtn();
+
+    const feedPanel = document.getElementById('turn-feed-panel');
+    if (feedPanel) {
+      feedPanel.addEventListener('pointerover', (e) => {
+        const row = e.target.closest?.('.tf-item-line.is-hoverable');
+        if (!row) {
+          this._clearFeedHoverHighlight();
+          return;
+        }
+        const kind = row.dataset.feedTargetKind;
+        const id = Number(row.dataset.feedTargetId);
+        const fromIdRaw = row.dataset.feedTargetFromId;
+        const fromId = fromIdRaw !== undefined && fromIdRaw !== '' ? Number(fromIdRaw) : null;
+        if (!kind || !Number.isFinite(id)) {
+          this._clearFeedHoverHighlight();
+          return;
+        }
+        this._setFeedHoverTarget({ kind, id, fromId: Number.isFinite(fromId) ? fromId : null });
+      });
+      feedPanel.addEventListener('pointerout', (e) => {
+        if (!feedPanel.contains(e.relatedTarget) || !e.relatedTarget?.closest?.('.tf-item-line.is-hoverable')) {
+          this._clearFeedHoverHighlight();
+        }
+      });
+      feedPanel.addEventListener('pointerleave', () => {
+        this._clearFeedHoverHighlight();
+      });
+    }
     document.getElementById('btn-fullscreen')?.addEventListener('click', () => this._toggleFullscreen());
     document.addEventListener('fullscreenchange', () => this._syncFullscreenBtn());
     document.addEventListener('webkitfullscreenchange', () => this._syncFullscreenBtn());
     this._syncFullscreenBtn();
     document.getElementById('btn-open-settings')?.addEventListener('click', () => this.openSettingsModal());
     document.getElementById('btn-close-settings')?.addEventListener('click', () => this.closeSettingsModal());
-    document.getElementById('btn-done-settings')?.addEventListener('click', () => this.closeSettingsModal());
     document.getElementById('modal-settings')?.addEventListener('click', (e) => {
       if (e.target.id === 'modal-settings') this.closeSettingsModal();
     });
     document.getElementById('btn-open-scale-preview')?.addEventListener('click', () => this.openUiScalePreview());
     document.getElementById('range-ui-scale')?.addEventListener('input', (e) => {
       this._updateUiScalePreview(Number(e.target.value));
+    });
+    document.getElementById('btn-scale-minus')?.addEventListener('click', () => {
+      this._updateUiScalePreview((this._previewScaleDraft ?? 100) - 1);
+    });
+    document.getElementById('btn-scale-plus')?.addEventListener('click', () => {
+      this._updateUiScalePreview((this._previewScaleDraft ?? 100) + 1);
     });
     document.getElementById('btn-save-ui-scale')?.addEventListener('click', () => this._saveUiScalePreview());
     window.addEventListener('resize', () => {
@@ -6074,21 +8660,20 @@ export class GameController {
       this._saveUserPrefs();
       this.app.cardStage?.setKeepBadgesOnScreen?.(this.userPrefs.keepBadgesOnScreen);
     });
-    document.querySelectorAll('.pref-cam-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const mode = btn.dataset.camMode === 'top' ? 'top' : 'angle';
-        this.app.resetCamera(false, mode, 0.55);
-        this._renderSettingsModal();
-      });
+    document.getElementById('chk-pref-hex-tooltips')?.addEventListener('change', (e) => {
+      this.userPrefs.showHexTooltips = e.target.checked;
+      this._saveUserPrefs();
+      this.app.setShowHexTooltips?.(this.userPrefs.showHexTooltips);
     });
-    document.querySelectorAll('.pref-barpos-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const pos = btn.dataset.barPos === 'right' ? 'right' : 'bottom';
-        this.userPrefs.actionBarPos = pos;
-        this._saveUserPrefs();
-        this.app.setActionBarPosition?.(pos, true);
-        this._renderSettingsModal();
-      });
+    document.getElementById('chk-pref-harbor-labels')?.addEventListener('change', (e) => {
+      this.userPrefs.showHarborLabels = e.target.checked;
+      this._saveUserPrefs();
+      this.app.setShowHarborLabels?.(this.userPrefs.showHarborLabels);
+    });
+    document.getElementById('chk-pref-distinct-border')?.addEventListener('change', (e) => {
+      this.userPrefs.distinctBorderColor = e.target.checked;
+      this._saveUserPrefs();
+      this.app.setDistinctBorderColor?.(this.userPrefs.distinctBorderColor);
     });
 
     document.getElementById('range-win-vp').addEventListener('input', (e) => {
@@ -6293,11 +8878,7 @@ export class GameController {
     // Inline Trade events
     document.getElementById('btn-open-trade').addEventListener('click', () => this.openTradeModal());
     document.getElementById('btn-close-trade').addEventListener('click', () => {
-      if (this.isOnline && !this.isNetHost && this.liveTrade?.proposerId === this.localPlayerId) {
-        this.net?.sendGuestAction({ t: 'act', act: 'trade_close' });
-      }
-      this._closeTradeUI();
-      this.renderAll();
+      this._cancelOrCloseLiveTrade();
     });
     document.getElementById('btn-exec-bank-trade').addEventListener('click', () => {
       if (!this.state || !this._isLocalHumanTurn()) return;
@@ -6315,41 +8896,39 @@ export class GameController {
     document.getElementById('btn-send-player-trade').addEventListener('click', () => this._startLivePlayerTrade());
     document.getElementById('btn-edit-live-trade')?.addEventListener('click', () => this._editRejectedTrade());
     document.getElementById('btn-cancel-live-trade').addEventListener('click', () => {
-      if (this.isOnline && !this.isNetHost && this.liveTrade?.proposerId === this.localPlayerId) {
-        this.net?.sendGuestAction({ t: 'act', act: 'trade_close' });
-      }
-      this._closeTradeUI();
-      this.renderAll();
+      this._cancelOrCloseLiveTrade();
     });
 
     // Inline Discard events (cards glide directly from center graphic slots into bank trays!)
     document.getElementById('btn-discard-auto')?.addEventListener('click', () => {
-      if (!this.state || this.state.discardQueue.length === 0) return;
-      const head = this.state.discardQueue[0];
-      if (this.isOnline && head.playerId !== this.localPlayerId) return;
-      this.discardDraft = chooseBotDiscard(this.state, head.playerId, head.required);
-      this._renderDiscardRows(head.playerId, head.required);
+      const entry = this._getLocalDiscardEntry();
+      if (!entry) return;
+      this.discardDraft = chooseBotDiscard(this.state, entry.playerId, entry.required);
+      this._renderDiscardRows(entry.playerId, entry.required);
     });
     document.getElementById('btn-discard-confirm').addEventListener('click', () => {
-      if (!this.state || this.state.discardQueue.length === 0) return;
-      const head = this.state.discardQueue[0];
-      if (this.isOnline && head.playerId !== this.localPlayerId) return;
+      const entry = this._getLocalDiscardEntry();
+      if (!entry) return;
       const plan = { ...this.discardDraft };
       if (this.isOnline && !this.isNetHost) {
+        const discardKey = this._getDiscardSubmitKey(entry);
+        if (this._submittedDiscardKey === discardKey) return;
+        this._submittedDiscardKey = discardKey;
         this.app.cardStage?.setDiscardSelection(emptyHand(), false);
-        this.app.cardStage?.animateSpendToBank(head.playerId, plan, this.state);
+        this.app.cardStage?.animateSpendToBank(entry.playerId, plan, this.state);
         document.getElementById('modal-discard').classList.add('hidden');
         this.net?.sendGuestAction({ t: 'act', act: 'discard', plan });
         return;
       }
-      const res = performDiscard(this.state, head.playerId, plan);
+      const res = performDiscard(this.state, entry.playerId, plan);
       if (!res.ok) return;
       this.app.cardStage?.setDiscardSelection(emptyHand(), false);
-      this.app.cardStage?.animateSpendToBank(head.playerId, plan, this.state);
+      this.app.cardStage?.animateSpendToBank(entry.playerId, plan, this.state);
       this.app.cardStage?.syncState(this.state, this.getVisualActivePlayerId());
+      this._pushEventToTurnFeed({ kind: 'discard', pid: entry.playerId, plan });
       document.getElementById('modal-discard').classList.add('hidden');
       if (this.isOnline && this.isNetHost) {
-        this._mpBroadcastGameState({ kind: 'discard', pid: head.playerId, plan });
+        this._mpBroadcastGameState({ kind: 'discard', pid: entry.playerId, plan });
       }
       this._processDiscardQueue();
     });
@@ -6364,5 +8943,308 @@ export class GameController {
       }
       this._performEndTurnAuthoritative();
     });
+
+    window.addEventListener('keydown', (e) => this._handleGlobalKeyDown(e));
+    window.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (e.pointerType === 'mouse' || e.pointerType === 'touch' || e.pointerType === 'pen') {
+          this._keyboardMode = false;
+        }
+      },
+      { capture: true, passive: true }
+    );
+    window.addEventListener(
+      'touchstart',
+      () => {
+        this._keyboardMode = false;
+      },
+      { capture: true, passive: true }
+    );
+  }
+
+  async _copyRoomCodeToClipboard() {
+    if (!this.mpRoomCode) return false;
+    try {
+      await navigator.clipboard?.writeText(this.mpRoomCode);
+    } catch (_) {}
+    return true;
+  }
+
+  _getTopVisibleModal() {
+    const modalIds = [
+      'ui-scale-preview-overlay',
+      'modal-settings',
+      'modal-gameover',
+      'modal-dev-pick',
+      'modal-steal',
+      'modal-discard',
+      'modal-dev',
+      'trade-proposal-popup',
+      'modal-trade',
+      'modal-setup',
+    ];
+    for (const id of modalIds) {
+      const el = document.getElementById(id);
+      if (el && !el.classList.contains('hidden')) {
+        return el;
+      }
+    }
+    return null;
+  }
+
+  _handleModalTabTrap(e, modalEl) {
+    const selector =
+      'button:not([disabled]):not(.hidden), [href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"]):not([disabled])';
+    const focusables = Array.from(modalEl.querySelectorAll(selector)).filter((el) => {
+      if (el.closest('.hidden')) return false;
+      const style = window.getComputedStyle(el);
+      return style.display !== 'none' && style.visibility !== 'hidden' && el.getClientRects().length > 0;
+    });
+    if (focusables.length === 0) return false;
+
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = document.activeElement;
+    if (!modalEl.contains(active)) {
+      e.preventDefault();
+      (e.shiftKey ? last : first).focus();
+      return true;
+    }
+    if (e.shiftKey && active === first) {
+      e.preventDefault();
+      last.focus();
+      return true;
+    }
+    if (!e.shiftKey && active === last) {
+      e.preventDefault();
+      first.focus();
+      return true;
+    }
+    return true;
+  }
+
+  _handleEscapeKey() {
+    const isOpen = (id) => {
+      const el = document.getElementById(id);
+      return Boolean(el && !el.classList.contains('hidden'));
+    };
+
+    if (isOpen('ui-scale-preview-overlay')) {
+      this._teardownUiScalePreview(true);
+      return true;
+    }
+    if (isOpen('modal-settings')) {
+      this.closeSettingsModal();
+      return true;
+    }
+    if (isOpen('modal-gameover')) {
+      this._isGameOverBoardView = true;
+      document.getElementById('modal-gameover')?.classList.add('hidden');
+      this._syncQuitButtonUI();
+      this.renderAll();
+      return true;
+    }
+    if (isOpen('modal-mp-disconnect')) {
+      if (this.isSandboxDisconnectPreview) {
+        this.isSandboxDisconnectPreview = false;
+        this.mpPendingDisconnects = [];
+        document.getElementById('modal-mp-disconnect')?.classList.add('hidden');
+      }
+      return true;
+    }
+    // Mandatory overlays must not be dismissed via Escape
+    if (isOpen('modal-dev-pick') || isOpen('modal-steal') || isOpen('modal-discard')) {
+      return true;
+    }
+    if (isOpen('modal-dev')) {
+      document.getElementById('modal-dev')?.classList.add('hidden');
+      return true;
+    }
+    if (isOpen('trade-proposal-popup')) {
+      const hasPendingSelfChoice = Boolean(
+        this.liveTrade &&
+          !this.liveTrade.finished &&
+          document.querySelector('#ptrade-responses .ptrade-resp-row.is-self-actions')
+      );
+      if (hasPendingSelfChoice) return true;
+      this._cancelOrCloseLiveTrade();
+      return true;
+    }
+    if (isOpen('modal-trade')) {
+      this._cancelOrCloseLiveTrade();
+      return true;
+    }
+    if (isOpen('modal-setup')) {
+      if (this.isSandboxHostLobbyPreview || this.isSandboxGuestLobbyPreview) {
+        this._exitSandboxHostLobbyPreview();
+        return true;
+      }
+      return false;
+    }
+
+    const cs = this.app.cardStage;
+    const inspect = cs?.inspectState;
+    if (inspect && !(inspect.autoDismissSec > 0) && !String(inspect.kind || '').endsWith('-return')) {
+      cs.closeInspect();
+      return true;
+    }
+    if (this.app.activeTool !== 'inspect' && this.app.hoveredTarget) {
+      this.app.clearGhost();
+      return true;
+    }
+    return false;
+  }
+
+  _handleGlobalKeyDown(e) {
+    if (e.defaultPrevented || e.isComposing) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+    const target = e.target;
+    const tag = target?.tagName?.toUpperCase?.() || '';
+    const isTextInput =
+      tag === 'INPUT' ||
+      tag === 'TEXTAREA' ||
+      tag === 'SELECT' ||
+      Boolean(target?.isContentEditable);
+
+    if (e.key === 'Tab') {
+      const topModal = this._getTopVisibleModal();
+      if (topModal) {
+        this._handleModalTabTrap(e, topModal);
+      }
+      return;
+    }
+
+    if (e.key === 'Escape') {
+      if (this._handleEscapeKey()) {
+        e.preventDefault();
+      }
+      return;
+    }
+
+    if (isTextInput) return;
+
+    const lowerKey = e.key.toLowerCase();
+    if (lowerKey === 'f') {
+      e.preventDefault();
+      this._toggleFullscreen();
+      return;
+    }
+
+    const topModal = this._getTopVisibleModal();
+
+    // Live Trade proposal response shortcuts (Y/J/A = Accept, N/D/X = Decline)
+    if (topModal?.id === 'trade-proposal-popup') {
+      const selfRow = topModal.querySelector('#ptrade-responses .ptrade-resp-row.is-self-actions');
+      if (selfRow) {
+        if (lowerKey === 'y' || lowerKey === 'j' || lowerKey === 'a') {
+          const yesBtn = selfRow.querySelector('[data-yes]');
+          if (yesBtn && !yesBtn.disabled) {
+            e.preventDefault();
+            yesBtn.click();
+          }
+          return;
+        }
+        if (lowerKey === 'n' || lowerKey === 'd' || lowerKey === 'x') {
+          const noBtn = selfRow.querySelector('[data-no]');
+          if (noBtn && !noBtn.disabled) {
+            e.preventDefault();
+            noBtn.click();
+          }
+          return;
+        }
+      }
+      return;
+    }
+
+    if (topModal) return;
+
+    // Board Navigation (Arrow keys + Enter) when a placement/robber tool is active
+    const arrowDirs = {
+      ArrowUp: [0, -1],
+      ArrowDown: [0, 1],
+      ArrowLeft: [-1, 0],
+      ArrowRight: [1, 0],
+    };
+    if (arrowDirs[e.key]) {
+      this._keyboardMode = true;
+      if (this.app.activeTool !== 'inspect') {
+        e.preventDefault();
+        const [dx, dy] = arrowDirs[e.key];
+        this.app.navigateBoardTarget?.(dx, dy);
+      }
+      return;
+    }
+
+    const isOnInteractiveControl = Boolean(
+      target?.closest?.('button, [role="button"], [role="switch"], [role="tab"], a, summary')
+    );
+
+    if (e.key === 'Enter' && !isOnInteractiveControl) {
+      if (this.app.activeTool !== 'inspect' && this.app.hoveredTarget) {
+        e.preventDefault();
+        this.app.confirmHoveredTarget?.();
+      }
+      return;
+    }
+
+    // Spacebar -> Roll Dice when roll controls are active
+    if (e.code === 'Space' || e.key === ' ') {
+      if (isOnInteractiveControl) return;
+      const dicePanel = document.getElementById('dice-panel');
+      const diceActions = document.getElementById('dice-panel-actions');
+      const rollBtn = document.getElementById('btn-dice-roll');
+      if (
+        dicePanel &&
+        !dicePanel.classList.contains('hidden') &&
+        diceActions &&
+        !diceActions.classList.contains('hidden') &&
+        rollBtn &&
+        !rollBtn.disabled
+      ) {
+        e.preventDefault();
+        this.onDiceRollClick(0.44);
+      }
+      return;
+    }
+
+    // Number keys 1-6 -> Quick-select actions in Game Build Bar (or 0-4 in Sandbox)
+    if (/^[0-6]$/.test(e.key)) {
+      if (this.isGameActive && this.state) {
+        const gameMap = {
+          '1': document.querySelector('[data-game-tool="road"]'),
+          '2': document.querySelector('[data-game-tool="settlement"]'),
+          '3': document.querySelector('[data-game-tool="city"]'),
+          '4': document.getElementById('btn-buy-dev'),
+          '5': document.getElementById('btn-open-trade'),
+          '6': document.getElementById('btn-end-turn'),
+        };
+        const btn = gameMap[e.key];
+        if (btn && !btn.disabled && !btn.classList.contains('hidden') && !btn.closest('.hidden')) {
+          e.preventDefault();
+          btn.click();
+        }
+        return;
+      }
+
+      if (this.app.isSandboxMode) {
+        const sbMap = {
+          '0': 'inspect',
+          '1': 'road',
+          '2': 'settlement',
+          '3': 'city',
+          '4': 'robber',
+        };
+        const toolName = sbMap[e.key];
+        if (toolName) {
+          const btn = document.querySelector(`#hud-sandbox-bottom .tool-btn[data-tool="${toolName}"]`);
+          if (btn && !btn.disabled) {
+            e.preventDefault();
+            btn.click();
+          }
+        }
+      }
+    }
   }
 }

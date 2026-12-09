@@ -1032,27 +1032,8 @@ export function decideBotNextAction(state, playerId) {
   const ctx = buildStrategyContext(state, playerId, profile);
   const isSpecial = state.phase === 'special_build';
 
-  // Phase 'roll': Entwicklungskarte vor dem Würfeln prüfen (z. B. Ritter befreit blockiertes Feld oder gewinnt sofort)
+  // Feste Zugreihenfolge bei Bots: zuerst würfeln, erst danach ggf. Ritter/Entwicklungskarten spielen
   if (state.phase === 'roll') {
-    const playable = getPlayableDevCards(state, playerId);
-    const knight = playable.find((c) => c.type === 'knight');
-    if (knight) {
-      const winsArmyNow =
-        state.largestArmyPlayerId !== playerId &&
-        (player.knightsPlayed || 0) + 1 >= Math.max(3, (state.largestArmyCount || 0) + (state.largestArmyPlayerId ? 1 : 0));
-      if (winsArmyNow && ctx.myVp + 2 >= state.winVp) {
-        return { type: 'playDev', cardId: knight.id };
-      }
-      let blockedScore = 0;
-      for (const v of state.modeData.vertices) {
-        if (!v.hexIds.includes(state.robberHexId)) continue;
-        const st = state.settlements.get(v.id);
-        if (st?.playerId === playerId) blockedScore += st.kind === 'city' ? 2 : 1;
-      }
-      if (blockedScore > 0 && (profile.devInitiative >= 0.6 || blockedScore >= 2)) {
-        return { type: 'playDev', cardId: knight.id };
-      }
-    }
     return { type: 'roll' };
   }
 

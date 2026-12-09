@@ -200,18 +200,26 @@ class PeTexProjection:
 
 
 @dataclass
+class PeBoxTarget:
+    png: bytes
+    box: Tuple[float, float, float, float]  # xmin, zmax, xmax, zmin
+
+
+@dataclass
 class ParsedPart:
     lines: List[str]
     pe_tex_png: Optional[bytes] = None
     pe_tex_box: Optional[Tuple[float, float, float, float]] = None  # xmin, zmax, xmax, zmin
     pe_projections: Dict[int, PeTexProjection] = field(default_factory=dict)
+    pe_path_targets: Dict[Tuple[int, ...], PeBoxTarget] = field(default_factory=dict)
 
 
 def parse_part_lines(raw_lines: List[str]) -> ParsedPart:
     pe_png: Optional[bytes] = None
     pe_box: Optional[Tuple[float, float, float, float]] = None
     pe_projections: Dict[int, PeTexProjection] = {}
-    cur_pe_path: int = 0
+    pe_path_targets: Dict[Tuple[int, ...], PeBoxTarget] = {}
+    cur_pe_path: Tuple[int, ...] = (0,)
     kept: List[str] = []
     for raw in raw_lines:
         s = raw.strip()
@@ -221,9 +229,9 @@ def parse_part_lines(raw_lines: List[str]) -> ParsedPart:
             s = s.lstrip("\ufeff")
         if s.startswith("0 PE_TEX_PATH "):
             try:
-                cur_pe_path = int(s.split()[2])
+                cur_pe_path = tuple(int(tok) for tok in s.split()[2:]) or (0,)
             except (ValueError, IndexError):
-                cur_pe_path = 0
+                cur_pe_path = (0,)
             continue
         if s.startswith("0 PE_TEX_INFO"):
             parts = s.split()
@@ -248,19 +256,22 @@ def parse_part_lines(raw_lines: List[str]) -> ParsedPart:
                 except ValueError:
                     box_tuple = None
                 if decoded_png is not None:
-                    try:
-                        vals = [float(v) for v in parts[2:14]]
-                        origin = np.array(vals[0:3], dtype=np.float64)
-                        mat = np.array(vals[3:12], dtype=np.float64).reshape(3, 3)
-                        if abs(np.linalg.det(mat)) > 1e-9:
-                            pe_projections[cur_pe_path] = PeTexProjection(
-                                png=decoded_png,
-                                origin=origin,
-                                mat_inv=np.linalg.inv(mat),
-                                box=box_tuple,
-                            )
-                    except (ValueError, np.linalg.LinAlgError):
-                        pass
+                    if len(cur_pe_path) > 1 and box_tuple is not None:
+                        pe_path_targets[cur_pe_path] = PeBoxTarget(png=decoded_png, box=box_tuple)
+                    else:
+                        try:
+                            vals = [float(v) for v in parts[2:14]]
+                            origin = np.array(vals[0:3], dtype=np.float64)
+                            mat = np.array(vals[3:12], dtype=np.float64).reshape(3, 3)
+                            if abs(np.linalg.det(mat)) > 1e-9:
+                                pe_projections[cur_pe_path[0]] = PeTexProjection(
+                                    png=decoded_png,
+                                    origin=origin,
+                                    mat_inv=np.linalg.inv(mat),
+                                    box=box_tuple,
+                                )
+                        except (ValueError, np.linalg.LinAlgError):
+                            pass
             continue
         kept.append(s)
     return ParsedPart(
@@ -268,6 +279,7 @@ def parse_part_lines(raw_lines: List[str]) -> ParsedPart:
         pe_tex_png=pe_png,
         pe_tex_box=pe_box,
         pe_projections=pe_projections,
+        pe_path_targets=pe_path_targets,
     )
 
 
@@ -412,6 +424,8 @@ def extract_triangles_from_lines(
         active_proj: Optional[PeTexProjection],
         depth: int,
         cur_part_name: str = "",
+        pending_path_targets: Optional[List[Tuple[Tuple[int, ...], PeBoxTarget, np.ndarray]]] = None,
+        active_box_target: Optional[Tuple[int, Tuple[float, float, float, float], np.ndarray]] = None,
     ):
         if depth > 24:
             return
@@ -440,7 +454,8 @@ def extract_triangles_from_lines(
             if ltype == "1" and len(toks) >= 15:
                 c = int(toks[1])
                 eff_c = cur_color if c == 16 else c
-                sub_mat = mat4_mul(mat, ldraw_line_to_mat(toks))
+                local_mat = ldraw_line_to_mat(toks)
+                sub_mat = mat4_mul(mat, local_mat)
                 sub_name = " ".join(toks[14:])
                 cur_sb_idx = subbrick_idx
                 subbrick_idx += 1
@@ -463,9 +478,23 @@ def extract_triangles_from_lines(
                     sub_proj = parent_pe_projs.get(cur_sb_idx)
                     if sub_proj is None and len(parent_pe_projs) == 1:
                         sub_proj = next(iter(parent_pe_projs.values()))
-                if part.pe_tex_png is not None and not part.pe_projections:
+                if part.pe_tex_png is not None and not part.pe_projections and not part.pe_path_targets:
                     sub_tex_id = register_tex(part.pe_tex_png)
                     sub_tex_box = part.pe_tex_box
+
+                next_path_targets: List[Tuple[Tuple[int, ...], PeBoxTarget, np.ndarray]] = []
+                next_box_target = None
+                if pending_path_targets:
+                    for rem_path, tgt, rel_m in pending_path_targets:
+                        if rem_path and rem_path[0] == cur_sb_idx:
+                            new_rel = mat4_mul(rel_m, local_mat)
+                            if len(rem_path) == 1:
+                                next_box_target = (register_tex(tgt.png), tgt.box, new_rel)
+                            else:
+                                next_path_targets.append((rem_path[1:], tgt, new_rel))
+                for full_path, tgt in part.pe_path_targets.items():
+                    next_path_targets.append((full_path, tgt, np.eye(4, dtype=np.float64)))
+
                 walk(
                     part.lines,
                     sub_mat,
@@ -477,6 +506,8 @@ def extract_triangles_from_lines(
                     sub_proj,
                     depth + 1,
                     sub_base,
+                    next_path_targets if next_path_targets else None,
+                    next_box_target,
                 )
             elif ltype in ("3", "4"):
                 invert_next = False
@@ -526,6 +557,27 @@ def extract_triangles_from_lines(
                 if explicit_uv is not None and active_tex_id is not None:
                     tex_for_tri = active_tex_id
                     uvs_for_pts = explicit_uv
+                elif active_box_target is not None:
+                    b_tex_id, (xmin, zmax, xmax, zmin), rel_m = active_box_target
+                    dx = xmax - xmin
+                    dz = zmax - zmin
+                    pts_box = [
+                        (
+                            rel_m[0, 0] * p[0] + rel_m[0, 1] * p[1] + rel_m[0, 2] * p[2] + rel_m[0, 3],
+                            rel_m[1, 0] * p[0] + rel_m[1, 1] * p[1] + rel_m[1, 2] * p[2] + rel_m[1, 3],
+                            rel_m[2, 0] * p[0] + rel_m[2, 1] * p[1] + rel_m[2, 2] * p[2] + rel_m[2, 3],
+                        )
+                        for p in pts_local
+                    ]
+                    if max(abs(pb[1]) for pb in pts_box) < 0.05 and abs(dx) > 1e-4 and abs(dz) > 1e-4:
+                        tex_for_tri = b_tex_id
+                        uvs_for_pts = [
+                            (
+                                min(1.0, max(0.0, (pb[0] - xmin) / dx)),
+                                min(1.0, max(0.0, (zmax - pb[2]) / dz)),
+                            )
+                            for pb in pts_box
+                        ]
                 elif active_proj is not None:
                     ys_l = [p[1] for p in pts_local]
                     if max(abs(y) for y in ys_l) < 0.05:
@@ -1188,19 +1240,38 @@ def build_tokens_and_robber() -> None:
     extra_dir = MODELS_DIR / "Additional Parts"
     tok_io = extra_dir / "Number Tokens 2-12.io"
     arch = LDrawArchive(tok_io)
+    placed_tokens = []
     for l in arch.root_lines:
         if not l.startswith("1 "):
             continue
         toks = l.split()
+        x = float(toks[2])
+        z = float(toks[4])
         part_name = " ".join(toks[14:])
         part = arch.get_part(part_name)
         assert part is not None
         catan_num = None
         for ml in part.lines:
-            if ml.startswith("0 CATAN "):
-                catan_num = int(ml.split()[-1])
+            clean_ml = ml.lstrip("\ufeff").strip()
+            if clean_ml.startswith("0 CATAN "):
+                catan_num = int(clean_ml.split()[-1])
                 break
-        assert catan_num is not None, f"Missing 0 CATAN header in {part_name}"
+            if clean_ml.startswith("0 ") and len(clean_ml.split()) == 2 and clean_ml.split()[1].isdigit():
+                catan_num = int(clean_ml.split()[1])
+        placed_tokens.append((x, z, part_name, catan_num))
+
+    expected_nums = [2, 3, 4, 5, 6, 8, 9, 10, 11, 12]
+    explicit_nums = [item[3] for item in placed_tokens]
+    if len(placed_tokens) == 10 and sorted(n for n in explicit_nums if n is not None) == expected_nums:
+        resolved = [(item[3], item[2]) for item in placed_tokens]
+    elif len(placed_tokens) == 10:
+        # Sort rows top-to-bottom (z descending) and left-to-right (x ascending)
+        placed_sorted = sorted(placed_tokens, key=lambda item: (-round(item[1] / 20.0), item[0]))
+        resolved = [(expected_nums[idx], item[2]) for idx, item in enumerate(placed_sorted)]
+    else:
+        raise AssertionError(f"Expected 10 tokens in {tok_io}, found {len(placed_tokens)}")
+
+    for catan_num, part_name in resolved:
         # Render single token centered at origin with bottom rim at Three.js Y = 0
         # In LDraw, 14769tex has top at Y=0 and bottom at Y=+8, so move up by +8 in Three.js (-8 LDU -> Y_three = 0)
         single_line = f"1 19 0 -8 0 1 0 0 0 1 0 0 0 1 {part_name}"
@@ -1507,6 +1578,8 @@ def calibrate_and_export_layouts(token_anchors: Dict[str, List[float]]) -> None:
         coastal_edges = [e for e in edges if len(e["hexIds"]) == 1]
         planks = [to_three(float(p[2]), float(p[3]), float(p[4])) for p in base_t1 if p[14] == "63864pb133.dat"]
         icons = [(to_three(float(p[2]), float(p[3]), float(p[4])), HARBOR_ICON_MAP[p[14]]) for p in base_t1 if p[14] in HARBOR_ICON_MAP]
+        round_tiles_2x2 = [to_three(float(p[2]), float(p[3]), float(p[4])) for p in base_t1 if p[14] == "18674.dat"]
+        ship_masts = [to_three(float(p[2]), float(p[3]), float(p[4])) for p in base_t1 if p[14] == "85861.dat"]
         used_planks = [False] * len(planks)
         harbors = []
         for i in range(len(planks)):
@@ -1521,6 +1594,8 @@ def calibrate_and_export_layouts(token_anchors: Dict[str, List[float]]) -> None:
             mz = (planks[i][2] + planks[best_j][2]) / 2.0
             ce = min(coastal_edges, key=lambda e: math.hypot(e["mx"] - mx, e["mz"] - mz))
             _, h_type = min(icons, key=lambda ic: math.hypot(ic[0][0] - mx, ic[0][2] - mz))
+            tile_cands = ship_masts if h_type == "3:1" else round_tiles_2x2
+            tile_pt = min(tile_cands, key=lambda pt: math.hypot(pt[0] - mx, pt[2] - mz)) if tile_cands else (mx, 0.0, mz)
             v_u, v_v = ce["u"], ce["v"]
             vertices[v_u]["harbor"] = h_type
             vertices[v_v]["harbor"] = h_type
@@ -1532,6 +1607,8 @@ def calibrate_and_export_layouts(token_anchors: Dict[str, List[float]]) -> None:
                     "vertexIds": [v_u, v_v],
                     "x": round(mx, 4),
                     "z": round(mz, 4),
+                    "tileX": round(tile_pt[0], 4),
+                    "tileZ": round(tile_pt[2], 4),
                 }
             )
 
@@ -1670,8 +1747,14 @@ def main() -> None:
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--only-cards", action="store_true", help="Rebuild only card & card tray GLBs")
+    parser.add_argument("--only-tokens", action="store_true", help="Rebuild only number token, robber & question GLBs")
     parser.add_argument("--no-cards", action="store_true", help="Skip card & card tray GLBs")
     args = parser.parse_args()
+
+    if args.only_tokens:
+        build_tokens_and_robber()
+        print("Number token GLBs rebuilt successfully!")
+        return
 
     if not args.only_cards:
         token_anchors = build_hexes_and_anchors()

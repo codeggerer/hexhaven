@@ -15,6 +15,15 @@
   <body>
     <div id="app">
       <div id="scene-container"></div>
+      <div id="harbor-badges" class="harbor-badges hidden" aria-hidden="true"></div>
+      <div id="hex-hover-tooltip" class="hex-hover-tooltip hidden" aria-hidden="true">
+        <span class="hht-dot"></span>
+        <span class="hht-label"></span>
+      </div>
+      <div id="award-hover-tooltip" class="hex-hover-tooltip hidden" aria-hidden="true">
+        <span class="hht-dot"></span>
+        <span class="hht-label"></span>
+      </div>
 
       <!-- Personal In-Game Settings Modal -->
       <div id="modal-settings" class="modal-backdrop hidden">
@@ -72,7 +81,7 @@
                 <strong data-i18n="prefCountsTitle">Show Remaining Pieces</strong>
                 <small data-i18n="prefCountsDesc">Display remaining roads, settlements, and cities in build buttons</small>
               </div>
-              <input type="checkbox" class="rule-toggle" id="chk-pref-show-counts" />
+              <input type="checkbox" class="rule-toggle" id="chk-pref-show-counts" checked />
             </label>
 
             <label class="rule-card">
@@ -91,34 +100,62 @@
               <input type="checkbox" class="rule-toggle" id="chk-pref-keep-badges" checked />
             </label>
 
-            <div class="adv-card settings-cam-card">
-              <div class="adv-head">
-                <span class="adv-title" data-i18n="prefCamTitle">Camera View</span>
+            <label class="rule-card">
+              <div class="rule-text">
+                <strong data-i18n="prefHexTooltipsTitle">Show Tile Tooltips</strong>
+                <small data-i18n="prefHexTooltipsDesc">Display resource name when hovering over a terrain hex</small>
               </div>
-              <div class="segmented setup-seg">
-                <button type="button" class="pref-cam-btn active" data-cam-mode="angle" data-i18n="camAngle">Angled (3D)</button>
-                <button type="button" class="pref-cam-btn" data-cam-mode="top" data-i18n="camTop">Top-Down</button>
+              <input type="checkbox" class="rule-toggle" id="chk-pref-hex-tooltips" />
+            </label>
+
+            <label class="rule-card">
+              <div class="rule-text">
+                <strong data-i18n="prefHarborLabelsTitle">Show Harbor Labels</strong>
+                <small data-i18n="prefHarborLabelsDesc">Display trade ratio badges outside board harbors</small>
               </div>
+              <input type="checkbox" class="rule-toggle" id="chk-pref-harbor-labels" />
+            </label>
+
+            <label class="rule-card">
+              <div class="rule-text">
+                <strong data-i18n="prefDistinctBorderTitle">Distinct Sea Border Color</strong>
+                <small data-i18n="prefDistinctBorderDesc">Use a sea-teal border tone so blue player pieces stand out clearly</small>
+              </div>
+              <input type="checkbox" class="rule-toggle" id="chk-pref-distinct-border" />
+            </label>
+
+            <div id="settings-export-card" class="adv-card settings-export-card hidden">
+              <div class="settings-export-head">
+                <div class="rule-text">
+                  <strong data-i18n="prefExportSaveTitle">Export Match Snapshot (Base64)</strong>
+                  <small data-i18n="prefExportSaveDesc">Save current board and turn state to re-host later</small>
+                </div>
+                <button type="button" id="btn-settings-export-save" class="btn btn-ghost btn-compact" data-i18n="prefExportSaveBtn">Copy Base64</button>
+              </div>
+              <textarea id="txt-settings-export-save" class="mp-import-textarea hidden" rows="2" readonly aria-label="Base64 Save Snapshot"></textarea>
             </div>
 
-            <div class="adv-card settings-cam-card">
-              <div class="adv-head">
-                <span class="adv-title" data-i18n="prefBarPosTitle">Action Bar Position</span>
+            <div id="settings-import-card" class="adv-card settings-export-card hidden">
+              <div class="settings-export-head">
+                <div class="rule-text">
+                  <strong data-i18n="prefImportSaveTitle">Import Match Snapshot (Base64)</strong>
+                  <small data-i18n="prefImportSaveDesc">Paste an exported snapshot to re-host as host in a lobby</small>
+                </div>
+                <button type="button" id="btn-settings-import-toggle" class="btn btn-ghost btn-compact" data-i18n="prefImportSaveBtn">Import</button>
               </div>
-              <div class="segmented setup-seg">
-                <button type="button" class="pref-barpos-btn active" data-bar-pos="right" data-i18n="barPosRight">Right Side</button>
-                <button type="button" class="pref-barpos-btn" data-bar-pos="bottom" data-i18n="barPosBottom">Bottom</button>
+              <div id="mp-import-panel" class="mp-import-subpanel hidden">
+                <textarea id="input-mp-import" class="mp-import-textarea" rows="3" data-i18n-placeholder="mpImportPlaceholder" placeholder="Paste Base64 snapshot"></textarea>
+                <p id="settings-import-status" class="mp-status-text hidden" aria-live="polite"></p>
+                <div class="mp-import-actions">
+                  <button type="button" id="btn-mp-import-cancel" class="btn btn-ghost btn-compact" data-i18n="mpImportCloseBtn">Close</button>
+                  <button type="button" id="btn-mp-import-submit" class="btn btn-primary btn-compact" data-i18n="mpImportSubmitBtn">Import &amp; Host</button>
+                </div>
               </div>
             </div>
 
             <p class="settings-legal-note" data-i18n="settingsLegalNote">
-              Independent, non-commercial hobby project with no monetization. Hexhaven is not affiliated with, endorsed by, or sponsored by the trademark holders of The Settlers of Catan, LEGO®, or any other board game or interlocking-brick brand.
+              Independent, non-commercial hobby project with no monetization. Hexhaven is not affiliated with, endorsed by, or sponsored by any tabletop board game or interlocking-brick trademark holders.
             </p>
-          </div>
-
-          <div class="modal-actions setup-footer">
-            <span></span>
-            <button type="button" id="btn-done-settings" class="btn btn-primary" data-i18n="btnDone">Done</button>
           </div>
         </div>
       </div>
@@ -152,24 +189,31 @@
             </button>
           </div>
 
-          <!-- Right Utility Buttons -->
-          <div class="board-controls utility-controls">
-            <button id="btn-open-setup" class="btn btn-ghost" data-i18n="btnNewGame" data-i18n-title="btnNewGameTitle" title="Configure new match or switch mode">New Game</button>
-            <button id="btn-reset-cam" class="btn btn-ghost" data-i18n="btnCamera" data-i18n-title="btnCameraTitle" title="Reset view / Toggle top-down">Camera</button>
-            <button id="btn-fullscreen" class="btn btn-ghost hidden" data-i18n-title="btnFullscreenTitle" title="Toggle fullscreen" aria-label="Fullscreen">
-              <svg class="fs-icon-enter" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
-              </svg>
-              <svg class="fs-icon-exit hidden" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/>
-              </svg>
-            </button>
-            <button id="btn-open-settings" class="btn btn-ghost" data-i18n-title="btnSettingsTitle" title="Personal settings" aria-label="Settings">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="3"/>
-                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-              </svg>
-            </button>
+          <!-- Right Utility Buttons + Own Victory Points HUD -->
+          <div class="hud-top-right">
+            <div class="board-controls utility-controls">
+              <button id="btn-open-setup" class="btn btn-ghost" data-i18n="btnNewGame" data-i18n-title="btnNewGameTitle" title="Configure new match or switch mode">New Game</button>
+              <button id="btn-reset-cam" class="btn btn-ghost" data-i18n="btnCamera" data-i18n-title="btnCameraTitle" title="Reset view / Toggle top-down">Camera</button>
+              <button id="btn-overview-mode" class="btn btn-ghost hidden" data-i18n-title="btnOverviewTitle" title="Toggle overview mode" aria-label="Overview" aria-pressed="false">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                  <circle cx="12" cy="12" r="7.5"/>
+                </svg>
+              </button>
+              <button id="btn-fullscreen" class="btn btn-ghost hidden" data-i18n-title="btnFullscreenTitle" title="Toggle fullscreen" aria-label="Fullscreen">
+                <svg class="fs-icon-enter" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
+                </svg>
+                <svg class="fs-icon-exit hidden" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/>
+                </svg>
+              </button>
+              <button id="btn-open-settings" class="btn btn-ghost" data-i18n-title="btnSettingsTitle" title="Personal settings" aria-label="Settings">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="3"/>
+                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+                </svg>
+              </button>
+            </div>
           </div>
         </header>
       </div>
@@ -187,9 +231,18 @@
         </div>
       </aside>
       <div id="turn-timer-box" class="turn-timer-box is-hidden" aria-live="polite"></div>
+      <div id="robber-alert-box" class="robber-alert-box is-hidden" role="status" aria-live="polite">
+        <span class="robber-alert-bang" aria-hidden="true">!</span>
+        <span class="robber-alert-text" data-i18n="robberMoveHint">Move Robber</span>
+      </div>
 
-      <!-- Compact 2-Turn Activity Feed (Top-Right, optional via Personal Settings) -->
-      <aside id="turn-feed-panel" class="turn-feed-panel hidden" aria-live="polite"></aside>
+      <!-- Compact 2-Turn Activity Feed + Online Room Code Header -->
+      <aside id="turn-feed-panel" class="turn-feed-panel hidden" aria-live="polite">
+        <div id="tf-room-head" class="tf-room-head hidden">
+          <span id="tf-room-label" class="tf-room-label">Room 000000</span>
+        </div>
+        <div id="tf-feed-list" class="tf-feed-list"></div>
+      </aside>
 
       <!-- Right Sandbox Panel (visible only in Sandbox Mode) -->
       <aside id="sandbox-players-panel" class="hud-players hidden">
@@ -207,28 +260,54 @@
 
       <!-- Bottom Game Dock (clean slim action bar below the 3D fanned hand) -->
       <footer id="hud-game-bottom" class="hud-game-bottom hidden">
+        <div id="hud-self-vp" class="hud-self-vp hidden" aria-live="polite">
+          <span class="hsv-dot"></span>
+          <span class="hsv-pill"></span>
+        </div>
         <div class="hud-game-dock compact-dock">
           <div id="hand-cards" class="hand-cards hidden"></div>
 
           <div id="game-build-bar" class="game-build-bar hide-costs">
-            <button class="game-tool-btn icon-build-btn" data-game-tool="road" data-i18n-title="toolRoadTitle" data-i18n-aria="toolRoadAria" title="Build Road (1× Lumber, 1× Brick)" aria-label="Build Road">
+            <button class="game-tool-btn icon-build-btn" data-game-tool="road" data-i18n-title="toolRoadTitle" data-i18n-aria="toolRoadAria" title="Build Road (1× Wood, 1× Brick)" aria-label="Build Road">
               <span id="count-tool-road" class="gtool-rem">15</span>
               <span class="gtool-icon-wrap"><img id="icon-tool-road" class="gtool-3d-icon is-road" alt="Road" /><span class="gtool-fallback"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="9" width="18" height="6" rx="1.5"/><circle cx="7.5" cy="9" r="1.2"/><circle cx="12" cy="9" r="1.2"/><circle cx="16.5" cy="9" r="1.2"/></svg></span></span>
-              <span class="gtool-cost">🌲 🧱</span>
+              <span class="gtool-cost" aria-hidden="true">
+                <span class="rc-chip is-holz"></span>
+                <span class="rc-chip is-lehm"></span>
+              </span>
             </button>
-            <button class="game-tool-btn icon-build-btn" data-game-tool="settlement" data-i18n-title="toolSettleTitle" data-i18n-aria="toolSettleAria" title="Build Settlement (Lumber, Brick, Wool, Grain)" aria-label="Build Settlement">
+            <button class="game-tool-btn icon-build-btn" data-game-tool="settlement" data-i18n-title="toolSettleTitle" data-i18n-aria="toolSettleAria" title="Build Settlement (Wood, Brick, Sheep, Wheat)" aria-label="Build Settlement">
               <span id="count-tool-settlement" class="gtool-rem">5</span>
               <span class="gtool-icon-wrap"><img id="icon-tool-settlement" class="gtool-3d-icon" alt="Settlement" /><span class="gtool-fallback"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/><path d="M9.5 20v-6h5v6"/></svg></span></span>
-              <span class="gtool-cost">🌲 🧱 🐑 🌾</span>
+              <span class="gtool-cost" aria-hidden="true">
+                <span class="rc-chip is-holz"></span>
+                <span class="rc-chip is-lehm"></span>
+                <span class="rc-chip is-schaf"></span>
+                <span class="rc-chip is-weizen"></span>
+              </span>
             </button>
-            <button class="game-tool-btn icon-build-btn" data-game-tool="city" data-i18n-title="toolCityTitle" data-i18n-aria="toolCityAria" title="Upgrade to City (2× Grain, 3× Ore)" aria-label="Build City">
+            <button class="game-tool-btn icon-build-btn" data-game-tool="city" data-i18n-title="toolCityTitle" data-i18n-aria="toolCityAria" title="Upgrade to City (2× Wheat, 3× Ore)" aria-label="Build City">
               <span id="count-tool-city" class="gtool-rem">4</span>
               <span class="gtool-icon-wrap"><img id="icon-tool-city" class="gtool-3d-icon is-city" alt="City" /><span class="gtool-fallback"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V9l4-3 4 3v12"/><path d="M12 13h8v8H4"/><path d="M14 13V5h2v2h2V5h2v8"/></svg></span></span>
-              <span class="gtool-cost">🌾🌾 ⛰️⛰️⛰️</span>
+              <span class="gtool-cost" aria-hidden="true">
+                <span class="rc-group">
+                  <span class="rc-chip is-weizen"></span>
+                  <span class="rc-chip is-weizen"></span>
+                </span>
+                <span class="rc-group">
+                  <span class="rc-chip is-erz"></span>
+                  <span class="rc-chip is-erz"></span>
+                  <span class="rc-chip is-erz"></span>
+                </span>
+              </span>
             </button>
-            <button id="btn-buy-dev" class="game-tool-btn icon-build-btn" data-i18n-title="toolDevTitle" data-i18n-aria="toolDevAria" title="Buy Development Card (Wool, Grain, Ore)" aria-label="Buy Development Card">
+            <button id="btn-buy-dev" class="game-tool-btn icon-build-btn" data-i18n-title="toolDevTitle" data-i18n-aria="toolDevAria" title="Buy Development Card (Sheep, Wheat, Ore)" aria-label="Buy Development Card">
               <span class="gtool-icon-wrap"><img id="icon-tool-dev" class="gtool-3d-icon is-card" alt="Development Card" /><span class="gtool-fallback"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg></span></span>
-              <span class="gtool-cost">🐑 🌾 ⛰️</span>
+              <span class="gtool-cost" aria-hidden="true">
+                <span class="rc-chip is-schaf"></span>
+                <span class="rc-chip is-weizen"></span>
+                <span class="rc-chip is-erz"></span>
+              </span>
             </button>
             <button id="btn-open-trade" class="game-tool-btn simple-btn" data-i18n-title="btnTradeTitle" title="Trade with harbor/bank or opponents">
               <span class="gtool-top" data-i18n="btnTrade">Trade</span>
@@ -310,6 +389,10 @@
                 <strong class="hm-title" data-i18n="homeOnlineTitle">Play Online</strong>
               </button>
             </div>
+            <div id="setup-resume-wrap" class="setup-resume-wrap hidden">
+              <div id="setup-resume-list" class="setup-resume-list"></div>
+              <p id="setup-resume-status" class="mp-status-text" aria-live="polite"></p>
+            </div>
           </div>
 
           <!-- Online Multiplayer Hub (Create / Join Random / Join with Code) -->
@@ -348,12 +431,6 @@
                   <button type="button" id="btn-mp-vis-public" class="mp-vis-btn" data-vis="public" data-i18n="mpPublic">Public</button>
                 </div>
               </div>
-            </div>
-
-            <div id="mp-guest-summary" class="mp-guest-summary hidden">
-              <span id="mp-guest-vis-pill" class="mp-net-pill">Private</span>
-              <span id="mp-guest-rules-text" class="mp-guest-rules"></span>
-              <span class="mp-guest-wait" data-i18n="mpWaitingHost">Waiting for host to start the match…</span>
             </div>
           </div>
 
@@ -405,6 +482,25 @@
                     <small data-i18n="ruleSbpDesc">Only the opposite player may build</small>
                   </div>
                   <input type="checkbox" class="rule-toggle" id="chk-sbp" />
+                </label>
+                <label class="rule-card">
+                  <div class="rule-text">
+                    <strong data-i18n="ruleRoadThroughSettlements">Allow Roads Through Towns</strong>
+                  </div>
+                  <input type="checkbox" class="rule-toggle" id="chk-road-through-settlements" />
+                </label>
+                <label class="rule-card">
+                  <div class="rule-text">
+                    <strong data-i18n="ruleNoSplitLongestRoad">Towns Don’t Split Road</strong>
+                  </div>
+                  <input type="checkbox" class="rule-toggle" id="chk-no-split-longest-road" />
+                </label>
+                <label class="rule-card rule-card-wide">
+                  <div class="rule-text">
+                    <strong data-i18n="ruleFullTurnHistory">Full Turn Log History</strong>
+                    <small data-i18n="ruleFullTurnHistoryDesc">Show all turns since match start (Off = last round only)</small>
+                  </div>
+                  <input type="checkbox" class="rule-toggle" id="chk-full-turn-history" />
                 </label>
               </div>
               <div class="setup-advanced-grid">
@@ -472,6 +568,8 @@
 
           <div id="setup-lobby-footer" class="modal-actions setup-footer hidden">
             <button type="button" id="btn-mp-leave" class="btn btn-ghost" data-i18n="mpLeave">Leave</button>
+            <button type="button" id="btn-mp-delete-all" class="btn btn-danger-ghost hidden" data-i18n="mpDeleteForAll">Delete Game for All</button>
+            <span id="mp-guest-wait-status" class="mp-guest-wait hidden" data-i18n="mpWaitingHost">Waiting for host to start the match</span>
             <button type="button" id="btn-mp-start" class="btn btn-primary btn-lg setup-start-btn" data-i18n="mpStartGame">Start Online Match</button>
           </div>
         </div>
@@ -499,6 +597,21 @@
         </div>
       </div>
 
+      <!-- Host / Guest Disconnect Modal -->
+      <div id="modal-mp-disconnect" class="modal-backdrop hidden">
+        <div class="modal-card compact-card mp-disconnect-card" role="dialog" aria-modal="true">
+          <div class="mp-disconnect-head">
+            <span id="mp-disconnect-dot" class="hsv-dot"></span>
+            <h3 id="mp-disconnect-title">Player left the game</h3>
+          </div>
+          <p id="mp-disconnect-guest-wait" class="mp-disconnect-guest-wait hidden" data-i18n="mpDisconnectGuestWait">Waiting for host</p>
+          <div id="mp-disconnect-actions" class="modal-actions mp-disconnect-actions">
+            <button type="button" id="btn-mp-disc-bot" class="btn btn-ghost" data-i18n="mpDisconnectBotBtn">Replace with Bot</button>
+            <button type="button" id="btn-mp-disc-wait" class="btn btn-primary" data-i18n="mpDisconnectWaitBtn">Wait for Player</button>
+          </div>
+        </div>
+      </div>
+
       <!-- Non-blocking Inline Tabletop Trade Graphic (no modal blocking your 3D hand!) -->
       <div id="modal-trade" class="tabletop-float-wrap hidden">
         <div id="trade-compose-card" class="tabletop-float-card trade-float-card" role="dialog" aria-modal="false">
@@ -512,7 +625,10 @@
             <div id="trade-partner-list" class="partner-chips"></div>
           </div>
 
-          <div id="ite-want-picker" class="ite-want-picker"></div>
+          <div class="trade-want-block">
+            <span class="trade-sublabel trade-want-label" data-i18n="tradeWantLabel">You want</span>
+            <div id="ite-want-picker" class="ite-want-picker"></div>
+          </div>
 
           <div class="tf-actions trade-exec-actions">
             <button type="button" id="btn-exec-bank-trade" class="btn btn-ghost trade-bank-btn" disabled>Harbor (4:1)</button>
@@ -555,7 +671,7 @@
           <div id="ptrade-responses" class="ptrade-responses"></div>
           <div class="modal-actions">
             <button type="button" id="btn-edit-live-trade" class="btn btn-primary hidden" data-i18n="tradeEditBtn">Edit Trade</button>
-            <button type="button" id="btn-cancel-live-trade" class="btn btn-ghost" data-i18n="tradeCloseBtn">Close</button>
+            <button type="button" id="btn-cancel-live-trade" class="btn btn-ghost" data-i18n="tradeCancelBtn">Cancel Trade</button>
           </div>
         </div>
       </div>
@@ -615,6 +731,7 @@
 
           <div class="segmented setup-seg gameover-tabs" role="tablist">
             <button type="button" class="go-tab-btn active" data-go-tab="overview" data-i18n="statTabOverview">Overview</button>
+            <button type="button" class="go-tab-btn" data-go-tab="timeline" data-i18n="statTabTimeline">VP Timeline</button>
             <button type="button" class="go-tab-btn" data-go-tab="resources" data-i18n="statTabResources">Resources</button>
             <button type="button" class="go-tab-btn" data-go-tab="dice" data-i18n="statTabDice">Dice</button>
             <button type="button" class="go-tab-btn" data-go-tab="activity" data-i18n="statTabActivity">Activity</button>
@@ -623,6 +740,11 @@
           <div class="go-panels-stage">
             <div id="go-panel-overview" class="go-tab-panel">
               <div id="gameover-standings" class="go-stats-table"></div>
+            </div>
+
+            <div id="go-panel-timeline" class="go-tab-panel hidden">
+              <div id="gameover-vp-legend" class="go-vp-legend"></div>
+              <div id="gameover-vp-chart" class="go-vp-chart"></div>
             </div>
 
             <div id="go-panel-resources" class="go-tab-panel hidden">
@@ -656,7 +778,9 @@
 
         <div class="top-stack usp-top-stack">
           <header class="hud-top">
-            <div id="usp-utility-clone" class="board-controls utility-controls usp-scaled"></div>
+            <div class="hud-top-right">
+              <div id="usp-utility-clone" class="board-controls utility-controls usp-scaled"></div>
+            </div>
           </header>
         </div>
 
@@ -675,17 +799,23 @@
         </div>
 
         <footer id="usp-dock-wrap" class="hud-game-bottom usp-dock-wrap">
+          <div id="usp-self-vp" class="hud-self-vp usp-scaled">
+            <span class="hsv-dot"></span>
+            <span class="hsv-pill"></span>
+          </div>
           <div id="usp-dock-clone" class="hud-game-dock compact-dock usp-scaled"></div>
         </footer>
 
         <div id="ui-scale-preview-bar" class="ui-scale-preview-bar">
           <div class="usp-slider-group">
+            <button type="button" id="btn-scale-minus" class="stepper-btn usp-step-btn" aria-label="Decrease UI scale">−</button>
             <span class="usp-limit">50%</span>
             <div class="usp-track-wrap">
               <span id="usp-live-val" class="usp-live-bubble">100%</span>
               <input type="range" id="range-ui-scale" class="usp-range" min="50" max="200" step="1" value="100" />
             </div>
             <span class="usp-limit">200%</span>
+            <button type="button" id="btn-scale-plus" class="stepper-btn usp-step-btn" aria-label="Increase UI scale">+</button>
           </div>
           <button type="button" id="btn-save-ui-scale" class="btn btn-primary" data-i18n="btnSave">Save</button>
         </div>
