@@ -34,177 +34,296 @@
             <button type="button" id="btn-close-settings" class="icon-mini-btn">✕</button>
           </div>
 
-          <div class="settings-list">
-            <div class="rule-card settings-lang-row">
-              <div class="rule-text">
-                <strong data-i18n="prefLangTitle">Language</strong>
-                <small data-i18n="prefLangDesc">Interface &amp; tabletop language</small>
-              </div>
-              <span class="lang-select-wrap">
-                <select id="sel-pref-lang" class="lang-select" aria-label="Language">
-                  <option value="en">English</option>
-                  <option value="es">Español</option>
-                  <option value="fr">Français</option>
-                  <option value="pt">Português</option>
-                  <option value="de">Deutsch</option>
-                  <option value="it">Italiano</option>
-                </select>
-                <svg class="lang-select-chevron" viewBox="0 0 12 12" width="12" height="12" fill="none" aria-hidden="true"><path d="M2.5 4.5L6 8L9.5 4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              </span>
-            </div>
+          <div class="settings-body">
+            <div class="settings-columns">
+              <div class="settings-col settings-col-switches">
+                <section class="settings-group">
+                  <h3 class="settings-group-title" data-i18n="settingsGroupAudio">Audio</h3>
+                  <div class="settings-group-list">
+                    <label class="rule-card">
+                      <div class="rule-text">
+                        <strong data-i18n="prefSoundTitle">Sound On</strong>
+                        <small data-i18n="prefSoundDesc">Play build, dice and card sound effects</small>
+                      </div>
+                      <input type="checkbox" class="rule-toggle" id="chk-pref-sound" checked />
+                    </label>
 
-            <div class="rule-card settings-scale-row">
-              <div class="rule-text">
-                <strong data-i18n="prefScaleTitle">UI Scale</strong>
-                <small id="val-pref-scale">100%</small>
-              </div>
-              <button type="button" id="btn-open-scale-preview" class="btn btn-ghost btn-compact" data-i18n="prefScaleChange">Change</button>
-            </div>
+                    <label class="rule-card">
+                      <div class="rule-text">
+                        <strong data-i18n="prefMusicTitle">Music On</strong>
+                        <small data-i18n="prefMusicDesc">Play relaxed medieval &amp; folk background music</small>
+                      </div>
+                      <input type="checkbox" class="rule-toggle" id="chk-pref-music" checked />
+                    </label>
+                  </div>
+                </section>
 
-            <label class="rule-card">
-              <div class="rule-text">
-                <strong data-i18n="prefSoundTitle">Sound On</strong>
-                <small data-i18n="prefSoundDesc">Play build, dice and card sound effects</small>
-              </div>
-              <input type="checkbox" class="rule-toggle" id="chk-pref-sound" checked />
-            </label>
+                <section class="settings-group">
+                  <h3 class="settings-group-title" data-i18n="settingsGroupHud">HUD &amp; Indicators</h3>
+                  <div class="settings-group-list">
+                    <label class="rule-card">
+                      <div class="rule-text">
+                        <strong data-i18n="prefTurnFeedTitle">Turn Log</strong>
+                        <small data-i18n="prefTurnFeedDesc">Show current and previous turn actions top-right</small>
+                      </div>
+                      <input type="checkbox" class="rule-toggle" id="chk-pref-turn-feed" checked />
+                    </label>
 
-            <label class="rule-card">
-              <div class="rule-text">
-                <strong data-i18n="prefCostsTitle">Show Build Costs</strong>
-                <small data-i18n="prefCostsDesc">Display required resources below build buttons</small>
-              </div>
-              <input type="checkbox" class="rule-toggle" id="chk-pref-show-costs" />
-            </label>
+                    <label class="rule-card">
+                      <div class="rule-text">
+                        <strong data-i18n="prefCostsTitle">Show Build Costs</strong>
+                        <small data-i18n="prefCostsDesc">Display required resources below build buttons</small>
+                      </div>
+                      <input type="checkbox" class="rule-toggle" id="chk-pref-show-costs" />
+                    </label>
 
-            <label class="rule-card">
-              <div class="rule-text">
-                <strong data-i18n="prefCountsTitle">Show Remaining Pieces</strong>
-                <small data-i18n="prefCountsDesc">Display remaining roads, settlements, and cities in build buttons</small>
-              </div>
-              <input type="checkbox" class="rule-toggle" id="chk-pref-show-counts" checked />
-            </label>
+                    <label class="rule-card">
+                      <div class="rule-text">
+                        <strong data-i18n="prefCountsTitle">Show Remaining Pieces</strong>
+                        <small data-i18n="prefCountsDesc">Display remaining roads, settlements, and cities in build buttons</small>
+                      </div>
+                      <input type="checkbox" class="rule-toggle" id="chk-pref-show-counts" checked />
+                    </label>
 
-            <label class="rule-card">
-              <div class="rule-text">
-                <strong data-i18n="prefTurnFeedTitle">Turn Log</strong>
-                <small data-i18n="prefTurnFeedDesc">Show current and previous turn actions top-right</small>
-              </div>
-              <input type="checkbox" class="rule-toggle" id="chk-pref-turn-feed" checked />
-            </label>
+                    <label class="rule-card">
+                      <div class="rule-text">
+                        <strong data-i18n="prefSecretVpHintTitle">Show Hidden VP Hint (+?)</strong>
+                        <small data-i18n="prefSecretVpHintDesc">Show +? next to opponents’ VP while they hold unplayed development cards</small>
+                      </div>
+                      <input type="checkbox" class="rule-toggle" id="chk-pref-secret-vp-hint" checked />
+                    </label>
+                  </div>
+                </section>
 
-            <label class="rule-card">
-              <div class="rule-text">
-                <strong data-i18n="prefKeepBadgesTitle">Keep Player Names Visible</strong>
-                <small data-i18n="prefKeepBadgesDesc">Pin player names to screen edges when zoomed in</small>
-              </div>
-              <input type="checkbox" class="rule-toggle" id="chk-pref-keep-badges" checked />
-            </label>
+                <section class="settings-group">
+                  <h3 class="settings-group-title" data-i18n="settingsGroupBoard">Board &amp; Tooltips</h3>
+                  <div class="settings-group-list">
+                    <label class="rule-card">
+                      <div class="rule-text">
+                        <strong data-i18n="prefKeepBadgesTitle">Keep Player Names Visible</strong>
+                        <small data-i18n="prefKeepBadgesDesc">Pin player names to screen edges when zoomed in</small>
+                      </div>
+                      <input type="checkbox" class="rule-toggle" id="chk-pref-keep-badges" checked />
+                    </label>
 
-            <label class="rule-card">
-              <div class="rule-text">
-                <strong data-i18n="prefHexTooltipsTitle">Show Tile Tooltips</strong>
-                <small data-i18n="prefHexTooltipsDesc">Display resource name when hovering over a terrain hex</small>
-              </div>
-              <input type="checkbox" class="rule-toggle" id="chk-pref-hex-tooltips" />
-            </label>
+                    <label class="rule-card">
+                      <div class="rule-text">
+                        <strong data-i18n="prefHarborLabelsTitle">Show Harbor Labels</strong>
+                        <small data-i18n="prefHarborLabelsDesc">Display trade ratio badges outside board harbors</small>
+                      </div>
+                      <input type="checkbox" class="rule-toggle" id="chk-pref-harbor-labels" />
+                    </label>
 
-            <label class="rule-card">
-              <div class="rule-text">
-                <strong data-i18n="prefPieceTooltipsTitle">Show Building Tooltips</strong>
-                <small data-i18n="prefPieceTooltipsDesc">Display player name &amp; color when hovering over roads, settlements, or cities</small>
-              </div>
-              <input type="checkbox" class="rule-toggle" id="chk-pref-piece-tooltips" checked />
-            </label>
+                    <label class="rule-card">
+                      <div class="rule-text">
+                        <strong data-i18n="prefPieceTooltipsTitle">Show Building Tooltips</strong>
+                        <small data-i18n="prefPieceTooltipsDesc">Display player name &amp; color when hovering over roads, settlements, or cities</small>
+                      </div>
+                      <input type="checkbox" class="rule-toggle" id="chk-pref-piece-tooltips" checked />
+                    </label>
 
-            <label class="rule-card">
-              <div class="rule-text">
-                <strong data-i18n="prefSecretVpHintTitle">Show Hidden VP Hint (+?)</strong>
-                <small data-i18n="prefSecretVpHintDesc">Show +? next to opponents’ VP while they hold unplayed development cards</small>
+                    <label class="rule-card">
+                      <div class="rule-text">
+                        <strong data-i18n="prefHexTooltipsTitle">Show Tile Tooltips</strong>
+                        <small data-i18n="prefHexTooltipsDesc">Display resource name when hovering over a terrain hex</small>
+                      </div>
+                      <input type="checkbox" class="rule-toggle" id="chk-pref-hex-tooltips" />
+                    </label>
+                  </div>
+                </section>
               </div>
-              <input type="checkbox" class="rule-toggle" id="chk-pref-secret-vp-hint" checked />
-            </label>
 
-            <label class="rule-card">
-              <div class="rule-text">
-                <strong data-i18n="prefHarborLabelsTitle">Show Harbor Labels</strong>
-                <small data-i18n="prefHarborLabelsDesc">Display trade ratio badges outside board harbors</small>
-              </div>
-              <input type="checkbox" class="rule-toggle" id="chk-pref-harbor-labels" />
-            </label>
+              <div class="settings-col settings-col-controls">
+                <section class="settings-group">
+                  <h3 class="settings-group-title" data-i18n="settingsGroupMusic">Music Player</h3>
+                  <div class="settings-group-list">
+                    <div class="rule-card settings-music-volume-row">
+                      <div class="rule-text">
+                        <strong data-i18n="prefMusicVolumeTitle">Music Volume</strong>
+                        <small id="val-pref-music-volume">35%</small>
+                      </div>
+                      <div class="settings-music-vol-ctrl">
+                        <input
+                          type="range"
+                          id="rng-pref-music-volume"
+                          class="adv-slider"
+                          min="0"
+                          max="100"
+                          step="1"
+                          value="35"
+                          aria-label="Music Volume"
+                        />
+                      </div>
+                    </div>
 
-            <div class="rule-card settings-lang-row">
-              <div class="rule-text">
-                <strong data-i18n="prefSeaColorTitle">Sea Color</strong>
-                <small data-i18n="prefSeaColorDesc">Choose standard blue, high-contrast teal, or the active player's color for the board border</small>
-              </div>
-              <span class="lang-select-wrap">
-                <select id="sel-pref-sea-color" class="lang-select" aria-label="Sea Color">
-                  <option value="default" data-i18n="seaColorDefault">Standard</option>
-                  <option value="distinct" data-i18n="seaColorDistinct">Distinct from Blue</option>
-                  <option value="active_player" data-i18n="seaColorActivePlayer">Active Player</option>
-                </select>
-                <svg class="lang-select-chevron" viewBox="0 0 12 12" width="12" height="12" fill="none" aria-hidden="true"><path d="M2.5 4.5L6 8L9.5 4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              </span>
-            </div>
+                    <div class="rule-card settings-music-track-row">
+                      <div class="rule-text">
+                        <strong id="txt-music-track">Currently: Track #1</strong>
+                        <small data-i18n="prefMusicShuffleDesc">Shuffled playlist · back after 5s restarts track</small>
+                      </div>
+                      <div class="settings-music-nav">
+                        <button
+                          type="button"
+                          id="btn-music-prev"
+                          class="icon-mini-btn"
+                          data-i18n-title="musicPrevTitle"
+                          data-i18n-aria="musicPrevTitle"
+                          title="Previous track / restart"
+                          aria-label="Previous track / restart"
+                        >
+                          <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true">
+                            <rect x="2.2" y="3" width="2" height="10" rx="0.6" />
+                            <path d="M13.2 3.3a.7.7 0 0 1 .3.58v8.24a.7.7 0 0 1-1.08.58L5.9 8.58a.7.7 0 0 1 0-1.16l6.52-4.12a.7.7 0 0 1 .78 0Z" />
+                          </svg>
+                        </button>
+                        <button
+                          type="button"
+                          id="btn-music-next"
+                          class="icon-mini-btn"
+                          data-i18n-title="musicNextTitle"
+                          data-i18n-aria="musicNextTitle"
+                          title="Next track"
+                          aria-label="Next track"
+                        >
+                          <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true">
+                            <rect x="11.8" y="3" width="2" height="10" rx="0.6" />
+                            <path d="M2.8 3.3a.7.7 0 0 1 .78 0l6.52 4.12a.7.7 0 0 1 0 1.16l-6.52 4.12a.7.7 0 0 1-1.08-.58V3.88a.7.7 0 0 1 .3-.58Z" />
+                          </svg>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </section>
 
-            <div class="rule-card settings-lang-row">
-              <div class="rule-text">
-                <strong data-i18n="prefColorModeTitle">Color Accessibility (WCAG)</strong>
-                <small data-i18n="prefColorModeDesc">High-contrast colorblind palettes with player symbols &amp; chart patterns</small>
-              </div>
-              <span class="lang-select-wrap">
-                <select id="sel-pref-color-mode" class="lang-select" aria-label="Color Accessibility Mode">
-                  <option value="default" data-i18n="colorModeDefault">Standard</option>
-                  <option value="rg_blind" data-i18n="colorModeRgBlind">Red-Green (WCAG)</option>
-                  <option value="by_blind" data-i18n="colorModeByBlind">Blue-Yellow (WCAG)</option>
-                  <option value="high_contrast" data-i18n="colorModeHighContrast">High Contrast (WCAG)</option>
-                </select>
-                <svg class="lang-select-chevron" viewBox="0 0 12 12" width="12" height="12" fill="none" aria-hidden="true"><path d="M2.5 4.5L6 8L9.5 4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              </span>
-            </div>
+                <section class="settings-group">
+                  <h3 class="settings-group-title" data-i18n="settingsGroupDisplay">Display &amp; System</h3>
+                  <div class="settings-group-list">
+                    <div class="rule-card settings-lang-row">
+                      <div class="rule-text">
+                        <strong data-i18n="prefLangTitle">Language</strong>
+                        <small data-i18n="prefLangDesc">Interface &amp; tabletop language</small>
+                      </div>
+                      <span class="lang-select-wrap">
+                        <select id="sel-pref-lang" class="lang-select" aria-label="Language">
+                          <option value="en">English</option>
+                          <option value="es">Español</option>
+                          <option value="fr">Français</option>
+                          <option value="pt">Português</option>
+                          <option value="de">Deutsch</option>
+                          <option value="it">Italiano</option>
+                        </select>
+                        <svg class="lang-select-chevron" viewBox="0 0 12 12" width="12" height="12" fill="none" aria-hidden="true"><path d="M2.5 4.5L6 8L9.5 4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                      </span>
+                    </div>
 
-            <div class="rule-card settings-lang-row">
-              <div class="rule-text">
-                <strong data-i18n="prefGraphicsModeTitle">Graphics &amp; Battery</strong>
-                <small data-i18n="prefGraphicsModeDesc">Reduce shadows, resolution, blur &amp; water detail to save battery and keep your device cool</small>
-              </div>
-              <span class="lang-select-wrap">
-                <select id="sel-pref-graphics-mode" class="lang-select" aria-label="Graphics and Battery Mode">
-                  <option value="balanced" data-i18n="graphicsBalanced">Balanced (Default)</option>
-                  <option value="power_saver" data-i18n="graphicsPowerSaver">Power Saver</option>
-                  <option value="high" data-i18n="graphicsHigh">High Quality</option>
-                </select>
-                <svg class="lang-select-chevron" viewBox="0 0 12 12" width="12" height="12" fill="none" aria-hidden="true"><path d="M2.5 4.5L6 8L9.5 4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              </span>
-            </div>
+                    <div class="rule-card settings-scale-row">
+                      <div class="rule-text">
+                        <strong data-i18n="prefScaleTitle">UI Scale</strong>
+                        <small id="val-pref-scale">100%</small>
+                      </div>
+                      <button type="button" id="btn-open-scale-preview" class="btn btn-ghost btn-compact" data-i18n="prefScaleChange">Change</button>
+                    </div>
 
-            <div id="settings-export-card" class="adv-card settings-export-card hidden">
-              <div class="settings-export-head">
-                <div class="rule-text">
-                  <strong data-i18n="prefExportSaveTitle">Export Match Snapshot (Base64)</strong>
-                  <small data-i18n="prefExportSaveDesc">Save current board and turn state to re-host later</small>
-                </div>
-                <button type="button" id="btn-settings-export-save" class="btn btn-ghost btn-compact" data-i18n="prefExportSaveBtn">Copy Base64</button>
-              </div>
-              <textarea id="txt-settings-export-save" class="mp-import-textarea hidden" rows="2" readonly aria-label="Base64 Save Snapshot"></textarea>
-            </div>
+                    <div class="rule-card settings-lang-row">
+                      <div class="rule-text">
+                        <strong data-i18n="prefOverviewStyleTitle">Overview Mode</strong>
+                        <small data-i18n="prefOverviewStyleDesc">Show resource icons or color-tinted hexes with centered numbers</small>
+                      </div>
+                      <span class="lang-select-wrap">
+                        <select id="sel-pref-overview-style" class="lang-select" aria-label="Overview Mode">
+                          <option value="icons" data-i18n="overviewStyleIcons">Gray + Icons</option>
+                          <option value="colored" data-i18n="overviewStyleColored">Colored (No Icons)</option>
+                        </select>
+                        <svg class="lang-select-chevron" viewBox="0 0 12 12" width="12" height="12" fill="none" aria-hidden="true"><path d="M2.5 4.5L6 8L9.5 4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                      </span>
+                    </div>
 
-            <div id="settings-import-card" class="adv-card settings-export-card hidden">
-              <div class="settings-export-head">
-                <div class="rule-text">
-                  <strong data-i18n="prefImportSaveTitle">Import Match Snapshot (Base64)</strong>
-                  <small data-i18n="prefImportSaveDesc">Paste an exported snapshot to re-host as host in a lobby</small>
-                </div>
-                <button type="button" id="btn-settings-import-toggle" class="btn btn-ghost btn-compact" data-i18n="prefImportSaveBtn">Import</button>
-              </div>
-              <div id="mp-import-panel" class="mp-import-subpanel hidden">
-                <textarea id="input-mp-import" class="mp-import-textarea" rows="3" data-i18n-placeholder="mpImportPlaceholder" placeholder="Paste Base64 snapshot"></textarea>
-                <p id="settings-import-status" class="mp-status-text hidden" aria-live="polite"></p>
-                <div class="mp-import-actions">
-                  <button type="button" id="btn-mp-import-cancel" class="btn btn-ghost btn-compact" data-i18n="mpImportCloseBtn">Close</button>
-                  <button type="button" id="btn-mp-import-submit" class="btn btn-primary btn-compact" data-i18n="mpImportSubmitBtn">Import &amp; Host</button>
-                </div>
+                    <div class="rule-card settings-lang-row">
+                      <div class="rule-text">
+                        <strong data-i18n="prefGraphicsModeTitle">Graphics &amp; Battery</strong>
+                        <small data-i18n="prefGraphicsModeDesc">Reduce shadows, resolution, blur &amp; water detail to save battery and keep your device cool</small>
+                      </div>
+                      <span class="lang-select-wrap">
+                        <select id="sel-pref-graphics-mode" class="lang-select" aria-label="Graphics and Battery Mode">
+                          <option value="balanced" data-i18n="graphicsBalanced">Balanced (Default)</option>
+                          <option value="power_saver" data-i18n="graphicsPowerSaver">Power Saver</option>
+                          <option value="high" data-i18n="graphicsHigh">High Quality</option>
+                        </select>
+                        <svg class="lang-select-chevron" viewBox="0 0 12 12" width="12" height="12" fill="none" aria-hidden="true"><path d="M2.5 4.5L6 8L9.5 4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                      </span>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="settings-group">
+                  <h3 class="settings-group-title" data-i18n="settingsGroupColors">Colors &amp; Accessibility</h3>
+                  <div class="settings-group-list">
+                    <div class="rule-card settings-lang-row">
+                      <div class="rule-text">
+                        <strong data-i18n="prefSeaColorTitle">Sea Color</strong>
+                        <small data-i18n="prefSeaColorDesc">Choose standard blue, high-contrast teal, or the active player's color for the board border</small>
+                      </div>
+                      <span class="lang-select-wrap">
+                        <select id="sel-pref-sea-color" class="lang-select" aria-label="Sea Color">
+                          <option value="default" data-i18n="seaColorDefault">Standard</option>
+                          <option value="distinct" data-i18n="seaColorDistinct">Distinct from Blue</option>
+                          <option value="active_player" data-i18n="seaColorActivePlayer">Active Player</option>
+                        </select>
+                        <svg class="lang-select-chevron" viewBox="0 0 12 12" width="12" height="12" fill="none" aria-hidden="true"><path d="M2.5 4.5L6 8L9.5 4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                      </span>
+                    </div>
+
+                    <div class="rule-card settings-lang-row">
+                      <div class="rule-text">
+                        <strong data-i18n="prefColorModeTitle">Color Accessibility (WCAG)</strong>
+                        <small data-i18n="prefColorModeDesc">High-contrast colorblind palettes with player symbols &amp; chart patterns</small>
+                      </div>
+                      <span class="lang-select-wrap">
+                        <select id="sel-pref-color-mode" class="lang-select" aria-label="Color Accessibility Mode">
+                          <option value="default" data-i18n="colorModeDefault">Standard</option>
+                          <option value="rg_blind" data-i18n="colorModeRgBlind">Red-Green (WCAG)</option>
+                          <option value="by_blind" data-i18n="colorModeByBlind">Blue-Yellow (WCAG)</option>
+                          <option value="high_contrast" data-i18n="colorModeHighContrast">High Contrast (WCAG)</option>
+                        </select>
+                        <svg class="lang-select-chevron" viewBox="0 0 12 12" width="12" height="12" fill="none" aria-hidden="true"><path d="M2.5 4.5L6 8L9.5 4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                      </span>
+                    </div>
+                  </div>
+                </section>
+
+                <section id="settings-save-group" class="settings-group hidden">
+                  <h3 class="settings-group-title" data-i18n="settingsGroupSave">Match Savegame</h3>
+                  <div class="settings-save-list">
+                    <div id="settings-export-card" class="adv-card settings-export-card hidden">
+                      <div class="settings-export-head">
+                        <div class="rule-text">
+                          <strong data-i18n="prefExportSaveTitle">Export Match Snapshot (Base64)</strong>
+                          <small data-i18n="prefExportSaveDesc">Save current board and turn state to re-host later</small>
+                        </div>
+                        <button type="button" id="btn-settings-export-save" class="btn btn-ghost btn-compact" data-i18n="prefExportSaveBtn">Copy Base64</button>
+                      </div>
+                      <textarea id="txt-settings-export-save" class="mp-import-textarea hidden" rows="2" readonly aria-label="Base64 Save Snapshot"></textarea>
+                    </div>
+
+                    <div id="settings-import-card" class="adv-card settings-export-card hidden">
+                      <div class="settings-export-head">
+                        <div class="rule-text">
+                          <strong data-i18n="prefImportSaveTitle">Import Match Snapshot (Base64)</strong>
+                          <small data-i18n="prefImportSaveDesc">Paste an exported snapshot to re-host as host in a lobby</small>
+                        </div>
+                        <button type="button" id="btn-settings-import-toggle" class="btn btn-ghost btn-compact" data-i18n="prefImportSaveBtn">Import</button>
+                      </div>
+                      <div id="mp-import-panel" class="mp-import-subpanel hidden">
+                        <textarea id="input-mp-import" class="mp-import-textarea" rows="3" data-i18n-placeholder="mpImportPlaceholder" placeholder="Paste Base64 snapshot"></textarea>
+                        <p id="settings-import-status" class="mp-status-text hidden" aria-live="polite"></p>
+                        <div class="mp-import-actions">
+                          <button type="button" id="btn-mp-import-cancel" class="btn btn-ghost btn-compact" data-i18n="mpImportCloseBtn">Close</button>
+                          <button type="button" id="btn-mp-import-submit" class="btn btn-primary btn-compact" data-i18n="mpImportSubmitBtn">Import &amp; Host</button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </section>
               </div>
             </div>
 

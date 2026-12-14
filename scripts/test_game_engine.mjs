@@ -1017,4 +1017,77 @@ function deterministicRng(seed = 42) {
   assert.ok(Array.isArray(cfg.rtcConfig?.iceServers) && cfg.rtcConfig.iceServers.length >= 1);
 }
 
+// Test 17: Längste Handelsstraße über Eck-Sechsecke, Gleichstandserhalt & Siedlungs-Unterbrechung
+{
+  const { modeData, boardConfig } = makeTestBoard('3-4');
+  const state = createGameState({
+    modeKey: '3-4',
+    modeData,
+    boardConfig,
+    playerColors: slots.playerColors,
+    setupPlayers: [
+      { id: 'weiss', name: 'Weiss', isBot: false },
+      { id: 'blau', name: 'Blau', isBot: false },
+      { id: 'orange', name: 'Orange', isBot: false },
+    ],
+  });
+  state.phase = 'main';
+
+  // Kompletten Außenrand über alle 6 Eck-Sechsecke ablaufen (30 Kanten)
+  const rimStart = modeData.vertices.find((v) => v.edgeIds.length === 2);
+  let curV = rimStart.id;
+  const used = new Set();
+  const rimEdges = [];
+  for (let i = 0; i < 30; i++) {
+    const v = modeData.vertices[curV];
+    const nextEid = v.edgeIds
+      .filter((eid) => !used.has(eid))
+      .sort((a, b) => {
+        const ea = modeData.edges[a];
+        const eb = modeData.edges[b];
+        const oa = ea.u === curV ? ea.v : ea.u;
+        const ob = eb.u === curV ? eb.v : eb.u;
+        return modeData.vertices[oa].edgeIds.length - modeData.vertices[ob].edgeIds.length;
+      })[0];
+    assert.ok(nextEid !== undefined);
+    used.add(nextEid);
+    rimEdges.push(nextEid);
+    const e = modeData.edges[nextEid];
+    curV = e.u === curV ? e.v : e.u;
+  }
+  assert.equal(rimEdges.length, 30);
+
+  // Weiss baut 11 zusammenhängende Randstraßen -> erhält Handelsroute (11)
+  for (const eid of rimEdges.slice(0, 11)) state.roads.set(eid, { playerId: 'weiss' });
+  updateLongestRoadAward(state);
+  assert.equal(state.players.weiss.roadLength, 11);
+  assert.equal(state.longestRoadPlayerId, 'weiss');
+  assert.equal(state.longestRoadLength, 11);
+
+  // Blau baut ebenfalls 11 zusammenhängende Randstraßen -> Gleichstand: Weiss behält Karte!
+  for (const eid of rimEdges.slice(15, 26)) state.roads.set(eid, { playerId: 'blau' });
+  updateLongestRoadAward(state);
+  assert.equal(state.players.blau.roadLength, 11);
+  assert.equal(state.longestRoadPlayerId, 'weiss');
+  assert.equal(state.longestRoadLength, 11);
+
+  // Blau baut eine 12. Straße am gleichen Pfad -> Blau übernimmt Karte!
+  state.roads.set(rimEdges[26], { playerId: 'blau' });
+  updateLongestRoadAward(state);
+  assert.equal(state.players.blau.roadLength, 12);
+  assert.equal(state.longestRoadPlayerId, 'blau');
+  assert.equal(state.longestRoadLength, 12);
+
+  // Orange unterbricht Blau nach Kante 8 (auf Knoten zwischen rimEdges[22] und rimEdges[23]):
+  const eA = modeData.edges[rimEdges[22]];
+  const eB = modeData.edges[rimEdges[23]];
+  const splitVid = [eA.u, eA.v].find((vid) => vid === eB.u || vid === eB.v);
+  assert.ok(splitVid !== undefined);
+  state.settlements.set(splitVid, { playerId: 'orange', variant: 0, kind: 'settlement' });
+  updateLongestRoadAward(state);
+  assert.equal(state.players.blau.roadLength, 8);
+  assert.equal(state.longestRoadPlayerId, 'weiss');
+  assert.equal(state.longestRoadLength, 11);
+}
+
 console.log('ALL GAME ENGINE TESTS PASSED!');

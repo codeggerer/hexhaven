@@ -5,5 +5,5 @@ __pycache__/
 *.pyc
 .env
 3d-models-source/
-sounds/
+/sounds/
 raw_env/

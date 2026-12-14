@@ -1713,9 +1713,11 @@
     _ensureLoop() {
       if (this.rafId) return;
       this.lastFrameTs = performance.now();
+      this._lastBgStepTs = this.lastFrameTs;
       const tick = (now) => {
         const frameDt = Math.min(0.04, (now - this.lastFrameTs) / 1000);
         this.lastFrameTs = now;
+        this._lastBgStepTs = now;
         this._advance(frameDt);
         this._advanceDisplayTweens(frameDt);
         this.render();
@@ -1726,6 +1728,21 @@
         }
       };
       this.rafId = requestAnimationFrame(tick);
+    }
+
+    stepBackground() {
+      const now = performance.now();
+      const prev = this._lastBgStepTs || this.lastFrameTs || now;
+      this._lastBgStepTs = now;
+      if (this.mode === 'idle' && !this._isAnimatingDisplay()) return;
+      let rem = Math.min(0.4, Math.max(0.016, (now - prev) / 1000));
+      let guard = 12;
+      while (rem > 0.001 && guard-- > 0 && (this.mode !== 'idle' || this._isAnimatingDisplay())) {
+        const dt = Math.min(0.04, rem);
+        rem -= dt;
+        this._advance(dt);
+        this._advanceDisplayTweens(dt);
+      }
     }
 
     _stopLoop() {

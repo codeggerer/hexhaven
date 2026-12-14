@@ -1250,15 +1250,14 @@ def build_tokens_and_robber() -> None:
         part_name = " ".join(toks[14:])
         part = arch.get_part(part_name)
         assert part is not None
-        catan_num = None
+        token_num = None
         for ml in part.lines:
             clean_ml = ml.lstrip("\ufeff").strip()
-            if clean_ml.startswith("0 CATAN "):
-                catan_num = int(clean_ml.split()[-1])
+            parts = clean_ml.split()
+            if clean_ml.startswith("0 ") and len(parts) >= 2 and parts[-1].isdigit():
+                token_num = int(parts[-1])
                 break
-            if clean_ml.startswith("0 ") and len(clean_ml.split()) == 2 and clean_ml.split()[1].isdigit():
-                catan_num = int(clean_ml.split()[1])
-        placed_tokens.append((x, z, part_name, catan_num))
+        placed_tokens.append((x, z, part_name, token_num))
 
     expected_nums = [2, 3, 4, 5, 6, 8, 9, 10, 11, 12]
     explicit_nums = [item[3] for item in placed_tokens]
@@ -1271,14 +1270,14 @@ def build_tokens_and_robber() -> None:
     else:
         raise AssertionError(f"Expected 10 tokens in {tok_io}, found {len(placed_tokens)}")
 
-    for catan_num, part_name in resolved:
+    for token_num, part_name in resolved:
         # Render single token centered at origin with bottom rim at Three.js Y = 0
         # In LDraw, 14769tex has top at Y=0 and bottom at Y=+8, so move up by +8 in Three.js (-8 LDU -> Y_three = 0)
         single_line = f"1 19 0 -8 0 1 0 0 0 1 0 0 0 1 {part_name}"
         buckets, textures = extract_triangles_from_lines(arch, [single_line])
         bmin, bmax = compute_buckets_bounds(buckets)
         translate_buckets(buckets, -(bmin[0] + bmax[0]) / 2, -bmin[1], -(bmin[2] + bmax[2]) / 2)
-        export_glb(OUT_MODELS_DIR / f"token_{catan_num}.glb", buckets, textures)
+        export_glb(OUT_MODELS_DIR / f"token_{token_num}.glb", buckets, textures)
 
     # Robber
     rob_io = extra_dir / "Robber.io"

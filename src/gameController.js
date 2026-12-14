@@ -1,6 +1,28 @@
 // Game Controller für Phase 2: Startwurf, Fragezeichen-Aufdecken, 2W6-Fokuswürfel, 15s-Handel & Bot-KI
 import { DicePhysicsEngine } from './dicePhysics.js';
-import { playDiceImpact, playRobberThud, playToneChime, setSoundEnabled, isSoundEnabled } from './sound.js';
+import {
+  playDiceImpact,
+  playRobberThud,
+  playBrickSnap,
+  playCardSound,
+  playPayoutSound,
+  playStealSound,
+  playTradeSound,
+  playDevCardSound,
+  playAwardSound,
+  playTurnSound,
+  playUndoSound,
+  playVictorySound,
+  setSoundEnabled,
+  isSoundEnabled,
+  initBackgroundMusic,
+  setMusicStateChangeListener,
+  getMusicState,
+  setMusicEnabled,
+  setMusicVolume,
+  nextMusicTrack,
+  prevMusicTrack,
+} from './sound.js';
 import { SUPPORTED_LANGS, applyDOMTranslations, isAutoColorName, setLang, t, tAward, tColor, tCountWord, tDev, tOrdinal, tRes } from './i18n.js';
 import {
   getContrastInk,
@@ -151,11 +173,27 @@ export class GameController {
     this.isSandboxHostLobbyPreview = false;
     this.isSandboxGuestLobbyPreview = false;
     this.isSandboxDisconnectPreview = false;
+    this._bgTimeouts = new Map();
+    this._bgTimeoutSeq = 0;
+    this._bgWorker = null;
+    this._bgWorkerUrl = null;
+    this._bgWorkerRunning = false;
 
     this.userPrefs = this._loadUserPrefs();
     setLang(this.userPrefs.lang);
     applyDOMTranslations();
     setSoundEnabled(this.userPrefs.soundEnabled);
+    initBackgroundMusic({
+      enabled: this.userPrefs.musicEnabled,
+      volume: (Number(this.userPrefs.musicVolume ?? 35)) / 100,
+    });
+    setMusicStateChangeListener((st) => {
+      if (st && typeof st.enabled === 'boolean' && this.userPrefs.musicEnabled !== st.enabled) {
+        this.userPrefs.musicEnabled = st.enabled;
+        this._saveUserPrefs();
+      }
+      this._syncMusicSettingsUI();
+    });
     document.getElementById('game-build-bar')?.classList.toggle('hide-costs', !this.userPrefs.showBuildCosts);
     document.getElementById('game-build-bar')?.classList.toggle('show-counts', Boolean(this.userPrefs.showPieceCounts));
     this.app.setActionBarPosition?.(this.userPrefs.actionBarPos, false);
@@ -166,6 +204,7 @@ export class GameController {
     this.app.setBorderColorMode?.(this.userPrefs.borderColorMode);
     setColorModeState(this.userPrefs.colorMode);
     this.app.setColorMode?.(this.userPrefs.colorMode);
+    this.app.setOverviewStyle?.(this.userPrefs.overviewStyle);
     this.app.setGraphicsMode?.(this.userPrefs.graphicsMode);
     this._applyUiScale(this.userPrefs.uiScale);
     this._renderSandboxScenarios();
@@ -477,7 +516,9 @@ export class GameController {
 
     cs.onAwardClick = (awardType) => {
       if (!this.state || (!this.isGameActive && !this.isSandboxScenarioPreview)) return;
-      this._handleCardStageHover(null);
+      this._clearAllBgTimeouts();
+    this._syncBackgroundHostTicker();
+    this._handleCardStageHover(null);
       cs.showAwardCardInspect(awardType, this.state);
     };
     cs.onHoverChange = (item) => {
@@ -576,7 +617,7 @@ export class GameController {
             },
           });
         } else {
-          playToneChime([494, 659], 0.14, 0.06);
+          playDevCardSound('play');
         }
         return;
       }
@@ -682,7 +723,7 @@ export class GameController {
             resKey: stealRes.stolenResource || null,
           });
         }
-        playToneChime([587, 784], 0.12, 0.06);
+        playStealSound();
         this._syncToolForPhase();
         this.renderAll();
         if (this.isOnline && this.isNetHost) {
@@ -732,6 +773,7 @@ export class GameController {
       if (skipAnim) {
         cs?.holdAwardTransfer('longestRoad', prevRoadId);
       } else {
+        playAwardSound();
         cs?.animateAwardTransfer('longestRoad', prevRoadId, this.state.longestRoadPlayerId, this.state);
       }
       out.awardRoad = { prev: prevRoadId, next: this.state.longestRoadPlayerId };
@@ -740,6 +782,7 @@ export class GameController {
       if (skipAnim) {
         cs?.holdAwardTransfer('largestArmy', prevArmyId);
       } else {
+        playAwardSound();
         cs?.animateAwardTransfer('largestArmy', prevArmyId, this.state.largestArmyPlayerId, this.state);
       }
       out.awardArmy = { prev: prevArmyId, next: this.state.largestArmyPlayerId };
@@ -750,9 +793,11 @@ export class GameController {
   _runPostPlayDevAwards(awards, onDone) {
     const cs = this.app.cardStage;
     if (awards?.awardArmy) {
+      playAwardSound();
       cs?.animateAwardTransfer('largestArmy', awards.awardArmy.prev, awards.awardArmy.next, this.state, {
         onComplete: () => {
           if (awards.awardRoad) {
+            playAwardSound();
             cs?.animateAwardTransfer('longestRoad', awards.awardRoad.prev, awards.awardRoad.next, this.state, {
               onComplete: onDone,
             });
@@ -764,6 +809,7 @@ export class GameController {
       return;
     }
     if (awards?.awardRoad) {
+      playAwardSound();
       cs?.animateAwardTransfer('longestRoad', awards.awardRoad.prev, awards.awardRoad.next, this.state, {
         onComplete: onDone,
       });
@@ -1010,7 +1056,7 @@ export class GameController {
     this.renderAll();
 
     // Kurz nach der letzten Siedlungs-/Straßen-Landung fliegen die echten Zahlenplättchen ein
-    setTimeout(() => {
+    this._scheduleBgTimeout(() => {
       if (!this.isGameActive || !this.state) return;
       this.app.revealNumberTokensCascade(() => {
         this.isRevealingTokens = false;
@@ -1038,6 +1084,8 @@ export class GameController {
   _loadUserPrefs() {
     const defaults = {
       soundEnabled: true,
+      musicEnabled: true,
+      musicVolume: 35,
       showBuildCosts: false,
       showPieceCounts: true,
       showTurnFeed: true,
@@ -1048,6 +1096,7 @@ export class GameController {
       harborLabelMode: 'off',
       borderColorMode: 'default',
       colorMode: 'default',
+      overviewStyle: 'icons',
       graphicsMode: 'balanced',
       compactOtherDice: false,
       actionBarPos: 'right',
@@ -1061,6 +1110,11 @@ export class GameController {
       const parsed = JSON.parse(raw);
       return {
         soundEnabled: parsed.soundEnabled !== undefined ? Boolean(parsed.soundEnabled) : true,
+        musicEnabled: parsed.musicEnabled !== undefined ? Boolean(parsed.musicEnabled) : true,
+        musicVolume:
+          parsed.musicVolume !== undefined && Number.isFinite(Number(parsed.musicVolume))
+            ? Math.max(0, Math.min(100, Math.round(Number(parsed.musicVolume))))
+            : 35,
         showBuildCosts: Boolean(parsed.showBuildCosts),
         showPieceCounts: parsed.showPieceCounts !== undefined ? Boolean(parsed.showPieceCounts) : true,
         showTurnFeed: parsed.showTurnFeed !== undefined ? Boolean(parsed.showTurnFeed) : true,
@@ -1078,6 +1132,7 @@ export class GameController {
           ? 'distinct'
           : 'default',
         colorMode: normalizeColorMode(parsed.colorMode),
+        overviewStyle: parsed.overviewStyle === 'colored' ? 'colored' : 'icons',
         graphicsMode: ['balanced', 'power_saver', 'high'].includes(parsed.graphicsMode) ? parsed.graphicsMode : 'balanced',
         compactOtherDice: Boolean(parsed.compactOtherDice),
         actionBarPos: 'right',
@@ -1116,10 +1171,18 @@ export class GameController {
       this._syncTradeComposeCenter();
     }
     if (!document.getElementById('trade-proposal-popup')?.classList.contains('hidden')) {
-      this._syncActionBoxCenter('trade-proposal-popup', { minMaxH: this._pendingTradeComposeMaxH || 0 });
+      this._syncActionBoxCenter('trade-proposal-popup', {
+        lockKey: 'trade_flow',
+        resetKey: this._getTradeLockKey(),
+        minMaxH: this._getMaxTradeBoxHeight(),
+      });
     }
     if (!document.getElementById('undo-proposal-popup')?.classList.contains('hidden')) {
-      this._syncActionBoxCenter('undo-proposal-popup', { lockKey: 'undo_live' });
+      this._syncActionBoxCenter('undo-proposal-popup', {
+        lockKey: 'undo_live',
+        resetKey: this._getTradeLockKey(),
+        minMaxH: this._getMaxUndoBoxHeight(),
+      });
     }
     ['modal-discard', 'modal-steal', 'modal-dev', 'modal-dev-pick'].forEach((id) => {
       if (!document.getElementById(id)?.classList.contains('hidden')) {
@@ -1242,6 +1305,7 @@ export class GameController {
     if (setupLangSel) setupLangSel.value = this.userPrefs.lang;
     const soundChk = document.getElementById('chk-pref-sound');
     if (soundChk) soundChk.checked = Boolean(this.userPrefs.soundEnabled);
+    this._syncMusicSettingsUI();
     const costsChk = document.getElementById('chk-pref-show-costs');
     if (costsChk) costsChk.checked = Boolean(this.userPrefs.showBuildCosts);
     const countsChk = document.getElementById('chk-pref-show-counts');
@@ -1268,6 +1332,10 @@ export class GameController {
     }
     const colorModeSel = document.getElementById('sel-pref-color-mode');
     if (colorModeSel) colorModeSel.value = normalizeColorMode(this.userPrefs.colorMode);
+    const overviewStyleSel = document.getElementById('sel-pref-overview-style');
+    if (overviewStyleSel) {
+      overviewStyleSel.value = this.userPrefs.overviewStyle === 'colored' ? 'colored' : 'icons';
+    }
     const graphicsSel = document.getElementById('sel-pref-graphics-mode');
     if (graphicsSel) {
       graphicsSel.value = ['balanced', 'power_saver', 'high'].includes(this.userPrefs.graphicsMode)
@@ -1298,6 +1366,7 @@ export class GameController {
     const importCard = document.getElementById('settings-import-card');
     const canImport = Boolean(!this.isGameActive && !this.app.isSandboxMode);
     importCard?.classList.toggle('hidden', !canImport);
+    document.getElementById('settings-save-group')?.classList.toggle('hidden', !canExport && !canImport);
     document.getElementById('mp-import-panel')?.classList.add('hidden');
     const importSt = document.getElementById('settings-import-status');
     if (importSt) {
@@ -1305,6 +1374,25 @@ export class GameController {
       importSt.classList.add('hidden');
       importSt.classList.remove('is-error');
     }
+  }
+
+  _syncMusicSettingsUI() {
+    const musicChk = document.getElementById('chk-pref-music');
+    if (musicChk) musicChk.checked = Boolean(this.userPrefs.musicEnabled);
+    const volPct = Math.max(0, Math.min(100, Math.round(Number(this.userPrefs.musicVolume ?? 35))));
+    const volRange = document.getElementById('rng-pref-music-volume');
+    if (volRange) {
+      volRange.value = String(volPct);
+      volRange.disabled = !this.userPrefs.musicEnabled;
+    }
+    const volVal = document.getElementById('val-pref-music-volume');
+    if (volVal) volVal.textContent = `${volPct}%`;
+    const st = getMusicState();
+    const trackEl = document.getElementById('txt-music-track');
+    if (trackEl) {
+      trackEl.textContent = t('prefMusicCurrentTrack', { num: st.trackNumber || 1 });
+    }
+    document.querySelector('.settings-music-track-row')?.classList.toggle('is-paused', !this.userPrefs.musicEnabled);
   }
 
   _buildScalePreviewSampleState() {
@@ -1756,6 +1844,8 @@ export class GameController {
     document.getElementById('victory-intro-overlay')?.classList.add('hidden');
     this._hideAllModals();
     this.app.isSandboxMode = false;
+    this._clearAllBgTimeouts();
+    this._syncBackgroundHostTicker();
     this._handleCardStageHover(null);
     this.app.setOverviewMode?.(false);
     this._syncOverviewBtn();
@@ -2278,6 +2368,8 @@ export class GameController {
     this.isRollingDice = false;
     this.isRevealingTokens = false;
     this._activeSaveId = this.isOnline ? this.mpRoomCode || null : `off_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    this._clearAllBgTimeouts();
+    this._syncBackgroundHostTicker();
     this._matchSeq += 1;
     this._victoryShownMatchSeq = -1;
     this._turnActivePid = null;
@@ -2341,7 +2433,7 @@ export class GameController {
     if (!this.app.camMovedSinceReset) {
       this.app.resetCamera(true, this.app.camViewMode);
     }
-    playToneChime([440, 554, 659], 0.14, 0.06);
+    playTurnSound('start');
   }
 
   // --- Serverless P2P Multiplayer (Lobby, Sync & Broadcasts) ----------------
@@ -2863,6 +2955,11 @@ export class GameController {
   _resolveMpDisconnectAsBots() {
     if (this.isSandboxDisconnectPreview) {
       this.isSandboxDisconnectPreview = false;
+    this._bgTimeouts = new Map();
+    this._bgTimeoutSeq = 0;
+    this._bgWorker = null;
+    this._bgWorkerUrl = null;
+    this._bgWorkerRunning = false;
       this.mpPendingDisconnects = [];
       document.getElementById('modal-mp-disconnect')?.classList.add('hidden');
       return;
@@ -2894,6 +2991,11 @@ export class GameController {
   _mpPauseToRecoveryLobby() {
     if (this.isSandboxDisconnectPreview) {
       this.isSandboxDisconnectPreview = false;
+    this._bgTimeouts = new Map();
+    this._bgTimeoutSeq = 0;
+    this._bgWorker = null;
+    this._bgWorkerUrl = null;
+    this._bgWorkerRunning = false;
       this.mpPendingDisconnects = [];
       document.getElementById('modal-mp-disconnect')?.classList.add('hidden');
       this._triggerSandboxHostLobbyPreview();
@@ -3164,7 +3266,7 @@ export class GameController {
       } else {
         lt.responses[actorPid] = 'rejected';
         if (lt.recipients.every((id) => lt.responses[id] === 'rejected')) {
-          this._finishLiveTrade(false, t('tradeAllRejectedBanner'));
+          this._finishLiveTrade(false, this._getTradeRejectedBanner(lt));
         } else {
           this._renderLiveTradeView();
           this.net.broadcastFx({ fx: 'trade_sync', liveTrade: this._mpSnapshotLiveTrade() });
@@ -3228,7 +3330,7 @@ export class GameController {
       if (stealRes.stolenResource) {
         this.app.cardStage?.animateStealCard(msg.victimId, actorPid, stealRes.stolenResource, this.state);
       }
-      playToneChime([587, 784], 0.12, 0.06);
+      playStealSound();
       this._syncToolForPhase();
       this.renderAll();
       this._mpBroadcastGameState({
@@ -3388,7 +3490,7 @@ export class GameController {
       if (!this.app.camMovedSinceReset) {
         this.app.resetCamera(true, this.app.camViewMode);
       }
-      playToneChime([440, 554, 659], 0.14, 0.06);
+      playTurnSound('start');
       applyDOMTranslations();
       this._syncQuitButtonUI();
       return;
@@ -3511,7 +3613,7 @@ export class GameController {
       }
     } else if (ev.kind === 'steal_card') {
       cs?.animateStealCard(ev.victimId, ev.thiefId, ev.resKey, this.state);
-      playToneChime([587, 784], 0.12, 0.06);
+      playStealSound();
     } else if (ev.kind === 'discard') {
       if (ev.pid && ev.pid !== this.localPlayerId) {
         cs?.animateSpendToBank(ev.pid, ev.plan, this.state);
@@ -3523,15 +3625,18 @@ export class GameController {
         }
       }
     } else if (ev.kind === 'buy_dev') {
-      playToneChime([523, 698], 0.14, 0.06);
+      playDevCardSound('buy');
       cs?.animateBuyDevCard(ev.pid, ev.card, BUILD_COSTS.devCard, this.state);
     } else if (ev.kind === 'play_dev') {
-      playToneChime([494, 659], 0.14, 0.06);
+      playDevCardSound('play');
       const isMe = ev.pid === this.localPlayerId;
       if (ev.devType === 'knight') {
         cs?.holdPlayedKnight(ev.pid);
       } else if (ev.devType === 'roadBuilding' || ev.devType === 'yearOfPlenty' || ev.devType === 'monopoly') {
         cs?.holdDevDeckReturn();
+      }
+      if (ev.devType === 'monopoly' && ev.monopolyHold?.takenByVictim) {
+        cs?.holdPendingMonopoly(ev.pid, ev.monopolyHold.resKey, ev.monopolyHold.takenByVictim);
       }
       if (ev.awardRoad) cs?.holdAwardTransfer('longestRoad', ev.awardRoad.prev);
       if (ev.awardArmy) cs?.holdAwardTransfer('largestArmy', ev.awardArmy.prev);
@@ -3589,6 +3694,7 @@ export class GameController {
         runYoP();
       }
     } else if (ev.kind === 'monopoly') {
+      if (ev.totalTaken > 0) cs?.holdPendingMonopoly(ev.pid, ev.resKey, ev.takenByVictim);
       const runMono = () => {
         if (ev.totalTaken > 0) cs?.animateMonopolyTransfer(ev.pid, ev.resKey, ev.takenByVictim, this.state);
       };
@@ -3605,7 +3711,7 @@ export class GameController {
     } else if (ev.kind === 'bank_trade') {
       cs?.animateSpendToBank(ev.pid, ev.offer, this.state);
       cs?.animatePayouts({ [ev.pid]: ev.req }, this.state);
-      playToneChime([523, 659], 0.12, 0.06);
+      playTradeSound(true);
     } else if (ev.kind === 'player_trade') {
       const seq = this._matchSeq;
       const hasPopup =
@@ -3619,7 +3725,7 @@ export class GameController {
         cs?.animatePlayerTrade(ev.fromId, ev.toId, ev.offer, ev.req, this.state, {
           alreadyReservedPending: hasPopup,
         });
-        playToneChime([523, 659, 784], 0.14, 0.06);
+        playTradeSound(false);
       };
       if (hasPopup) {
         setTimeout(runTradeAnim, 1050);
@@ -3630,9 +3736,11 @@ export class GameController {
     this._pushEventToTurnFeed(ev);
     if (ev.kind !== 'play_dev') {
       if (ev.awardRoad) {
+        playAwardSound();
         cs?.animateAwardTransfer('longestRoad', ev.awardRoad.prev, ev.awardRoad.next, this.state);
       }
       if (ev.awardArmy) {
+        playAwardSound();
         cs?.animateAwardTransfer('largestArmy', ev.awardArmy.prev, ev.awardArmy.next, this.state);
       }
     }
@@ -3753,9 +3861,9 @@ export class GameController {
               i18n: { key: 'feedRolled', sum: fx.sum },
             });
           }
-          if (fx.stage === 'winner') playToneChime([523, 659, 784], 0.15, 0.07);
-          else if (fx.stage === 'tiebreaker') playToneChime([440, 440], 0.12, 0.06);
-          else playToneChime([523], 0.1, 0.05);
+          if (fx.stage === 'winner') playTurnSound('starter_win');
+          else if (fx.stage === 'tiebreaker') playTurnSound('starter_tie');
+          else playTurnSound('starter_roll');
         } else {
           this._pushTurnFeed(fx.rollerId, t('feedRolled', { sum: fx.sum }), {
             i18n: { key: 'feedRolled', sum: fx.sum },
@@ -3787,7 +3895,7 @@ export class GameController {
           if (fx.hasPayouts && fx.payouts) {
             setTimeout(() => {
               if (!this.isGameActive || !this.state || seq !== this._matchSeq) return;
-              playToneChime([523, 659, 784], 0.14, 0.07);
+              playPayoutSound();
               this.app.cardStage?.animatePayouts(fx.payouts, this.state, {
                 startPlayerId: fx.rollerId,
                 cardStagger: 0.085,
@@ -3975,11 +4083,11 @@ export class GameController {
           i18n: { key: 'feedRolled', sum: sr.sum },
         });
         if (sr.stage === 'winner') {
-          playToneChime([523, 659, 784], 0.15, 0.07);
+          playTurnSound('starter_win');
         } else if (sr.stage === 'tiebreaker') {
-          playToneChime([440, 440], 0.12, 0.06);
+          playTurnSound('starter_tie');
         } else {
-          playToneChime([523], 0.1, 0.05);
+          playTurnSound('starter_roll');
         }
 
         if (this.isOnline && this.isNetHost) {
@@ -3999,11 +4107,11 @@ export class GameController {
         }
 
         this.renderAll();
-        setTimeout(() => {
+        this._scheduleBgTimeout(() => {
           if (!this.isGameActive || !this.state || seq !== this._matchSeq) return;
           this._diceHoldUntil = 0;
-    this._diceEnlargeWaitUntil = 0;
-    clearTimeout(this._diceEnlargeTimer);
+          this._diceEnlargeWaitUntil = 0;
+          clearTimeout(this._diceEnlargeTimer);
           this._starterBannerHold = null;
           this._visualTurnPid = null;
           this._syncToolForPhase();
@@ -4043,20 +4151,20 @@ export class GameController {
       }
 
       this.renderAll();
-      setTimeout(() => {
+      this._scheduleBgTimeout(() => {
         if (!this.isGameActive || !this.state || seq !== this._matchSeq) return;
         // 1. First dismiss/collapse the expanded dice panel cleanly out of the center
         this._diceHoldUntil = 0;
-    this._diceEnlargeWaitUntil = 0;
-    clearTimeout(this._diceEnlargeTimer);
+        this._diceEnlargeWaitUntil = 0;
+        clearTimeout(this._diceEnlargeTimer);
         this._visualTurnPid = null;
         this._syncDiceStage();
 
         if (hasPayouts) {
           // 2. After dice panel finishes shrinking, deal cards clockwise player-by-player starting from roller!
-          setTimeout(() => {
+          this._scheduleBgTimeout(() => {
             if (!this.isGameActive || !this.state || seq !== this._matchSeq) return;
-            playToneChime([523, 659, 784], 0.14, 0.07);
+            playPayoutSound();
             const payoutSec =
               this.app.cardStage?.animatePayouts(res.payouts, this.state, {
                 startPlayerId: curRollerId,
@@ -4405,7 +4513,7 @@ export class GameController {
             resKey: stealRes.stolenResource || null,
           });
         }
-        playToneChime([587, 784], 0.12, 0.06);
+        playStealSound();
         this._syncToolForPhase();
         this.renderAll();
         if (this.isOnline && this.isNetHost) {
@@ -4467,14 +4575,35 @@ export class GameController {
     this.renderAll();
   }
 
+  _getTradeLockKey() {
+    const count = Math.max(2, (this.state?.playerOrder || []).length || 4);
+    const scale = this.userPrefs?.uiScale || 100;
+    return `${count}:${scale}`;
+  }
+
+  _getMaxTradeBoxHeight() {
+    if (!this.state) return 0;
+    const maxRecCount = Math.max(1, (this.state.playerOrder || []).length - 1);
+    const scale = this._getUiScaleFactor();
+    return Math.round((330 + maxRecCount * 47) * scale);
+  }
+
+  _getMaxUndoBoxHeight() {
+    if (!this.state) return 0;
+    const maxVoterCount = Math.max(1, (this.state.playerOrder || []).length - 1);
+    const scale = this._getUiScaleFactor();
+    return Math.round((195 + maxVoterCount * 47) * scale);
+  }
+
   _syncTradeComposeCenter() {
     if (!this.state) return;
-    const pid = getTurnOwnerId(this.state);
-    const maxRecCount = Math.max(1, (this.state.playerOrder || []).filter((id) => id !== pid).length);
-    const scale = this._getUiScaleFactor();
-    const estLiveMaxH = (225 + maxRecCount * 48) * scale;
+    const estLiveMaxH = this._getMaxTradeBoxHeight();
     this._pendingTradeComposeMaxH = estLiveMaxH;
-    this._syncActionBoxCenter('modal-trade', { minMaxH: estLiveMaxH });
+    this._syncActionBoxCenter('modal-trade', {
+      lockKey: 'trade_flow',
+      resetKey: this._getTradeLockKey(),
+      minMaxH: estLiveMaxH,
+    });
   }
 
   _cancelOrCloseLiveTrade() {
@@ -4506,7 +4635,7 @@ export class GameController {
   _clearLiveTrade() {
     if (!this.liveTrade) return;
     if (this.liveTrade.intervalId) clearInterval(this.liveTrade.intervalId);
-    for (const t of this.liveTrade.botTimeouts) clearTimeout(t);
+    for (const t of this.liveTrade.botTimeouts) this._clearBgTimeout(t);
     this.liveTrade = null;
   }
 
@@ -4729,17 +4858,26 @@ export class GameController {
       }
     }, 100);
 
-    const shuffledSlots = [...recipients.keys()];
-    for (let i = shuffledSlots.length - 1; i > 0; i--) {
+    const botRecipients = recipients.filter((rid) => {
+      const opp = this.state.players[rid];
+      return opp && opp.isBot && lt.responses[rid] === 'pending';
+    });
+    const hasHumanRecipient = recipients.some((rid) => {
+      const opp = this.state.players[rid];
+      return opp && !opp.isBot;
+    });
+    const shuffledBotSlots = [...botRecipients.keys()];
+    for (let i = shuffledBotSlots.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
-      [shuffledSlots[i], shuffledSlots[j]] = [shuffledSlots[j], shuffledSlots[i]];
+      [shuffledBotSlots[i], shuffledBotSlots[j]] = [shuffledBotSlots[j], shuffledBotSlots[i]];
     }
 
-    recipients.forEach((rid, idx) => {
-      const opp = this.state.players[rid];
-      if (!opp || !opp.isBot || lt.responses[rid] !== 'pending') return;
-      const delay = 480 + shuffledSlots[idx] * 440 + Math.floor(Math.random() * 280);
-      const tId = setTimeout(() => {
+    botRecipients.forEach((rid, idx) => {
+      const slot = shuffledBotSlots[idx];
+      const delay = hasHumanRecipient
+        ? 720 + slot * 640 + Math.floor(Math.random() * 320)
+        : 440 + slot * 360 + Math.floor(Math.random() * 240);
+      const tId = this._scheduleBgTimeout(() => {
         if (!this.liveTrade || this.liveTrade !== lt || lt.finished) return;
         const ok = evaluateBotTradeOffer(this.state, rid, lt.offer, lt.request, lt.proposerId);
         if (ok) {
@@ -4747,7 +4885,7 @@ export class GameController {
         } else {
           lt.responses[rid] = 'rejected';
           if (lt.recipients.every((id) => lt.responses[id] === 'rejected')) {
-            this._finishLiveTrade(false, t('tradeAllRejectedBanner'));
+            this._finishLiveTrade(false, this._getTradeRejectedBanner(lt));
           } else {
             this._renderLiveTradeView();
             if (this.isOnline && this.isNetHost) {
@@ -4792,7 +4930,7 @@ export class GameController {
           this.app.cardStage?.animatePlayerTrade(lt.proposerId, responderId, lt.offer, lt.request, this.state, {
             alreadyReservedPending: Boolean(sbRes.ok),
           });
-          playToneChime([523, 659, 784], 0.14, 0.06);
+          playTradeSound(false);
         }
       }, 1050);
       return;
@@ -4844,7 +4982,7 @@ export class GameController {
     }
     this.renderAll();
     const seq = this._matchSeq;
-    setTimeout(() => {
+    this._scheduleBgTimeout(() => {
       if (this.liveTrade === lt && seq === this._matchSeq) {
         this._closeTradeUI();
         if (this.isOnline && this.isNetHost) {
@@ -4853,13 +4991,23 @@ export class GameController {
         this.app.cardStage?.animatePlayerTrade(lt.proposerId, responderId, lt.offer, lt.request, this.state, {
           alreadyReservedPending: true,
         });
-        playToneChime([523, 659, 784], 0.14, 0.06);
+        playTradeSound(false);
         this.renderAll();
         if (this.state && getActivePlayer(this.state)?.isBot) {
           this._maybeRunBotTurn(BOT_TIMING.BETWEEN_ACTIONS);
         }
       }
     }, 1050);
+  }
+
+  _getTradeRejectedBanner(lt) {
+    if (lt?.recipients?.length === 1) {
+      const onlyPlayer = this.state?.players?.[lt.recipients[0]];
+      if (onlyPlayer?.name) {
+        return t('tradeOneRejectedBanner', { name: onlyPlayer.name });
+      }
+    }
+    return t('tradeAllRejectedBanner');
   }
 
   _finishLiveTrade(success, msg) {
@@ -4869,7 +5017,7 @@ export class GameController {
     lt.succeeded = Boolean(success);
     lt.resultText = msg;
     if (lt.intervalId) clearInterval(lt.intervalId);
-    for (const t of lt.botTimeouts) clearTimeout(t);
+    for (const t of lt.botTimeouts) this._clearBgTimeout(t);
     lt.intervalId = null;
     lt.botTimeouts = [];
     this._renderLiveTradeView();
@@ -4878,7 +5026,7 @@ export class GameController {
     }
     if (!lt.succeeded && !lt.isSandboxPreview && this.state?.players?.[lt.proposerId]?.isBot) {
       const seq = this._matchSeq;
-      setTimeout(() => {
+      this._scheduleBgTimeout(() => {
         if (this.liveTrade === lt && seq === this._matchSeq) {
           this._closeTradeUI();
           if (this.isOnline && this.isNetHost) {
@@ -4894,6 +5042,7 @@ export class GameController {
   }
 
   _renderTradeFan(containerEl, cardMap, thumbs) {
+    if (!containerEl) return;
     containerEl.innerHTML = '';
     const keys = [];
     for (const r of RESOURCES) {
@@ -4902,13 +5051,18 @@ export class GameController {
     const n = keys.length;
     if (n === 0) return;
 
-    const stepDeg = n <= 3 ? 11 : Math.max(5.5, 32 / n);
-    const overlapPx = n > 1 ? Math.min(28, 12 + n * 2.2) : 0;
+    const stepDeg = n > 1 ? Math.min(11, 44 / (n - 1)) : 0;
+    const overlapPx = n > 1 ? Math.min(36, 12 + n * 2.2) : 0;
+    const maxDropPx = Math.min(14, Math.max(0, (n - 1) * 1.8));
+
+    const inner = document.createElement('div');
+    inner.className = 'pvs-fan-inner';
 
     keys.forEach((r, i) => {
       const t = n > 1 ? i - (n - 1) / 2 : 0;
+      const normT = n > 1 ? (2 * i) / (n - 1) - 1 : 0;
       const rot = t * stepDeg;
-      const arcY = t * t * 2.2;
+      const arcY = normT * normT * maxDropPx;
 
       const card = document.createElement('div');
       card.className = 'pvs-fan-card';
@@ -4919,8 +5073,32 @@ export class GameController {
       card.innerHTML = src
         ? `<img src="${src}" alt="${RESOURCE_META[r].label}" />`
         : `<span>${RESOURCE_META[r].icon}</span>`;
-      containerEl.appendChild(card);
+      inner.appendChild(card);
     });
+
+    containerEl.appendChild(inner);
+
+    const cardW = 62;
+    const cardH = 84;
+    const stepX = cardW - overlapPx;
+    const outerCenterX = ((n - 1) * 0.5) * stepX;
+    const maxRotRad = (((n - 1) * 0.5 * stepDeg) * Math.PI) / 180;
+    const outerTiltHalfW = cardW * 0.5 * Math.cos(maxRotRad) + 59 * Math.sin(maxRotRad);
+    const unscaledW = 2 * (outerCenterX + outerTiltHalfW) + 8;
+    const unscaledH = cardH + maxDropPx + 12;
+
+    const applyScale = () => {
+      const availW = containerEl.clientWidth > 40 ? containerEl.clientWidth - 12 : 196;
+      const availH = containerEl.clientHeight > 40 ? containerEl.clientHeight - 8 : 100;
+      const fanScale = Math.max(0.28, Math.min(1, availW / unscaledW, availH / unscaledH));
+      inner.style.transform = fanScale < 0.995 ? `scale(${fanScale.toFixed(3)})` : '';
+    };
+    applyScale();
+    if (containerEl.clientWidth <= 40) {
+      requestAnimationFrame(() => {
+        if (inner.isConnected) applyScale();
+      });
+    }
   }
 
   _renderLiveTradeView() {
@@ -5004,9 +5182,9 @@ export class GameController {
       delete list.dataset.tradeId;
       list.classList.add('hidden');
       this._syncActionBoxCenter('trade-proposal-popup', {
-        lockKey: 'trade_live',
-        resetKey: tradeKey,
-        minMaxH: this._pendingTradeComposeMaxH || 0,
+        lockKey: 'trade_flow',
+        resetKey: this._getTradeLockKey(),
+        minMaxH: this._getMaxTradeBoxHeight(),
       });
       return;
     }
@@ -5026,7 +5204,7 @@ export class GameController {
     const handleRejectClick = (rid) => {
       if (lt.isSandboxPreview) {
         lt.responses[rid] = 'rejected';
-        this._finishLiveTrade(false, t('tradeAllRejectedBanner'));
+        this._finishLiveTrade(false, this._getTradeRejectedBanner(lt));
         setTimeout(() => {
           if (this.liveTrade === lt) this._closeTradeUI();
         }, 900);
@@ -5038,7 +5216,7 @@ export class GameController {
       }
       lt.responses[rid] = 'rejected';
       if (lt.recipients.every((id) => lt.responses[id] === 'rejected')) {
-        this._finishLiveTrade(false, t('tradeAllRejectedBanner'));
+        this._finishLiveTrade(false, this._getTradeRejectedBanner(lt));
       } else {
         this._renderLiveTradeView();
         if (this.isOnline && this.isNetHost) {
@@ -5093,9 +5271,9 @@ export class GameController {
       }
     }
     this._syncActionBoxCenter('trade-proposal-popup', {
-      lockKey: 'trade_live',
-      resetKey: tradeKey,
-      minMaxH: this._pendingTradeComposeMaxH || 0,
+      lockKey: 'trade_flow',
+      resetKey: this._getTradeLockKey(),
+      minMaxH: this._getMaxTradeBoxHeight(),
     });
   }
 
@@ -5147,7 +5325,7 @@ export class GameController {
     const res = performBuyDevCard(this.state, pid);
     if (!res.ok) return;
     this._clearUndoStack();
-    playToneChime([523, 698], 0.14, 0.06);
+    playDevCardSound('buy');
     this.app.cardStage?.animateBuyDevCard(pid, res.card, BUILD_COSTS.devCard, this.state);
     this._pushEventToTurnFeed({ kind: 'buy_dev', pid, card: res.card });
     this.renderAll();
@@ -5221,7 +5399,7 @@ export class GameController {
     }
     const awards = this._checkAwardChanges(prevRoad, prevArmy, { skipAnim: true });
     this._pushEventToTurnFeed({ kind: 'play_dev', pid, devType: card.type });
-    playToneChime([494, 659], 0.14, 0.06);
+    playDevCardSound('play');
     this.app.setActivePlayerAndTool(pid, 'inspect');
     this.renderAll();
     if (this.isOnline && this.isNetHost) {
@@ -5271,7 +5449,8 @@ export class GameController {
     }
     this._pushEventToTurnFeed(ev);
     document.getElementById('modal-dev-pick')?.classList.add('hidden');
-    playToneChime([587, 784], 0.15, 0.06);
+    if (mode === 'monopoly') playStealSound();
+    else playPayoutSound();
     this._syncToolForPhase();
     this._syncQuitButtonUI();
     this.renderAll();
@@ -5294,7 +5473,7 @@ export class GameController {
     this.app.cardStage?.animateSpendToBank(pid, offer, this.state);
     this.app.cardStage?.animatePayouts({ [pid]: req }, this.state);
     this._pushEventToTurnFeed({ kind: 'bank_trade', pid, offer, req });
-    playToneChime([523, 659], 0.12, 0.06);
+    playTradeSound(true);
     this.renderAll();
     if (this.isOnline && this.isNetHost) {
       this._mpBroadcastGameState({ kind: 'bank_trade', pid, offer, req });
@@ -5319,7 +5498,7 @@ export class GameController {
     this._closeTradeUI();
     endTurn(this.state);
     this._holdDiceEnlarge(1000);
-    playToneChime([392, 494], 0.1, 0.05);
+    playTurnSound('end');
     this._syncToolForPhase();
     this._syncQuitButtonUI();
     this.renderAll();
@@ -5355,7 +5534,7 @@ export class GameController {
 
   _closePendingUndoUI() {
     if (this.pendingUndo?.intervalId) clearInterval(this.pendingUndo.intervalId);
-    if (this.pendingUndo?.closeTimer) clearTimeout(this.pendingUndo.closeTimer);
+    if (this.pendingUndo?.closeTimer) this._clearBgTimeout(this.pendingUndo.closeTimer);
     if (Array.isArray(this.pendingUndo?.sandboxTimeouts)) {
       for (const tid of this.pendingUndo.sandboxTimeouts) clearTimeout(tid);
     }
@@ -5564,7 +5743,7 @@ export class GameController {
       this.net?.broadcastFx({ fx: 'undo_sync', liveUndo: this._mpSnapshotPendingUndo() });
     }
     const seq = this._matchSeq;
-    pu.closeTimer = setTimeout(() => {
+    pu.closeTimer = this._scheduleBgTimeout(() => {
       if (this.pendingUndo === pu && seq === this._matchSeq) {
         this._closePendingUndoUI();
         this._syncTurnTimer();
@@ -5704,7 +5883,8 @@ export class GameController {
     popupEl.classList.remove('hidden');
     this._syncActionBoxCenter('undo-proposal-popup', {
       lockKey: 'undo_live',
-      resetKey: undoKey,
+      resetKey: this._getTradeLockKey(),
+      minMaxH: this._getMaxUndoBoxHeight(),
     });
   }
 
@@ -5746,7 +5926,7 @@ export class GameController {
       document.getElementById('modal-dev-pick')?.classList.add('hidden');
     }
 
-    playToneChime([440, 349], 0.12, 0.05);
+    playUndoSound();
     if (this.isGameActive) {
       this._syncToolForPhase();
       this._syncQuitButtonUI();
@@ -5776,7 +5956,7 @@ export class GameController {
     }
     this._rebuildBoardPiecesFromState(this.state);
     this.app.cardStage?.syncState(this.state, this.getVisualActivePlayerId());
-    playToneChime([440, 349], 0.12, 0.05);
+    playUndoSound();
   }
 
   _renderDevPickModal() {
@@ -5874,12 +6054,151 @@ export class GameController {
     document.getElementById('btn-dev-pick-confirm').disabled = this.devPickChosen.length !== maxPick;
   }
 
+  // --- Hintergrund-Tab-Ausführung (Web Worker Heartbeat) -------------------
+
+  _scheduleBgTimeout(fn, delayMs = 0) {
+    const ms = Math.max(0, Number(delayMs) || 0);
+    const id = ++this._bgTimeoutSeq;
+    const rawId = setTimeout(() => {
+      if (!this._bgTimeouts.has(id)) return;
+      this._bgTimeouts.delete(id);
+      fn();
+    }, ms);
+    this._bgTimeouts.set(id, { dueAt: performance.now() + ms, fn, rawId });
+    return id;
+  }
+
+  _clearBgTimeout(id) {
+    if (!id) return;
+    const entry = this._bgTimeouts.get(id);
+    if (entry) {
+      clearTimeout(entry.rawId);
+      this._bgTimeouts.delete(id);
+    } else {
+      clearTimeout(id);
+    }
+  }
+
+  _clearAllBgTimeouts() {
+    for (const entry of this._bgTimeouts.values()) {
+      clearTimeout(entry.rawId);
+    }
+    this._bgTimeouts.clear();
+  }
+
+  _flushBgTimeouts() {
+    if (this._bgTimeouts.size === 0) return;
+    const now = performance.now();
+    const due = [];
+    for (const [id, entry] of this._bgTimeouts.entries()) {
+      if (entry.dueAt <= now) {
+        due.push([id, entry]);
+      }
+    }
+    for (const [id, entry] of due) {
+      if (!this._bgTimeouts.has(id)) continue;
+      this._bgTimeouts.delete(id);
+      clearTimeout(entry.rawId);
+      entry.fn();
+    }
+  }
+
+  _ensureBgWorker() {
+    if (this._bgWorker || typeof Worker === 'undefined' || typeof Blob === 'undefined') return this._bgWorker;
+    try {
+      const src = [
+        'let t=null;',
+        'self.onmessage=(e)=>{',
+        'if(e.data==="start"&&!t){t=setInterval(()=>self.postMessage(1),100);}',
+        'else if(e.data==="stop"&&t){clearInterval(t);t=null;}',
+        '};',
+      ].join('');
+      const blob = new Blob([src], { type: 'application/javascript' });
+      this._bgWorkerUrl = URL.createObjectURL(blob);
+      this._bgWorker = new Worker(this._bgWorkerUrl);
+      this._bgWorker.onmessage = () => this._onBackgroundHostTick();
+    } catch {
+      this._bgWorker = null;
+    }
+    return this._bgWorker;
+  }
+
+  _syncBackgroundHostTicker() {
+    const isHidden = typeof document !== 'undefined' && Boolean(document.hidden);
+    const shouldRun = isHidden && (this.isGameActive || this.isRevealingTokens || this.isRollingDice);
+    if (shouldRun) {
+      const worker = this._ensureBgWorker();
+      if (worker && !this._bgWorkerRunning) {
+        this._bgWorkerRunning = true;
+        worker.postMessage('start');
+      }
+    } else if (this._bgWorker && this._bgWorkerRunning) {
+      this._bgWorkerRunning = false;
+      this._bgWorker.postMessage('stop');
+      if (!isHidden) {
+        this.diceEngine?.render?.();
+      }
+    }
+  }
+
+  _onBackgroundHostTick() {
+    if (typeof document !== 'undefined' && !document.hidden) {
+      this._syncBackgroundHostTicker();
+      return;
+    }
+    if (!this.isGameActive && !this.isRevealingTokens && !this.isRollingDice) {
+      this._syncBackgroundHostTicker();
+      return;
+    }
+    this.app?.stepBackgroundAnimations?.();
+    this.diceEngine?.stepBackground?.();
+    this._flushBgTimeouts();
+    this._tickTurnTimer();
+
+    if (!this.isOnline || this.isNetHost) {
+      const lt = this.liveTrade;
+      if (lt && !lt.finished && performance.now() >= lt.deadline) {
+        this._finishLiveTrade(false, t('tradeExpiredBanner'));
+      }
+      const pu = this.pendingUndo;
+      if (pu && !pu.finished && performance.now() >= pu.deadline) {
+        this._finishPendingUndo(false, t('undoExpiredMsg'));
+      }
+    }
+  }
+
   // --- Bot-Orchestrierung ---------------------------------------------------
+
+  _executeBotPlayDevCard(pid, act, token, prevRoad, prevArmy) {
+    const res = performPlayDevCard(this.state, pid, act.cardId, act.params);
+    if (!res.ok) return false;
+    if (res.type === 'knight') this.app.cardStage?.holdPlayedKnight(pid);
+    else if (res.type === 'roadBuilding' || res.type === 'yearOfPlenty' || res.type === 'monopoly') {
+      this.app.cardStage?.holdDevDeckReturn();
+    }
+    let monopolyHold = null;
+    if (res.type === 'monopoly' && res.totalTaken > 0) {
+      this.app.cardStage?.holdPendingMonopoly(pid, res.resource, res.takenByVictim);
+      monopolyHold = { resKey: res.resource, takenByVictim: res.takenByVictim };
+    }
+    const awards = this._checkAwardChanges(prevRoad, prevArmy, { skipAnim: true });
+    this._pushEventToTurnFeed({ kind: 'play_dev', pid, devType: res.type });
+    if (this.isOnline && this.isNetHost) {
+      this._mpBroadcastGameState({ kind: 'play_dev', pid, devType: res.type, monopolyHold, ...awards });
+    }
+    this.renderAll();
+    const curTok = token;
+    this._announceDevCardPlay(pid, res.type, {
+      releaseDeckHold: res.type !== 'knight',
+      onDone: () => this._runBotPlayedDevFollowup(pid, res, awards, curTok),
+    });
+    return true;
+  }
 
   _runBotPlayedDevFollowup(pid, res, awards, curTok) {
     this._botActionWaitUntil = performance.now() + 500;
     const seq = this._matchSeq;
-    setTimeout(() => {
+    this._scheduleBgTimeout(() => {
       if (curTok !== this.botToken || seq !== this._matchSeq || !this.isGameActive || !this.state) return;
       const cs = this.app.cardStage;
       let followEv = null;
@@ -5919,7 +6238,7 @@ export class GameController {
     const token = ++this.botToken;
     const waitEnlargeMs = Math.max(0, (this._diceEnlargeWaitUntil || 0) - performance.now());
     const effectiveDelay = waitEnlargeMs > 0 ? Math.max(delayMs, waitEnlargeMs + 320) : delayMs;
-    setTimeout(() => {
+    this._scheduleBgTimeout(() => {
       if (token !== this.botToken || !this.isGameActive || !this.state) return;
       this._stepBot(token);
     }, effectiveDelay);
@@ -6003,25 +6322,7 @@ export class GameController {
       if (act.type === 'playDev') {
         const prevRoad = this.state.longestRoadPlayerId;
         const prevArmy = this.state.largestArmyPlayerId;
-        const res = performPlayDevCard(this.state, pid, act.cardId, act.params);
-        if (res.ok) {
-          if (res.type === 'knight') this.app.cardStage?.holdPlayedKnight(pid);
-          else if (res.type === 'roadBuilding' || res.type === 'yearOfPlenty' || res.type === 'monopoly') {
-            this.app.cardStage?.holdDevDeckReturn();
-          }
-          const awards = this._checkAwardChanges(prevRoad, prevArmy, { skipAnim: true });
-          this._pushEventToTurnFeed({ kind: 'play_dev', pid, devType: res.type });
-          if (this.isOnline && this.isNetHost) {
-            this._mpBroadcastGameState({ kind: 'play_dev', pid, devType: res.type, ...awards });
-          }
-          this.renderAll();
-          const curTok = token;
-          this._announceDevCardPlay(pid, res.type, {
-            releaseDeckHold: res.type !== 'knight',
-            onDone: () => this._runBotPlayedDevFollowup(pid, res, awards, curTok),
-          });
-          return;
-        }
+        if (this._executeBotPlayDevCard(pid, act, token, prevRoad, prevArmy)) return;
         this.renderAll();
         this._maybeRunBotTurn(BOT_TIMING.BETWEEN_ACTIONS);
         return;
@@ -6115,7 +6416,7 @@ export class GameController {
           cs?.animateSpendToBank(pid, BUILD_COSTS.city, this.state);
           const seq = this._matchSeq;
           this._botActionWaitUntil = performance.now() + 1150;
-          setTimeout(() => {
+          this._scheduleBgTimeout(() => {
             if (seq === this._matchSeq && this.isGameActive) {
               this.app.animateUpgradeCity(pid, act.vertexId, res.variant);
             }
@@ -6128,7 +6429,7 @@ export class GameController {
           cs?.animateSpendToBank(pid, BUILD_COSTS.settlement, this.state);
           const seq = this._matchSeq;
           this._botActionWaitUntil = performance.now() + 1150;
-          setTimeout(() => {
+          this._scheduleBgTimeout(() => {
             if (seq === this._matchSeq && this.isGameActive) {
               this.app.animatePlaceSettlement(pid, act.vertexId, res.variant);
             }
@@ -6141,7 +6442,7 @@ export class GameController {
           cs?.animateSpendToBank(pid, BUILD_COSTS.road, this.state);
           const seq = this._matchSeq;
           this._botActionWaitUntil = performance.now() + 1150;
-          setTimeout(() => {
+          this._scheduleBgTimeout(() => {
             if (seq === this._matchSeq && this.isGameActive) {
               this.app.animatePlaceRoad(pid, act.edgeId);
             }
@@ -6162,7 +6463,7 @@ export class GameController {
           cs?.animateSpendToBank(pid, { [act.giveRes]: cost }, this.state);
           const seq = this._matchSeq;
           this._botActionWaitUntil = performance.now() + 1350;
-          setTimeout(() => {
+          this._scheduleBgTimeout(() => {
             if (seq === this._matchSeq && this.isGameActive && this.state) {
               cs?.animatePayouts({ [pid]: { [act.getRes]: 1 } }, this.state);
             }
@@ -6174,25 +6475,7 @@ export class GameController {
         this._startLivePlayerTradeAuthoritative(pid, act.offer, act.request, act.recipientId || 'ALL');
         return;
       } else if (act.type === 'playDev') {
-        const res = performPlayDevCard(this.state, pid, act.cardId, act.params);
-        if (res.ok) {
-          if (res.type === 'knight') this.app.cardStage?.holdPlayedKnight(pid);
-          else if (res.type === 'roadBuilding' || res.type === 'yearOfPlenty' || res.type === 'monopoly') {
-            this.app.cardStage?.holdDevDeckReturn();
-          }
-          const awards = this._checkAwardChanges(prevRoad, prevArmy, { skipAnim: true });
-          this._pushEventToTurnFeed({ kind: 'play_dev', pid, devType: res.type });
-          if (this.isOnline && this.isNetHost) {
-            this._mpBroadcastGameState({ kind: 'play_dev', pid, devType: res.type, ...awards });
-          }
-          this.renderAll();
-          const curTok = token;
-          this._announceDevCardPlay(pid, res.type, {
-            releaseDeckHold: res.type !== 'knight',
-            onDone: () => this._runBotPlayedDevFollowup(pid, res, awards, curTok),
-          });
-          return;
-        }
+        if (this._executeBotPlayDevCard(pid, act, token, prevRoad, prevArmy)) return;
       } else {
         didAction = false;
         endTurn(this.state);
@@ -7234,7 +7517,7 @@ export class GameController {
       balancedTerrain: true,
       balancedNumbers: true,
       seats: [
-        { id: 'rot', name: 'Lewin', isBot: false, isHost: true, peerId: 'sb_host', waiting: false },
+        { id: 'rot', name: 'Alex', isBot: false, isHost: true, peerId: 'sb_host', waiting: false },
         { id: 'blau', name: 'Max', isBot: false, isHost: false, peerId: null, waiting: true },
         { id: 'orange', name: 'Anna', isBot: false, isHost: false, peerId: null, waiting: true },
         { id: 'weiss', name: 'Tim (Bot)', isBot: true, isHost: false, peerId: null, waiting: false },
@@ -7249,6 +7532,11 @@ export class GameController {
     this.isSandboxHostLobbyPreview = false;
     this.isSandboxGuestLobbyPreview = false;
     this.isSandboxDisconnectPreview = false;
+    this._bgTimeouts = new Map();
+    this._bgTimeoutSeq = 0;
+    this._bgWorker = null;
+    this._bgWorkerUrl = null;
+    this._bgWorkerRunning = false;
     this.isOnline = false;
     this.isNetHost = false;
     this.mpView = null;
@@ -7316,7 +7604,7 @@ export class GameController {
         bState?.roads?.set(freeEdgeKey, { playerId: actorId });
         state.roads?.set(freeEdgeKey, { playerId: actorId });
         this.app.animatePlaceRoad(actorId, freeEdgeKey, true);
-        playToneChime([440], 0.1, 0.05);
+        playBrickSnap(1.0);
       }
     }
 
@@ -7442,7 +7730,7 @@ export class GameController {
             playRobberThud();
             setTimeout(() => {
               cs?.animateStealCard(meId, oppId, 'holz', state);
-              playToneChime([587, 784], 0.12, 0.06);
+              playStealSound();
             }, 520);
           }
         },
@@ -7482,7 +7770,7 @@ export class GameController {
               if (!eid) return;
               bState?.roads?.set(eid, { playerId: oppId });
               this.app.animatePlaceRoad(oppId, eid, true);
-              playToneChime([440 + idx * 80], 0.1, 0.05);
+              playBrickSnap(0.95 + idx * 0.14);
             }, idx * 480);
           });
         },
@@ -7520,7 +7808,7 @@ export class GameController {
             state.players[oppId].resources.erz = (state.players[oppId].resources.erz || 0) + Object.values(takenByVictim).reduce((a, b) => a + b, 0);
           }
           cs?.animateMonopolyTransfer(oppId, 'erz', takenByVictim, state);
-          playToneChime([587, 784], 0.15, 0.06);
+          playStealSound();
         },
       });
       return;
@@ -7534,7 +7822,7 @@ export class GameController {
       this._announceDevCardPlay(oppId, 'yearOfPlenty', {
         onDone: () => {
           cs?.animatePayouts({ [oppId]: { holz: 1, weizen: 1 } }, state);
-          playToneChime([523, 698], 0.14, 0.06);
+          playPayoutSound();
         },
       });
       return;
@@ -7607,7 +7895,7 @@ export class GameController {
     if (kind === 'self_buy') {
       const card = { id: `sb_buy_${Date.now()}`, type: 'knight', boughtTurn: 3, played: false };
       state.players[meId].devCards.push(card);
-      playToneChime([523, 698], 0.14, 0.06);
+      playDevCardSound('buy');
       cs?.animateBuyDevCard(meId, card, BUILD_COSTS.devCard, state);
       return;
     }
@@ -7618,7 +7906,7 @@ export class GameController {
       state.longestRoadPlayerId = targetId;
       state.longestRoadLength = Math.max(5, state.longestRoadLength || 5);
       state.players[targetId].roadLength = state.longestRoadLength;
-      playToneChime([523, 659, 784], 0.15, 0.07);
+      playAwardSound();
       cs?.animateAwardTransfer('longestRoad', prevId, targetId, state);
       return;
     }
@@ -7629,7 +7917,7 @@ export class GameController {
       state.largestArmyPlayerId = targetId;
       state.largestArmyCount = Math.max(3, state.largestArmyCount || 3);
       state.players[targetId].knightsPlayed = Math.max(state.players[targetId].knightsPlayed || 0, 3);
-      playToneChime([523, 659, 784], 0.15, 0.07);
+      playAwardSound();
       cs?.animateAwardTransfer('largestArmy', prevId, targetId, state);
       return;
     }
@@ -7656,7 +7944,7 @@ export class GameController {
       const oppId = this.state?.playerOrder?.find((id) => id !== playerId) || 'blau';
       setTimeout(() => {
         this.app.cardStage?.animateStealCard(oppId, playerId, 'holz', this.state);
-        playToneChime([587, 784], 0.12, 0.06);
+        playStealSound();
       }, 360);
       this.app.setActivePlayerAndTool(playerId, 'inspect');
     }
@@ -9472,9 +9760,9 @@ export class GameController {
 
     if (isSelfWin) {
       this._startVictoryConfetti();
-      playToneChime([523, 659, 784, 1046], 0.2, 0.08);
+      playVictorySound(true);
     } else {
-      playToneChime([392, 494, 587], 0.18, 0.07);
+      playVictorySound(false);
     }
 
     const revealStatsModal = () => {
@@ -9484,9 +9772,9 @@ export class GameController {
 
     if (introEl) {
       introEl.classList.remove('hidden');
-      const timer = setTimeout(revealStatsModal, isSelfWin ? 2200 : 1850);
+      const timer = this._scheduleBgTimeout(revealStatsModal, isSelfWin ? 2200 : 1850);
       introEl.onclick = () => {
-        clearTimeout(timer);
+        this._clearBgTimeout(timer);
         revealStatsModal();
       };
     } else {
@@ -9534,6 +9822,11 @@ export class GameController {
     document.getElementById('modal-mp-disconnect')?.addEventListener('click', (e) => {
       if (e.target.id === 'modal-mp-disconnect' && this.isSandboxDisconnectPreview) {
         this.isSandboxDisconnectPreview = false;
+    this._bgTimeouts = new Map();
+    this._bgTimeoutSeq = 0;
+    this._bgWorker = null;
+    this._bgWorkerUrl = null;
+    this._bgWorkerRunning = false;
         this.mpPendingDisconnects = [];
         document.getElementById('modal-mp-disconnect')?.classList.add('hidden');
       }
@@ -9785,6 +10078,27 @@ export class GameController {
       setSoundEnabled(this.userPrefs.soundEnabled);
       this._saveUserPrefs();
     });
+    document.getElementById('chk-pref-music')?.addEventListener('change', (e) => {
+      this.userPrefs.musicEnabled = e.target.checked;
+      setMusicEnabled(this.userPrefs.musicEnabled);
+      this._saveUserPrefs();
+      this._syncMusicSettingsUI();
+    });
+    document.getElementById('rng-pref-music-volume')?.addEventListener('input', (e) => {
+      const pct = Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0)));
+      this.userPrefs.musicVolume = pct;
+      setMusicVolume(pct / 100);
+      this._saveUserPrefs();
+      this._syncMusicSettingsUI();
+    });
+    document.getElementById('btn-music-prev')?.addEventListener('click', () => {
+      prevMusicTrack({ autoplay: true });
+      this._syncMusicSettingsUI();
+    });
+    document.getElementById('btn-music-next')?.addEventListener('click', () => {
+      nextMusicTrack({ autoplay: true });
+      this._syncMusicSettingsUI();
+    });
     document.getElementById('chk-pref-show-costs')?.addEventListener('change', (e) => {
       this.userPrefs.showBuildCosts = e.target.checked;
       document.getElementById('game-build-bar')?.classList.toggle('hide-costs', !this.userPrefs.showBuildCosts);
@@ -9834,6 +10148,12 @@ export class GameController {
       this.userPrefs.borderColorMode = val;
       this._saveUserPrefs();
       this.app.setBorderColorMode?.(val);
+    });
+    document.getElementById('sel-pref-overview-style')?.addEventListener('change', (e) => {
+      const val = e.target.value === 'colored' ? 'colored' : 'icons';
+      this.userPrefs.overviewStyle = val;
+      this._saveUserPrefs();
+      this.app.setOverviewStyle?.(val);
     });
     document.getElementById('sel-pref-graphics-mode')?.addEventListener('change', (e) => {
       const val = ['balanced', 'power_saver', 'high'].includes(e.target.value) ? e.target.value : 'balanced';
@@ -10059,7 +10379,8 @@ export class GameController {
           }
           this.app.cardStage?.animateMonopolyTransfer(actorId, chosen[0], taken, this.state);
         }
-        playToneChime([587, 784], 0.15, 0.06);
+        if (mode === 'monopoly') playStealSound();
+        else playPayoutSound();
         return;
       }
       if (!this._isLocalHumanTurn()) return;
@@ -10278,6 +10599,11 @@ export class GameController {
     if (isOpen('modal-mp-disconnect')) {
       if (this.isSandboxDisconnectPreview) {
         this.isSandboxDisconnectPreview = false;
+    this._bgTimeouts = new Map();
+    this._bgTimeoutSeq = 0;
+    this._bgWorker = null;
+    this._bgWorkerUrl = null;
+    this._bgWorkerRunning = false;
         this.mpPendingDisconnects = [];
         document.getElementById('modal-mp-disconnect')?.classList.add('hidden');
       }
@@ -10342,6 +10668,27 @@ export class GameController {
     if (e.defaultPrevented || e.isComposing) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
 
+    if (e.key === 'MediaTrackNext') {
+      e.preventDefault();
+      nextMusicTrack({ autoplay: true });
+      return;
+    }
+    if (e.key === 'MediaTrackPrevious') {
+      e.preventDefault();
+      prevMusicTrack({ autoplay: true });
+      return;
+    }
+    if (e.key === 'MediaPlayPause') {
+      e.preventDefault();
+      setMusicEnabled(!getMusicState().enabled);
+      return;
+    }
+    if (e.key === 'MediaStop') {
+      e.preventDefault();
+      setMusicEnabled(false);
+      return;
+    }
+
     const target = e.target;
     const tag = target?.tagName?.toUpperCase?.() || '';
     const isTextInput =
@@ -10368,6 +10715,21 @@ export class GameController {
     if (isTextInput) return;
 
     const lowerKey = e.key.toLowerCase();
+    if (e.shiftKey && e.key === 'ArrowRight') {
+      e.preventDefault();
+      nextMusicTrack({ autoplay: true });
+      return;
+    }
+    if (e.shiftKey && e.key === 'ArrowLeft') {
+      e.preventDefault();
+      prevMusicTrack({ autoplay: true });
+      return;
+    }
+    if (!e.shiftKey && lowerKey === 'm') {
+      e.preventDefault();
+      setMusicEnabled(!getMusicState().enabled);
+      return;
+    }
     if (lowerKey === 'f') {
       e.preventDefault();
       this._toggleFullscreen();

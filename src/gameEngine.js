@@ -626,7 +626,11 @@ export function updateLongestRoadAward(state) {
   }
 
   const prevHolder = state.longestRoadPlayerId;
+  const prevLen = state.longestRoadLength || 0;
   if (maxLen < 5) {
+    if (prevHolder) {
+      addLog(state, `🛤️ ${state.players[prevHolder].name} verliert die Längste Handelsstraße.`, prevHolder, 'award');
+    }
     state.longestRoadPlayerId = null;
     state.longestRoadLength = 0;
     return;
@@ -635,6 +639,14 @@ export function updateLongestRoadAward(state) {
   const topPlayers = state.playerOrder.filter((pid) => lengths[pid] === maxLen);
   if (prevHolder && lengths[prevHolder] >= 5 && lengths[prevHolder] === maxLen) {
     // Bisheriger Inhaber behält Titel bei Gleichstand
+    if (prevLen > maxLen) {
+      addLog(
+        state,
+        `🛤️ ${state.players[prevHolder].name}s Handelsstraße wurde unterbrochen (noch ${maxLen}).`,
+        prevHolder,
+        'award'
+      );
+    }
     state.longestRoadLength = maxLen;
     return;
   }
@@ -648,6 +660,9 @@ export function updateLongestRoadAward(state) {
     }
   } else {
     // Alter Inhaber verlor durch gegnerische Unterbrechung und mind. zwei andere sind gleichauf >= 5
+    if (prevHolder) {
+      addLog(state, `🛤️ ${state.players[prevHolder].name} verliert die Längste Handelsstraße (Gleichstand nach Unterbrechung).`, prevHolder, 'award');
+    }
     state.longestRoadPlayerId = null;
     state.longestRoadLength = 0;
   }

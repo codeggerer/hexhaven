@@ -166,8 +166,10 @@ class InselbauerApp {
     this.showHarborLabels = false;
     this.borderColorMode = 'default';
     this.overviewMode = false;
+    this.overviewStyle = 'icons';
     this.overviewHighlight = null;
     this.overviewIconTextures = createOverviewIconTextures();
+    this._overviewColoredMats = new Map();
     this._overviewMutedTerrainMat = new THREE.MeshStandardMaterial({
       color: '#8f99a3',
       roughness: 0.62,
@@ -234,6 +236,7 @@ class InselbauerApp {
     this._rafId = null;
     this._renderHoldFrames = 2;
     this._isTabHidden = typeof document !== 'undefined' ? Boolean(document.hidden) : false;
+    this._lastStepPerfMs = typeof performance !== 'undefined' ? performance.now() : 0;
     this._harborSyncDirty = true;
     this._overviewSyncDirty = true;
     this._tooltipsDirty = false;
@@ -248,16 +251,12 @@ class InselbauerApp {
   initScene() {
     this.scene = new THREE.Scene();
 
-    this.camera = new THREE.PerspectiveCamera(
-      42,
-      window.innerWidth / window.innerHeight,
-      0.25,
-      900
-    );
+    const { w: initW, h: initH, aspect: initAspect } = this._getViewportSize();
+    this.camera = new THREE.PerspectiveCamera(42, initAspect, 0.25, 900);
     this.camera.position.set(0, 38, 42);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'default' });
-    this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+    this.renderer.setSize(initW, initH, false);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -364,11 +363,15 @@ class InselbauerApp {
     document.addEventListener('visibilitychange', () => {
       this._isTabHidden = Boolean(document.hidden);
       if (this._isTabHidden) {
+        this._lastStepPerfMs = performance.now();
         if (this._rafId !== null) {
           cancelAnimationFrame(this._rafId);
           this._rafId = null;
         }
+        this.gameController?._syncBackgroundHostTicker?.();
       } else {
+        this.gameController?._syncBackgroundHostTicker?.();
+        this.stepBackgroundAnimations();
         this.clock.getDelta();
         this.requestRender(2);
       }
@@ -390,6 +393,8 @@ class InselbauerApp {
           keepBadgesOnScreen: this.gameController?.userPrefs?.keepBadgesOnScreen ?? true,
           showSecretVpHint: this.gameController?.userPrefs?.showSecretVpHint ?? true,
         });
+        const { w: vpW, h: vpH } = this._getViewportSize();
+        this.cardStage.resize(vpW, vpH);
         this.cardStage.setActionBarRight(this.actionBarPos === 'right');
         this._applyBorderColorPreference();
         this.switchBoardMode('3-4', true);
@@ -436,7 +441,8 @@ class InselbauerApp {
     const mode = this.getModeData();
     const slot = mode.hexes[hexId];
     if (this.overviewMode && !this.overviewHighlight && slot) {
-      return new THREE.Vector3(slot.x, slot.y + 2.4, slot.z + 1.55);
+      const zOffset = this.overviewStyle === 'colored' ? 0 : 1.55;
+      return new THREE.Vector3(slot.x, slot.y + 2.4, slot.z + zOffset);
     }
     const tile = this.boardConfig.tiles[hexId];
     const anchor = this.assets.boardSlots.tokenAnchors[tile.resource];
@@ -877,14 +883,20 @@ class InselbauerApp {
     return { startScale: 0.001, startPos };
   }
 
+  _getViewportSize() {
+    const w = Math.max(1, this.container?.clientWidth || window.innerWidth || 1280);
+    const h = Math.max(1, this.container?.clientHeight || window.innerHeight || 720);
+    return { w, h, aspect: Math.max(0.25, w / h) };
+  }
+
   _getSafeScreenBounds({ previewStage = null } = {}) {
-    const vw = Math.max(320, window.innerWidth);
-    const vh = Math.max(320, window.innerHeight);
+    const { w: vw, h: vh } = this._getViewportSize();
+    const uiScale = this.gameController?._getUiScaleFactor?.() || 1;
 
     const banner = document.getElementById('phase-banner');
     const util = document.querySelector('.utility-controls');
     const inGame = Boolean(previewStage || (this.cardStage && this.cardStage.active));
-    let topPx = inGame ? 18 : 58;
+    let topPx = inGame ? Math.round(18 * uiScale) : Math.round(58 * uiScale);
     if (!previewStage && banner && !banner.classList.contains('hidden')) {
       const r = banner.getBoundingClientRect();
       if (r.height > 0) topPx = Math.max(topPx, r.bottom + 10);
@@ -902,9 +914,17 @@ class InselbauerApp {
     const isBarRight =
       this.actionBarPos === 'right' &&
       (previewStage ? true : gameBot && !gameBot.classList.contains('hidden'));
+    const barBottomReserve = Math.round((vw < 960 ? 185 : 178) * Math.max(0.85, Math.min(1.4, uiScale)));
+    const barRightReserve = vw < 960 ? 124 : 118;
     let bottomPx = showSandbox ? vh - 24 : vh - (vw < 960 ? 156 : 114);
     if (inGame) {
-      bottomPx = vh - (vw < 960 ? (isBarRight ? 128 : 185) : isBarRight ? 124 : 180);
+      bottomPx = vh - (isBarRight ? barRightReserve : barBottomReserve);
+      if (!previewStage && !isBarRight && gameBot && !gameBot.classList.contains('hidden')) {
+        const r = gameBot.getBoundingClientRect();
+        if (r.height > 0 && r.top > vh * 0.45) {
+          bottomPx = Math.min(bottomPx, r.top - 22);
+        }
+      }
     } else if (gameBot && !gameBot.classList.contains('hidden')) {
       if (isBarRight) {
         bottomPx = vh - 110;
@@ -915,7 +935,7 @@ class InselbauerApp {
     }
 
     topPx = Math.min(vh * 0.28, Math.max(16, topPx));
-    bottomPx = Math.max(topPx + 140, Math.min(vh - (showSandbox ? 24 : 54), bottomPx));
+    bottomPx = Math.max(topPx + Math.min(140, vh * 0.35), Math.min(vh - (showSandbox ? 24 : 54), bottomPx));
 
     let ndcCenterX = 0;
     let ndcHalfW = null;
@@ -939,6 +959,13 @@ class InselbauerApp {
         const ndcRight = (2 * rightPx) / vw - 1;
         ndcCenterX = (ndcLeft + ndcRight) * 0.5;
         ndcHalfW = (ndcRight - ndcLeft) * 0.5;
+      }
+    } else if (inGame && isBarRight && !previewStage && gameBot && !gameBot.classList.contains('hidden')) {
+      const r = gameBot.getBoundingClientRect();
+      if (r.width > 0 && vw < 1160) {
+        const safeRightPx = Math.max(vw * 0.62, r.left - 12);
+        const ndcRight = (2 * safeRightPx) / vw - 1;
+        ndcHalfW = Math.max(0.55, Math.min(0.92, ndcRight));
       }
     }
 
@@ -986,14 +1013,27 @@ class InselbauerApp {
       ...(stageRef ? stageRef.getStageCameraPoints() : []),
     ];
 
+    const { aspect } = this._getViewportSize();
+    const baseAspect = 1.6;
+    let targetFov = 42;
+    if (aspect < baseAspect) {
+      const targetTanH = Math.tan(THREE.MathUtils.degToRad(42 * 0.5)) * baseAspect;
+      const halfV = Math.atan(targetTanH / Math.max(0.65, aspect));
+      targetFov = Math.min(56, Math.max(42, THREE.MathUtils.radToDeg(halfV * 2)));
+    }
+    if (Math.abs(this.camera.fov - targetFov) > 0.05 || Math.abs(this.camera.aspect - aspect) > 0.001) {
+      this.camera.fov = targetFov;
+      this.camera.aspect = aspect;
+      this.camera.updateProjectionMatrix();
+    }
+
     const vFov = THREE.MathUtils.degToRad(this.camera.fov);
-    const aspect = Math.max(0.5, window.innerWidth / Math.max(1, window.innerHeight));
     const tanHalfV = Math.tan(vFov * 0.5);
     const tanHalfH = tanHalfV * aspect;
 
     const { ndcCenter, ndcHalfH, ndcCenterX, ndcHalfW, isBarRight } = this._getSafeScreenBounds({ previewStage });
     const targetHalfH = ndcHalfH * (isBarRight ? 0.98 : 0.94);
-    const maxAbsLimit = isBarRight ? 0.86 : 0.92;
+    const maxAbsLimit = isBarRight ? 0.88 : 0.92;
     const targetHalfW = ndcHalfW !== null ? ndcHalfW * 0.94 : maxAbsLimit;
     const elevSin = viewMode === 'top' ? 0.99999 : 0.75;
     const elevCos = viewMode === 'top' ? 0.0004 : 0.6614;
@@ -1001,7 +1041,7 @@ class InselbauerApp {
     let d = 100;
     let xShift = 0;
     let zShift = 2.0;
-    for (let it = 0; it < 14; it++) {
+    for (let it = 0; it < 18; it++) {
       let minX = Infinity;
       let maxX = -Infinity;
       let minY = Infinity;
@@ -1027,9 +1067,6 @@ class InselbauerApp {
       xShift += (curCenterX - ndcCenterX) * (d * tanHalfH);
       zShift += ((ndcCenter - curCenterY) * (d * tanHalfV)) / elevSin;
     }
-    if (viewMode === 'top') {
-      zShift += 4.2;
-    }
 
     this.camViewMode = viewMode;
     const endPos = new THREE.Vector3(xShift, 1.8 + d * elevSin, zShift + d * elevCos);
@@ -1053,6 +1090,7 @@ class InselbauerApp {
     this.camera.position.copy(endPos);
     this.controls.target.copy(endTarget);
     this.controls.update();
+    this.camera.updateMatrixWorld(true);
     this._programmaticCamMove = false;
     this.camMovedSinceReset = false;
     this._harborSyncDirty = true;
@@ -1150,6 +1188,7 @@ class InselbauerApp {
 
     if (badgeHostEl) badgeHostEl.innerHTML = '';
     const samplePieceGroup = new THREE.Group();
+    const { w: snapW, h: snapH } = this._getViewportSize();
     const previewStage = new CardStage({
       scene: this.scene,
       camera: this.camera,
@@ -1157,7 +1196,7 @@ class InselbauerApp {
       modeKey: this.modeKey,
       badgeLayerEl: badgeHostEl || null,
     });
-    previewStage.resize(window.innerWidth, window.innerHeight);
+    previewStage.resize(snapW, snapH);
     previewStage.setActionBarRight(this.actionBarPos === 'right');
     previewStage.setLocalPlayerId(sampleState.playerOrder[0] || 'rot');
     previewStage.setActive(true);
@@ -2167,6 +2206,15 @@ if (uRimActive > 0.5) {
     this.setOverviewMode(!this.overviewMode);
   }
 
+  setOverviewStyle(style) {
+    const next = style === 'colored' ? 'colored' : 'icons';
+    if (this.overviewStyle === next) return;
+    this.overviewStyle = next;
+    this._overviewSyncDirty = true;
+    this._applyOverviewMode();
+    this.requestRender(2);
+  }
+
   setOverviewMode(enabled, highlightFilter = undefined) {
     this.overviewMode = Boolean(enabled);
     if (highlightFilter !== undefined) {
@@ -2248,7 +2296,40 @@ if (uRimActive > 0.5) {
     });
   }
 
+  _getOverviewTerrainColors() {
+    return {
+      holz: getResourceDisplayHex('holz', '#1d6b3c'),
+      lehm: getResourceDisplayHex('lehm', '#b4431e'),
+      schaf: getResourceDisplayHex('schaf', '#6fc427'),
+      weizen: getResourceDisplayHex('weizen', '#eab308'),
+      erz: getResourceDisplayHex('erz', '#707b8a'),
+      wueste: getResourceDisplayHex('wueste', '#e4cd9e'),
+    };
+  }
+
+  _getOverviewResourceMat(resource) {
+    const key = resource || 'default';
+    if (!this._overviewColoredMats.has(key)) {
+      const colors = this._getOverviewTerrainColors();
+      const mat = new THREE.MeshStandardMaterial({
+        color: colors[key] || '#8f99a3',
+        roughness: 0.56,
+        metalness: 0.0,
+        transparent: true,
+        opacity: 0.48,
+        depthWrite: true,
+        side: THREE.FrontSide,
+      });
+      this._overviewColoredMats.set(key, mat);
+    }
+    return this._overviewColoredMats.get(key);
+  }
+
   _rebuildOverviewIcons() {
+    for (const mat of this._overviewColoredMats.values()) {
+      mat?.dispose?.();
+    }
+    this._overviewColoredMats.clear();
     while (this.overviewHexGroup.children.length > 0) {
       const child = this.overviewHexGroup.children[0];
       this.overviewHexGroup.remove(child);
@@ -2268,14 +2349,7 @@ if (uRimActive > 0.5) {
     const mode = this.getModeData();
     if (!mode?.hexes) return;
 
-    const tileSideColors = {
-      holz: getResourceDisplayHex('holz', '#1d6b3c'),
-      lehm: getResourceDisplayHex('lehm', '#8a3418'),
-      schaf: getResourceDisplayHex('schaf', '#4d8a1e'),
-      weizen: getResourceDisplayHex('weizen', '#b8860b'),
-      erz: getResourceDisplayHex('erz', '#525c6a'),
-      wueste: getResourceDisplayHex('wueste', '#E4CD9E'),
-    };
+    const tileSideColors = this._getOverviewTerrainColors();
 
     for (const tile of this.boardConfig.tiles) {
       const slot = mode.hexes[tile.hexId];
@@ -2285,6 +2359,7 @@ if (uRimActive > 0.5) {
       hexPlateGeo.rotateX(-Math.PI / 2);
       const hexPlate = new THREE.Mesh(hexPlateGeo, this._overviewMutedTerrainMat);
       hexPlate.userData.hexId = tile.hexId;
+      hexPlate.userData.resource = tile.resource;
       hexPlate.position.set(slot.x, slot.y + 2.4, slot.z);
       hexPlate.renderOrder = 1;
       this.overviewHexGroup.add(hexPlate);
@@ -2322,7 +2397,8 @@ if (uRimActive > 0.5) {
   _syncOverviewIconsVisibility() {
     if (!this.overviewIconGroup) return;
     this.overviewIconGroup.visible = Boolean(
-      !this.activeScaffoldPresetId &&
+      this.overviewStyle !== 'colored' &&
+        !this.activeScaffoldPresetId &&
         this.overviewMode &&
         !this.overviewHighlight &&
         !this.boardRevealAnim &&
@@ -2342,6 +2418,7 @@ if (uRimActive > 0.5) {
     if (this.overviewHexGroup) {
       this.overviewHexGroup.visible = active;
       if (active) {
+        const useColored = Boolean(this.overviewMode && !hl && this.overviewStyle === 'colored');
         for (const hexPlate of this.overviewHexGroup.children) {
           const hid = hexPlate.userData?.hexId;
           if (
@@ -2349,6 +2426,8 @@ if (uRimActive > 0.5) {
             (hl?.robberToHexId != null && hid === hl.robberToHexId)
           ) {
             hexPlate.material = this._overviewRobberHexMat;
+          } else if (useColored) {
+            hexPlate.material = this._getOverviewResourceMat(hexPlate.userData?.resource);
           } else {
             hexPlate.material = this._overviewMutedTerrainMat;
           }
@@ -3916,12 +3995,14 @@ if (uRimActive > 0.5) {
   }
 
   _syncViewportSize() {
-    const w = Math.max(1, this.container?.clientWidth || window.innerWidth);
-    const h = Math.max(1, this.container?.clientHeight || window.innerHeight);
-    this.camera.aspect = w / h;
+    const { w, h, aspect } = this._getViewportSize();
+    this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
-    if (this.cardStage) this.cardStage.resize(w, h);
+    if (this.cardStage) {
+      this.cardStage.resize(w, h);
+      this.cardStage.setActionBarRight(this.actionBarPos === 'right');
+    }
     this.gameController?._syncExpandedDiceScale?.();
     if (!this.camMovedSinceReset) {
       this.resetCamera(true, this.camViewMode);
@@ -3998,6 +4079,14 @@ if (uRimActive > 0.5) {
     canvas.addEventListener(
       'pointerdown',
       (e) => {
+        if (e.isPrimary === false) {
+          if (this._handDragControlsPaused || this.cardStage?.isHandDragging?.()) {
+            this._handDragControlsPaused = false;
+            if (this.controls) this.controls.enabled = true;
+            this.cardStage?.cancelHandDrag?.();
+          }
+          return;
+        }
         if (e.button === 0 && this.cardStage?.active && this.cardStage.handlePointerDown?.(e.clientX, e.clientY, canvas)) {
           this._handDragControlsPaused = true;
           if (this.controls) this.controls.enabled = false;
@@ -4060,7 +4149,8 @@ if (uRimActive > 0.5) {
       if (!this.pointerDownPos) return;
       const dist = Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y);
       this.pointerDownPos = null;
-      if (dist < 6) {
+      const tapThresh = e.pointerType === 'touch' ? 14 : 6;
+      if (dist < tapThresh) {
         this.handleBoardClick(e.clientX, e.clientY);
       }
     });
@@ -4174,50 +4264,7 @@ if (uRimActive > 0.5) {
     }
   }
 
-  animate() {
-    this._rafId = null;
-    if (this._isTabHidden) return;
-    const dt = Math.min(this.clock.getDelta(), 0.05);
-    const elapsed = this.clock.elapsedTime;
-
-    if (this.pendingPointer && !this.pointerDownPos) {
-      const { x, y } = this.pendingPointer;
-      this.pendingPointer = null;
-      this.updateHover(x, y);
-      this._tooltipsDirty = true;
-    }
-
-    this._prevCamPos.copy(this.camera.position);
-    this._prevCamTarget.copy(this.controls.target);
-
-    if (this.camLerpAnim) {
-      const ca = this.camLerpAnim;
-      if (ca.delay > 0) {
-        ca.delay -= dt;
-        this.controls.update();
-      } else {
-        ca.elapsed += dt;
-        const t = Math.min(1, ca.elapsed / ca.duration);
-        const ease = easeInOutCubic(t);
-        this._programmaticCamMove = true;
-        this.camera.position.lerpVectors(ca.startPos, ca.endPos, ease);
-        this.controls.target.lerpVectors(ca.startTarget, ca.endTarget, ease);
-        if (t >= 1) {
-          this.camera.position.copy(ca.endPos);
-          this.controls.target.copy(ca.endTarget);
-          this.camLerpAnim = null;
-        }
-        this.controls.update();
-        this._programmaticCamMove = false;
-      }
-    } else {
-      this.controls.update();
-    }
-    this.clampCameraTarget();
-    const camMoved =
-      this._prevCamPos.distanceToSquared(this.camera.position) > 1e-8 ||
-      this._prevCamTarget.distanceToSquared(this.controls.target) > 1e-8;
-    if (this.env) this.env.update(dt);
+  _stepSceneAnimations(dt, vpW, vpH) {
     if (this.boardRevealAnim) {
       const br = this.boardRevealAnim;
       if (br.skipFirstDelta) {
@@ -4321,20 +4368,6 @@ if (uRimActive > 0.5) {
         if (this.hexExitAnims.length === 0) this.exitGroup.clear();
         this.markShadowDirty();
       }
-    }
-
-    // Gentle pulse on build indicators
-    if (this.indicatorMeshes.length > 0) {
-      const pulse = 0.5 + 0.25 * Math.sin(elapsed * 4.2);
-      for (const m of this.indicatorMeshes) {
-        m.material.opacity = pulse;
-      }
-    }
-
-    // Pronounced elevated hover bounce for solid preview pieces
-    if (this.currentGhost) {
-      const bob = 0.95 + 0.36 * (0.5 + 0.5 * Math.sin(elapsed * 5.6));
-      this.currentGhost.position.y = this.ghostBaseY + bob;
     }
 
     // Staggered fly-in animation for terrain hexes (+ attached ? chip / robber)
@@ -4444,7 +4477,125 @@ if (uRimActive > 0.5) {
         playRobberThud();
         this.markShadowDirty();
       }
-    } else if (
+    }
+
+    if (this.cardStage && this.cardStage.active) {
+      this.cardStage.update(dt, vpW, vpH);
+    }
+  }
+
+  stepBackgroundAnimations() {
+    const now = performance.now();
+    const prev = this._lastStepPerfMs || now;
+    this._lastStepPerfMs = now;
+    const hasAnim = Boolean(
+      this.camLerpAnim ||
+        this.boardRevealAnim ||
+        this.layoutMorphAnim ||
+        this.hexExitAnims.length > 0 ||
+        this.meshExitAnims.length > 0 ||
+        this.hexIntroAnims.length > 0 ||
+        this.dropAnims.length > 0 ||
+        this.robberAnim ||
+        (this.cardStage && this.cardStage.active && this.cardStage.isAnimationBusy())
+    );
+    if (!hasAnim) return;
+
+    const { w: vpW, h: vpH } = this._getViewportSize();
+    let rem = Math.min(1.5, Math.max(0.016, (now - prev) / 1000));
+    let guard = 30;
+    while (rem > 0.001 && guard-- > 0) {
+      const stepDt = Math.min(0.05, rem);
+      rem -= stepDt;
+      if (this.camLerpAnim) {
+        const ca = this.camLerpAnim;
+        if (ca.delay > 0) {
+          ca.delay -= stepDt;
+        } else {
+          ca.elapsed += stepDt;
+          const t = Math.min(1, ca.elapsed / ca.duration);
+          const ease = easeInOutCubic(t);
+          this._programmaticCamMove = true;
+          this.camera.position.lerpVectors(ca.startPos, ca.endPos, ease);
+          this.controls.target.lerpVectors(ca.startTarget, ca.endTarget, ease);
+          if (t >= 1) {
+            this.camera.position.copy(ca.endPos);
+            this.controls.target.copy(ca.endTarget);
+            this.camLerpAnim = null;
+          }
+          this.controls.update();
+          this._programmaticCamMove = false;
+        }
+      }
+      this._stepSceneAnimations(stepDt, vpW, vpH);
+    }
+  }
+
+  animate() {
+    this._rafId = null;
+    if (this._isTabHidden) return;
+    this._lastStepPerfMs = performance.now();
+    const dt = Math.min(this.clock.getDelta(), 0.05);
+    const elapsed = this.clock.elapsedTime;
+    const { w: vpW, h: vpH } = this._getViewportSize();
+
+    if (this.pendingPointer && !this.pointerDownPos) {
+      const { x, y } = this.pendingPointer;
+      this.pendingPointer = null;
+      this.updateHover(x, y);
+      this._tooltipsDirty = true;
+    }
+
+    this._prevCamPos.copy(this.camera.position);
+    this._prevCamTarget.copy(this.controls.target);
+
+    if (this.camLerpAnim) {
+      const ca = this.camLerpAnim;
+      if (ca.delay > 0) {
+        ca.delay -= dt;
+        this.controls.update();
+      } else {
+        ca.elapsed += dt;
+        const t = Math.min(1, ca.elapsed / ca.duration);
+        const ease = easeInOutCubic(t);
+        this._programmaticCamMove = true;
+        this.camera.position.lerpVectors(ca.startPos, ca.endPos, ease);
+        this.controls.target.lerpVectors(ca.startTarget, ca.endTarget, ease);
+        if (t >= 1) {
+          this.camera.position.copy(ca.endPos);
+          this.controls.target.copy(ca.endTarget);
+          this.camLerpAnim = null;
+        }
+        this.controls.update();
+        this._programmaticCamMove = false;
+      }
+    } else {
+      this.controls.update();
+    }
+    this.clampCameraTarget();
+    const camMoved =
+      this._prevCamPos.distanceToSquared(this.camera.position) > 1e-8 ||
+      this._prevCamTarget.distanceToSquared(this.controls.target) > 1e-8;
+    if (this.env) this.env.update(dt);
+
+    this._stepSceneAnimations(dt, vpW, vpH);
+
+    // Gentle pulse on build indicators
+    if (this.indicatorMeshes.length > 0) {
+      const pulse = 0.5 + 0.25 * Math.sin(elapsed * 4.2);
+      for (const m of this.indicatorMeshes) {
+        m.material.opacity = pulse;
+      }
+    }
+
+    // Pronounced elevated hover bounce for solid preview pieces
+    if (this.currentGhost) {
+      const bob = 0.95 + 0.36 * (0.5 + 0.5 * Math.sin(elapsed * 5.6));
+      this.currentGhost.position.y = this.ghostBaseY + bob;
+    }
+
+    if (
+      !this.robberAnim &&
       this.robberMesh &&
       this.robberMesh.visible &&
       this.boardConfig &&
@@ -4469,10 +4620,6 @@ if (uRimActive > 0.5) {
           this.markShadowDirty();
         }
       }
-    }
-
-    if (this.cardStage && this.cardStage.active) {
-      this.cardStage.update(dt, window.innerWidth, window.innerHeight);
     }
     if (camMoved || this._tooltipsDirty) {
       this._tooltipsDirty = false;

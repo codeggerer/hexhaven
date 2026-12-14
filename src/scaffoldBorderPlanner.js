@@ -31,19 +31,19 @@ function buildHarborPool(totalSlots, presetId, rng) {
   if (totalSlots <= 0) return [];
   const pid = String(presetId || '');
 
-  // Authentic official Catan harbor distributions
+  // Standard 3-4 player harbor distributions
   if (pid === 'basis_34' || totalSlots <= 18) {
     const count = Math.min(totalSlots, 9);
     const pool = ['Haven', 'Haven', 'Haven', 'Haven', ...RESOURCE_HARBOR_KINDS];
     return pool.slice(0, count);
   }
   if (pid === 'basis_56' || (totalSlots === 22 && !pid.startsWith('sf_'))) {
-    // Official Catan 5-6 Extension: 5x 3:1 + 5 unique 2:1 + 1 extra Sheep 2:1 = 11 harbors
+    // Standard 5-6 player expanded harbor distribution: 5x 3:1 + 5 unique 2:1 + 1 extra Sheep 2:1 = 11 harbors
     const pool = ['Haven', 'Haven', 'Haven', 'Haven', 'Haven', ...RESOURCE_HARBOR_KINDS, 'SheepHaven'];
     return pool.slice(0, Math.min(totalSlots, pool.length));
   }
 
-  // Scaled authentic pool for Seefahrer / E&P / Custom boards (~50% perimeter coverage, ~4/9 generic ratio)
+  // Scaled harbor pool for larger sea/archipelago & custom boards (~50% perimeter coverage, ~4/9 generic ratio)
   const targetCount = Math.min(totalSlots, Math.max(9, Math.round(totalSlots * 0.5)));
   const genericCount = Math.min(targetCount, Math.max(4, Math.round(targetCount * (4 / 9))));
   const resourceCount = Math.max(0, targetCount - genericCount);

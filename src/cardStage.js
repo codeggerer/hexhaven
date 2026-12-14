@@ -120,9 +120,12 @@ export class CardStage {
 
     // Secondary overlay 3D scene for closer, crisper upright bottom hand fan + card inspect showcase
     this.handScene = new THREE.Scene();
-    this.handCamera = new THREE.PerspectiveCamera(34, window.innerWidth / Math.max(1, window.innerHeight), 0.2, 160);
+    const initW = Math.max(1, window.innerWidth || 1280);
+    const initH = Math.max(1, window.innerHeight || 720);
+    this.handCamera = new THREE.PerspectiveCamera(34, initW / initH, 0.2, 160);
     this.handCamera.position.set(0, 11.4, 21.8);
     this.handCamera.lookAt(0, 0.7, 2.2);
+    this._applyHandCameraProjection(initW, initH);
     this._setupHandLights();
 
     this.handFanGroup = new THREE.Group();
@@ -186,6 +189,7 @@ export class CardStage {
     this.trayRefills = [];
     this.pendingResArrivals = new Map(); // pid -> { res -> count }
     this.pendingResDepartures = new Map(); // pid -> { res -> count } (kept visible until outgoing card launches)
+    this._activeMonopolyHoldKey = null;
     this.pendingDevArrivals = new Map(); // pid -> count
     this.pendingBankHold = {}; // res -> count held in tray until delayed payout launch
     this.pendingDevDeckReturnHold = 0; // played progress card returning to bottom of devDeck
@@ -228,9 +232,22 @@ export class CardStage {
     this.handScene.add(fill);
   }
 
-  resize(width, height) {
-    this.handCamera.aspect = width / Math.max(1, height);
+  _applyHandCameraProjection(width, height) {
+    const aspect = Math.max(0.25, width / Math.max(1, height));
+    const baseAspect = 1.45;
+    let fov = 34;
+    if (aspect < baseAspect) {
+      const targetTanH = Math.tan(THREE.MathUtils.degToRad(34 * 0.5)) * baseAspect;
+      const halfV = Math.atan(targetTanH / Math.max(0.55, aspect));
+      fov = Math.min(54, Math.max(34, THREE.MathUtils.radToDeg(halfV * 2)));
+    }
+    this.handCamera.fov = fov;
+    this.handCamera.aspect = aspect;
     this.handCamera.updateProjectionMatrix();
+  }
+
+  resize(width, height) {
+    this._applyHandCameraProjection(width, height);
     if (this.active && this._lastStateRef) {
       this._layoutHumanBottomHand(this._lastStateRef, this._lastStateRef.players[this.displayedHumanId]);
     }
@@ -314,6 +331,7 @@ export class CardStage {
     this.trayRefills = [];
     this.pendingResArrivals.clear();
     this.pendingResDepartures.clear();
+    this._activeMonopolyHoldKey = null;
     this.pendingDevArrivals.clear();
     this.pendingBankHold = {};
     this.pendingDevDeckReturnHold = 0;
@@ -355,6 +373,7 @@ export class CardStage {
     this.trayRefills = [];
     this.pendingResArrivals.clear();
     this.pendingResDepartures.clear();
+    this._activeMonopolyHoldKey = null;
     this.pendingDevArrivals.clear();
     this.pendingBankHold = {};
     this.pendingDevDeckReturnHold = 0;
@@ -366,6 +385,18 @@ export class CardStage {
     this.incomingGaps.clear();
     this._viewerIncomingKnightPose = null;
     this._notifyNeedsRender();
+  }
+
+  _getKnightFanMetrics(count, baseStepX, maxSpanX = Infinity) {
+    const n = Math.max(1, count);
+    let stepX = n <= 4 ? baseStepX : Math.max(0.58, baseStepX * Math.pow(4 / n, 0.55));
+    if (n > 1 && Number.isFinite(maxSpanX)) {
+      stepX = Math.min(stepX, Math.max(0.42, maxSpanX / (n - 1)));
+    }
+    const stepY = 0.41;
+    const stepZ = n <= 5 ? 0.28 : Math.max(0.14, 1.4 / (n - 1));
+    const rotStep = n <= 4 ? -0.07 : Math.max(-0.07, -0.28 / (n - 1));
+    return { stepX, stepY, stepZ, rotStep };
   }
 
   _ensureBadgeLayer() {
@@ -1017,8 +1048,9 @@ export class CardStage {
     const heldKnights = this.pendingKnightHold.get(player.id) || 0;
     const incomingK = this.incomingKnightTarget.get(player.id) || 0;
     const settledKnights = Math.max(0, (player.knightsPlayed || 0) - heldKnights);
-    const showK = settledKnights > 0 && this.assets.getDevCardTemplate('knight', true) ? Math.min(settledKnights, 4) : 0;
-    const layoutK = Math.min(4, settledKnights + incomingK);
+    const knightTmpl = this.assets.getDevCardTemplate('knight', true);
+    const showK = settledKnights > 0 && knightTmpl ? settledKnights : 0;
+    const layoutK = settledKnights + incomingK;
 
     const roadHolderId = this.awardHolderOverrides.has('longestRoad')
       ? this.awardHolderOverrides.get('longestRoad')
@@ -1060,10 +1092,14 @@ export class CardStage {
     const awardW = 4.48;
     const gapX = 1.15;
     const devTmpl = this.assets.getResourceCardTemplate('ereigniskarte', true);
-    const knightTmpl = this.assets.getDevCardTemplate('knight', true);
 
     // 1. Persistent opponent Dev cards ('!') smoothly glide sideways to reserve space for incoming draws/awards!
-    const knightStepX = 1.18;
+    const {
+      stepX: knightStepX,
+      stepY: knightStepY,
+      stepZ: knightStepZ,
+      rotStep: knightRotStep,
+    } = this._getKnightFanMetrics(Math.max(1, layoutK), 1.18);
     const newlyCreatedDevs = new Set();
     while (st.devItems.length < visibleDevs) {
       const devCardObj = player.devCards?.[st.devItems.length];
@@ -1109,9 +1145,6 @@ export class CardStage {
     }
 
     // Played open Knights (fanned cleanly with > 0.40 stud Y-clearance so 0.392-tall thick cards never intersect)
-    const knightStepY = 0.41;
-    const knightStepZ = 0.28;
-    const knightRotStep = -0.07;
     while (st.knightItems.length < showK) {
       const k = st.knightItems.length;
       const km = this.assets.cloneCard(knightTmpl, true);
@@ -1139,14 +1172,14 @@ export class CardStage {
           )
         : null;
     if (layoutK > 0) {
-      const nextKIdx = Math.min(3, settledKnights);
+      const nextKIdx = settledKnights;
       st.incomingKnightLocalPos = new THREE.Vector3(
         curLeft + cardW * 0.5 + nextKIdx * knightStepX,
         0.03 + nextKIdx * knightStepY,
         nextKIdx * knightStepZ
       );
-      st.incomingKnightRotY = -0.06 * nextKIdx;
-      curLeft += cardW + (layoutK - 1) * 1.1 + gapX;
+      st.incomingKnightRotY = knightRotStep * nextKIdx;
+      curLeft += cardW + (layoutK - 1) * knightStepX + gapX;
     } else {
       st.incomingKnightLocalPos = null;
       st.incomingKnightRotY = 0;
@@ -1262,9 +1295,11 @@ export class CardStage {
     this.handFanPlane.updateMatrixWorld(true);
     const modeFactor = this.modeKey === '5-6' ? 1.28 : 1.0;
     const aspect = this.handCamera.aspect || 16 / 9;
-    const refHalfWidth = 22.5 * modeFactor * aspect;
-    const screenHalfWorldX = Math.max(22 * modeFactor, 0.92 * refHalfWidth);
-    const fanProjectionWidth = 19.0 * modeFactor * aspect;
+    const tanV = Math.tan(THREE.MathUtils.degToRad(this.handCamera.fov * 0.5));
+    const fovRatio = tanV / Math.tan(THREE.MathUtils.degToRad(17));
+    const refHalfWidth = 22.5 * modeFactor * aspect * fovRatio;
+    const screenHalfWorldX = Math.max(13 * modeFactor, 0.92 * refHalfWidth);
+    const fanProjectionWidth = 19.0 * modeFactor * aspect * fovRatio;
     let fanHalfWorldX = 9.0 * modeFactor;
     if (totalSlots > 0) {
       const outerPose = this._computeHumanCardSlotPose(totalSlots - 1, totalSlots, cardScale);
@@ -1275,8 +1310,9 @@ export class CardStage {
       const fanNdc = outerEdgeLocal.project(this.handCamera);
       fanHalfWorldX = Math.max(6.0 * modeFactor, Math.abs(fanNdc.x) * fanProjectionWidth);
     }
+    const maxSafeEdge = Math.max(11.0 * modeFactor, screenHalfWorldX - 5.8 * modeFactor);
     return {
-      safeEdgeX: Math.max(15.5 * modeFactor, fanHalfWorldX + 2.0 * modeFactor),
+      safeEdgeX: Math.min(maxSafeEdge, Math.max(14.5 * modeFactor, fanHalfWorldX + 2.0 * modeFactor)),
       screenHalfWorldX,
     };
   }
@@ -1408,6 +1444,7 @@ export class CardStage {
     };
 
     // Reconcile persistent viewer dev meshes by cardId so existing cards smoothly glide aside to make room!
+    const revealDevs = state.phase === 'gameover' || Boolean(this.revealAllDevs);
     const prevById = new Map(this.viewerDevMeshes.map((it) => [it.card.id, it]));
     const nextViewerDevs = [];
     const tmplBack = this.assets.getResourceCardTemplate('ereigniskarte', true);
@@ -1415,15 +1452,22 @@ export class CardStage {
     unplayedDevs.forEach((card, idx) => {
       const slotPos = getDevSlotCoords(idx, Math.max(1, totalDevSlots));
       this._viewerDevSlotMap.set(card.id, slotPos.clone());
+      const wantRevealed = Boolean(revealDevs && card?.type && card.type !== 'hidden');
       let item = prevById.get(card.id);
+      if (item && item.revealed !== wantRevealed) {
+        this.viewerTableGroup.remove(item.mesh);
+        prevById.delete(card.id);
+        item = null;
+      }
       if (!item) {
-        if (!tmplBack) return;
-        const dm = this.assets.cloneCard(tmplBack, true);
+        const tmpl = wantRevealed ? this.assets.getDevCardTemplate(card.type, true) || tmplBack : tmplBack;
+        if (!tmpl) return;
+        const dm = this.assets.cloneCard(tmpl, true);
         dm.scale.setScalar(tableScale);
         dm.position.copy(slotPos);
         dm.userData = { clickKind: 'handDev', cardId: card.id, devType: card.type };
         this.viewerTableGroup.add(dm);
-        item = { mesh: dm, card, basePos: slotPos.clone(), targetPos: slotPos.clone(), hover: 0 };
+        item = { mesh: dm, card, revealed: wantRevealed, basePos: slotPos.clone(), targetPos: slotPos.clone(), hover: 0 };
       } else {
         prevById.delete(card.id);
         item.card = card;
@@ -1451,16 +1495,43 @@ export class CardStage {
     }
     this.viewerPropsGroup.clear();
 
+    const viewerRoadHolderId = this.awardHolderOverrides.has('longestRoad')
+      ? this.awardHolderOverrides.get('longestRoad')
+      : state.longestRoadPlayerId;
+    const viewerArmyHolderId = this.awardHolderOverrides.has('largestArmy')
+      ? this.awardHolderOverrides.get('largestArmy')
+      : state.largestArmyPlayerId;
+    const awardsHeld = [];
+    if (viewerArmyHolderId === player.id && !this.pendingAwardIds.has('largestArmy')) awardsHeld.push('largestArmy');
+    if (viewerRoadHolderId === player.id && !this.pendingAwardIds.has('longestRoad')) awardsHeld.push('longestRoad');
+    const layoutViewerAwards = [];
+    for (const awType of ['largestArmy', 'longestRoad']) {
+      if (awardsHeld.includes(awType) || this.incomingAwardTargets.get(awType) === player.id) {
+        layoutViewerAwards.push(awType);
+      }
+    }
+
     this._viewerKnightAnchorWorld = null;
     this._viewerKnightTopMesh = null;
     const heldViewerKnights = this.pendingKnightHold.get(player.id) || 0;
     const settledViewerKnights = Math.max(0, (player.knightsPlayed || 0) - heldViewerKnights);
-    const knightStepX = 1.12;
-    const knightStepY = 0.41;
-    const knightStepZ = 0.28;
-    const knightRotStep = -0.07;
+    const layoutViewerKnights = settledViewerKnights + (this.incomingKnightTarget.get(player.id) || 0);
     const knightStartX = safeEdgeX;
-    const nextViewerKIdx = Math.min(3, settledViewerKnights);
+    const awardStepX = 5.28;
+    const maxKnightSpanX =
+      layoutViewerAwards.length > 0
+        ? Math.max(
+            3.36,
+            screenHalfWorldX - knightStartX - (1.68 + 0.9 + 2.24) - (layoutViewerAwards.length - 1) * awardStepX - 2.35
+          )
+        : Math.max(3.36, screenHalfWorldX - knightStartX - 2.1);
+    const {
+      stepX: knightStepX,
+      stepY: knightStepY,
+      stepZ: knightStepZ,
+      rotStep: knightRotStep,
+    } = this._getKnightFanMetrics(Math.max(1, layoutViewerKnights), 1.12, maxKnightSpanX);
+    const nextViewerKIdx = settledViewerKnights;
     this._viewerIncomingKnightPose = {
       pos: new THREE.Vector3(
         knightStartX + nextViewerKIdx * knightStepX,
@@ -1472,7 +1543,7 @@ export class CardStage {
     if (settledViewerKnights > 0) {
       const kTmpl = this.assets.getDevCardTemplate('knight', true);
       if (kTmpl) {
-        const showN = Math.min(settledViewerKnights, 4);
+        const showN = settledViewerKnights;
         for (let i = 0; i < showN; i++) {
           const km = this.assets.cloneCard(kTmpl, true);
           km.scale.setScalar(tableScale);
@@ -1495,21 +1566,6 @@ export class CardStage {
     }
 
     // Held 8x12 Special Award cards lying flat on the ocean floor to the front-right of you
-    const viewerRoadHolderId = this.awardHolderOverrides.has('longestRoad')
-      ? this.awardHolderOverrides.get('longestRoad')
-      : state.longestRoadPlayerId;
-    const viewerArmyHolderId = this.awardHolderOverrides.has('largestArmy')
-      ? this.awardHolderOverrides.get('largestArmy')
-      : state.largestArmyPlayerId;
-    const awardsHeld = [];
-    if (viewerArmyHolderId === player.id && !this.pendingAwardIds.has('largestArmy')) awardsHeld.push('largestArmy');
-    if (viewerRoadHolderId === player.id && !this.pendingAwardIds.has('longestRoad')) awardsHeld.push('longestRoad');
-    const layoutViewerAwards = [];
-    for (const awType of ['largestArmy', 'longestRoad']) {
-      if (awardsHeld.includes(awType) || this.incomingAwardTargets.get(awType) === player.id) {
-        layoutViewerAwards.push(awType);
-      }
-    }
     if (!this.viewerAwardsGroup) {
       this.viewerAwardsGroup = new THREE.Group();
       this.viewerTableGroup.add(this.viewerAwardsGroup);
@@ -1521,12 +1577,10 @@ export class CardStage {
     const existingAwByType = new Map((this._viewerAwardItems || []).map((it) => [it.awardType, it]));
     const nextViewerAwItems = [];
     this._viewerAwardMeshes.clear();
-    const layoutViewerKnights = Math.min(4, settledViewerKnights + (this.incomingKnightTarget.get(player.id) || 0));
     const awardStartX =
       layoutViewerKnights > 0
         ? knightStartX + (layoutViewerKnights - 1) * knightStepX + 1.68 + 0.9 + 2.24
         : safeEdgeX + 0.56;
-    const awardStepX = 5.28;
     this._viewerAwardAnchorWorld = new THREE.Vector3(awardStartX + awardsHeld.length * awardStepX, 0.16, viewerTableZ - 0.4);
     layoutViewerAwards.forEach((awType, i) => {
       const pos = new THREE.Vector3(awardStartX + i * awardStepX, 0.16, viewerTableZ - 0.4);
@@ -1841,6 +1895,26 @@ export class CardStage {
         this._addPendingDeparture(toId, r, getAmt);
         this._addPendingArrival(fromId, 'resource', r, getAmt);
       }
+    }
+  }
+
+  /**
+   * Reserves monopoly resource transfers visually before announcement / staggered launch,
+   * so victims do not lose cards from their hand fans prematurely. Idempotent per play.
+   */
+  holdPendingMonopoly(thiefId, resourceKey, takenByVictim) {
+    if (!this.active || !thiefId || !resourceKey || !takenByVictim) return;
+    const holdKey = `${thiefId}:${resourceKey}`;
+    if (this._activeMonopolyHoldKey === holdKey) return;
+    let total = 0;
+    for (const [victimId, amt] of Object.entries(takenByVictim)) {
+      if (!(amt > 0) || !victimId) continue;
+      this._addPendingDeparture(victimId, resourceKey, amt);
+      this._addPendingArrival(thiefId, 'resource', resourceKey, amt);
+      total += amt;
+    }
+    if (total > 0) {
+      this._activeMonopolyHoldKey = holdKey;
     }
   }
 
@@ -2473,6 +2547,9 @@ export class CardStage {
 
   animateMonopolyTransfer(thiefId, resourceKey, takenByVictim, state) {
     if (!this.active || !takenByVictim) return;
+    this.holdPendingMonopoly(thiefId, resourceKey, takenByVictim);
+    this._activeMonopolyHoldKey = null;
+    this.syncState(state);
     const viewerStartByRes =
       thiefId !== this.displayedHumanId && (takenByVictim[this.displayedHumanId] || 0) > 0
         ? this._captureViewerHandStartPoses()
@@ -2499,6 +2576,8 @@ export class CardStage {
             cardKey: resourceKey,
             delay: entryDelay,
             duration: hoverInSec + holdSec + flySec,
+            alreadyReservedPending: true,
+            releaseDepartureOnLaunch: true,
             customStartPos: slotPose?.startPos || null,
             customStartRot: slotPose?.rot || null,
             customStartScale: slotPose?.scale || null,
@@ -2527,6 +2606,8 @@ export class CardStage {
             cardKey: resourceKey,
             delay: oppStagger,
             duration: 0.72,
+            alreadyReservedPending: true,
+            releaseDepartureOnLaunch: true,
             batchId,
             onArrive: () => {
               if (this.onCardSound) this.onCardSound('arrive');
