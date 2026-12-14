@@ -1,0 +1,2024 @@
+{
+  "version": 1797206288,
+  "scale": 0.05,
+  "strips": {
+    "34": {
+      "model": "assets/models/scaffolding/34.glb",
+      "leftCount": 4,
+      "rightCount": 5,
+      "nextOffset": [
+        9.00049,
+        0.0,
+        0.00924
+      ],
+      "hexSlots": [
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -15.5994
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -5.1961
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 5.2071
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 15.6292
+        }
+      ],
+      "bounds": {
+        "minX": -2.505,
+        "maxX": 5.007,
+        "minZ": -20.836,
+        "maxZ": 20.831
+      }
+    },
+    "3E": {
+      "model": "assets/models/scaffolding/3E.glb",
+      "leftCount": 4,
+      "rightCount": 3,
+      "nextOffset": [
+        8.99658,
+        0.0,
+        -0.02448
+      ],
+      "hexSlots": [],
+      "bounds": {
+        "minX": -18.215,
+        "maxX": 8.189,
+        "minZ": -31.572,
+        "maxZ": 31.581
+      },
+      "wingConnectors": {
+        "north": {
+          "x": -17.2161,
+          "y": 0.0,
+          "z": -31.5718,
+          "rotY": 2.617994,
+          "side": "right"
+        },
+        "south": {
+          "x": -17.2142,
+          "y": 0.0,
+          "z": 31.5812,
+          "rotY": -2.617994,
+          "side": "left"
+        }
+      },
+      "harborAnchors": [
+        {
+          "x": -12.394,
+          "y": 2.4,
+          "z": -25.3237,
+          "inwardX": -0.499973,
+          "inwardZ": 0.866041,
+          "edge": "north"
+        },
+        {
+          "x": -3.3871,
+          "y": 2.4,
+          "z": -20.1241,
+          "inwardX": -0.499971,
+          "inwardZ": 0.866042,
+          "edge": "north"
+        },
+        {
+          "x": 5.1884,
+          "y": 2.4,
+          "z": -5.2556,
+          "inwardX": -1.0,
+          "inwardZ": 2.5e-05,
+          "edge": "straight"
+        },
+        {
+          "x": 5.1887,
+          "y": 2.4,
+          "z": 5.1447,
+          "inwardX": -1.0,
+          "inwardZ": 2.8e-05,
+          "edge": "straight"
+        },
+        {
+          "x": -3.3854,
+          "y": 2.4,
+          "z": 20.1333,
+          "inwardX": -0.500007,
+          "inwardZ": -0.866022,
+          "edge": "south"
+        },
+        {
+          "x": -12.3919,
+          "y": 2.4,
+          "z": 25.3333,
+          "inwardX": -0.500013,
+          "inwardZ": -0.866018,
+          "edge": "south"
+        }
+      ],
+      "cornerSlots": [
+        {
+          "edge": "north",
+          "x": 2.7906,
+          "y": 0.0,
+          "z": -13.8059,
+          "rotY": 2.094395
+        },
+        {
+          "edge": "south",
+          "x": 2.8123,
+          "y": 0.0,
+          "z": 13.6808,
+          "rotY": 1.047198
+        }
+      ]
+    },
+    "43": {
+      "model": "assets/models/scaffolding/43.glb",
+      "leftCount": 5,
+      "rightCount": 4,
+      "nextOffset": [
+        9.00057,
+        0.0,
+        -0.00922
+      ],
+      "hexSlots": [
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -10.4125
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -0.0092
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 10.3941
+        }
+      ],
+      "bounds": {
+        "minX": -2.497,
+        "maxX": 5.02,
+        "minZ": -20.829,
+        "maxZ": 20.822
+      }
+    },
+    "45": {
+      "model": "assets/models/scaffolding/45.glb",
+      "leftCount": 5,
+      "rightCount": 6,
+      "nextOffset": [
+        8.99826,
+        0.0,
+        0.01806
+      ],
+      "hexSlots": [
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -20.7821
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -10.3788
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 0.0054
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 10.4086
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 20.8308
+        }
+      ],
+      "bounds": {
+        "minX": -2.506,
+        "maxX": 5.018,
+        "minZ": -26.025,
+        "maxZ": 26.033
+      }
+    },
+    "4E": {
+      "model": "assets/models/scaffolding/4E.glb",
+      "leftCount": 5,
+      "rightCount": 4,
+      "nextOffset": [
+        9.00057,
+        0.0,
+        -0.00922
+      ],
+      "hexSlots": [],
+      "bounds": {
+        "minX": -18.21,
+        "maxX": 8.192,
+        "minZ": -36.757,
+        "maxZ": 36.817
+      },
+      "wingConnectors": {
+        "north": {
+          "x": -17.2064,
+          "y": 0.0,
+          "z": -36.7566,
+          "rotY": 2.617994,
+          "side": "right"
+        },
+        "south": {
+          "x": -17.2103,
+          "y": 0.0,
+          "z": 36.817,
+          "rotY": -2.617994,
+          "side": "left"
+        }
+      },
+      "harborAnchors": [
+        {
+          "x": -12.3842,
+          "y": 2.4,
+          "z": -30.5086,
+          "inwardX": -0.499974,
+          "inwardZ": 0.866041,
+          "edge": "north"
+        },
+        {
+          "x": -3.3774,
+          "y": 2.4,
+          "z": -25.3089,
+          "inwardX": -0.499972,
+          "inwardZ": 0.866042,
+          "edge": "north"
+        },
+        {
+          "x": 5.1898,
+          "y": 2.4,
+          "z": -10.4197,
+          "inwardX": -1.0,
+          "inwardZ": 1.7e-05,
+          "edge": "straight"
+        },
+        {
+          "x": 5.1906,
+          "y": 2.4,
+          "z": -0.0201,
+          "inwardX": -1.0,
+          "inwardZ": 6.1e-05,
+          "edge": "straight"
+        },
+        {
+          "x": 5.1912,
+          "y": 2.4,
+          "z": 10.3798,
+          "inwardX": -1.0,
+          "inwardZ": 6.2e-05,
+          "edge": "straight"
+        },
+        {
+          "x": -3.3815,
+          "y": 2.4,
+          "z": 25.369,
+          "inwardX": -0.500007,
+          "inwardZ": -0.866021,
+          "edge": "south"
+        },
+        {
+          "x": -12.3881,
+          "y": 2.4,
+          "z": 30.569,
+          "inwardX": -0.500014,
+          "inwardZ": -0.866018,
+          "edge": "south"
+        }
+      ],
+      "cornerSlots": [
+        {
+          "edge": "north",
+          "x": 2.7965,
+          "y": 0.0,
+          "z": -18.9922,
+          "rotY": 2.094395
+        },
+        {
+          "edge": "south",
+          "x": 2.803,
+          "y": 0.0,
+          "z": 18.9358,
+          "rotY": 1.047198
+        }
+      ]
+    },
+    "54": {
+      "model": "assets/models/scaffolding/54.glb",
+      "leftCount": 6,
+      "rightCount": 5,
+      "nextOffset": [
+        8.99827,
+        0.0,
+        -0.01809
+      ],
+      "hexSlots": [
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -15.6231
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -5.2198
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 5.1836
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 15.5869
+        }
+      ],
+      "bounds": {
+        "minX": -2.502,
+        "maxX": 5.016,
+        "minZ": -26.043,
+        "maxZ": 26.015
+      }
+    },
+    "56": {
+      "model": "assets/models/scaffolding/56.glb",
+      "leftCount": 6,
+      "rightCount": 7,
+      "nextOffset": [
+        8.99802,
+        0.0,
+        0.01898
+      ],
+      "hexSlots": [
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -25.9837
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -15.5804
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -5.1772
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 5.2071
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 15.6103
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 26.0325
+        }
+      ],
+      "bounds": {
+        "minX": -2.508,
+        "maxX": 5.019,
+        "minZ": -31.226,
+        "maxZ": 31.234
+      }
+    },
+    "5E": {
+      "model": "assets/models/scaffolding/5E.glb",
+      "leftCount": 6,
+      "rightCount": 5,
+      "nextOffset": [
+        8.99827,
+        0.0,
+        -0.01812
+      ],
+      "hexSlots": [],
+      "bounds": {
+        "minX": -18.195,
+        "maxX": 8.211,
+        "minZ": -41.949,
+        "maxZ": 42.009
+      },
+      "wingConnectors": {
+        "north": {
+          "x": -17.1956,
+          "y": 0.0,
+          "z": -41.9487,
+          "rotY": 2.617994,
+          "side": "right"
+        },
+        "south": {
+          "x": -17.1914,
+          "y": 0.0,
+          "z": 42.0091,
+          "rotY": -2.617994,
+          "side": "left"
+        }
+      },
+      "harborAnchors": [
+        {
+          "x": -12.3734,
+          "y": 2.4,
+          "z": -35.7007,
+          "inwardX": -0.499972,
+          "inwardZ": 0.866042,
+          "edge": "north"
+        },
+        {
+          "x": -3.3666,
+          "y": 2.4,
+          "z": -30.501,
+          "inwardX": -0.49997,
+          "inwardZ": 0.866042,
+          "edge": "north"
+        },
+        {
+          "x": 5.2092,
+          "y": 2.4,
+          "z": -15.629,
+          "inwardX": -1.0,
+          "inwardZ": -2.8e-05,
+          "edge": "straight"
+        },
+        {
+          "x": 5.2095,
+          "y": 2.4,
+          "z": -5.2278,
+          "inwardX": -1.0,
+          "inwardZ": -1.4e-05,
+          "edge": "straight"
+        },
+        {
+          "x": 5.21,
+          "y": 2.4,
+          "z": 5.1718,
+          "inwardX": -1.0,
+          "inwardZ": 2.9e-05,
+          "edge": "straight"
+        },
+        {
+          "x": 5.2103,
+          "y": 2.4,
+          "z": 15.5717,
+          "inwardX": -1.0,
+          "inwardZ": 3.1e-05,
+          "edge": "straight"
+        },
+        {
+          "x": -3.3626,
+          "y": 2.4,
+          "z": 30.561,
+          "inwardX": -0.500007,
+          "inwardZ": -0.866021,
+          "edge": "south"
+        },
+        {
+          "x": -12.3692,
+          "y": 2.4,
+          "z": 35.761,
+          "inwardX": -0.500013,
+          "inwardZ": -0.866018,
+          "edge": "south"
+        }
+      ],
+      "cornerSlots": [
+        {
+          "edge": "north",
+          "x": 2.8065,
+          "y": 0.0,
+          "z": -24.1837,
+          "rotY": 2.094395
+        },
+        {
+          "edge": "south",
+          "x": 2.8356,
+          "y": 0.0,
+          "z": 24.109,
+          "rotY": 1.047198
+        }
+      ]
+    },
+    "65": {
+      "model": "assets/models/scaffolding/65.glb",
+      "leftCount": 7,
+      "rightCount": 6,
+      "nextOffset": [
+        8.99803,
+        0.0,
+        -0.01898
+      ],
+      "hexSlots": [
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -20.8257
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -10.4223
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -0.0189
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 10.3844
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 20.7877
+        }
+      ],
+      "bounds": {
+        "minX": -2.515,
+        "maxX": 5.02,
+        "minZ": -31.245,
+        "maxZ": 31.216
+      }
+    },
+    "67": {
+      "model": "assets/models/scaffolding/67.glb",
+      "leftCount": 7,
+      "rightCount": 8,
+      "nextOffset": [
+        8.99784,
+        0.0,
+        0.01967
+      ],
+      "hexSlots": [
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -31.1853
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -20.782
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -10.3788
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 0.0245
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 10.4087
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 20.8119
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 31.2341
+        }
+      ],
+      "bounds": {
+        "minX": -2.509,
+        "maxX": 5.021,
+        "minZ": -36.428,
+        "maxZ": 36.436
+      }
+    },
+    "76": {
+      "model": "assets/models/scaffolding/76.glb",
+      "leftCount": 8,
+      "rightCount": 7,
+      "nextOffset": [
+        8.99784,
+        0.0,
+        -0.01967
+      ],
+      "hexSlots": [
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -26.0278
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -15.6245
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -5.2212
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 5.182
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 15.5852
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 25.9884
+        }
+      ],
+      "bounds": {
+        "minX": -2.508,
+        "maxX": 5.021,
+        "minZ": -36.448,
+        "maxZ": 36.416
+      }
+    },
+    "77": {
+      "model": "assets/models/scaffolding/77.glb",
+      "leftCount": 8,
+      "rightCount": 8,
+      "nextOffset": [
+        8.99934,
+        0.0,
+        5.22128
+      ],
+      "hexSlots": [
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -25.9836
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -15.5804
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -5.1772
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 5.226
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 15.6103
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 26.0135
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 36.4357
+        }
+      ],
+      "bounds": {
+        "minX": -2.511,
+        "maxX": 5.022,
+        "minZ": -36.411,
+        "maxZ": 41.637
+      }
+    },
+    "77_flip": {
+      "model": "assets/models/scaffolding/77_flip.glb",
+      "leftCount": 8,
+      "rightCount": 8,
+      "nextOffset": [
+        8.99934,
+        0.0,
+        -5.22128
+      ],
+      "hexSlots": [
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -36.4357
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -26.0135
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -15.6103
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -5.226
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 5.1772
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 15.5804
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 25.9836
+        }
+      ],
+      "bounds": {
+        "minX": -2.511,
+        "maxX": 5.022,
+        "minZ": -41.637,
+        "maxZ": 36.411
+      }
+    },
+    "78": {
+      "model": "assets/models/scaffolding/78.glb",
+      "leftCount": 8,
+      "rightCount": 9,
+      "nextOffset": [
+        8.99771,
+        0.0,
+        0.0202
+      ],
+      "hexSlots": [
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -36.3868
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -25.9836
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -15.5804
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -5.1772
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 5.226
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 15.6103
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 26.0135
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 36.4357
+        }
+      ],
+      "bounds": {
+        "minX": -2.511,
+        "maxX": 5.022,
+        "minZ": -41.629,
+        "maxZ": 41.637
+      }
+    },
+    "87": {
+      "model": "assets/models/scaffolding/87.glb",
+      "leftCount": 9,
+      "rightCount": 8,
+      "nextOffset": [
+        8.99771,
+        0.0,
+        -0.02019
+      ],
+      "hexSlots": [
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -31.2298
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -20.8266
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -10.4235
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -0.0202
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 10.383
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 20.7863
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 31.1895
+        }
+      ],
+      "bounds": {
+        "minX": -2.512,
+        "maxX": 5.022,
+        "minZ": -41.647,
+        "maxZ": 41.617
+      }
+    },
+    "88": {
+      "model": "assets/models/scaffolding/88.glb",
+      "leftCount": 9,
+      "rightCount": 9,
+      "nextOffset": [
+        8.99916,
+        0.0,
+        5.22173
+      ],
+      "hexSlots": [
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -31.185
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -20.7822
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -10.379
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 0.0243
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 10.4275
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 20.8117
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 31.2149
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 41.6371
+        }
+      ],
+      "bounds": {
+        "minX": -2.512,
+        "maxX": 5.023,
+        "minZ": -41.612,
+        "maxZ": 46.839
+      }
+    },
+    "88_flip": {
+      "model": "assets/models/scaffolding/88_flip.glb",
+      "leftCount": 9,
+      "rightCount": 9,
+      "nextOffset": [
+        8.99916,
+        0.0,
+        -5.22173
+      ],
+      "hexSlots": [
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -41.6371
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -31.2149
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -20.8117
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -10.4275
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -0.0243
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 10.379
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 20.7822
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 31.185
+        }
+      ],
+      "bounds": {
+        "minX": -2.512,
+        "maxX": 5.023,
+        "minZ": -46.839,
+        "maxZ": 41.612
+      }
+    },
+    "89": {
+      "model": "assets/models/scaffolding/89.glb",
+      "leftCount": 9,
+      "rightCount": 10,
+      "nextOffset": [
+        8.99759,
+        0.0,
+        0.0206
+      ],
+      "hexSlots": [
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -41.5879
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -31.185
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -20.7822
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -10.379
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 0.0243
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 10.4275
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 20.8117
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 31.2149
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 41.6371
+        }
+      ],
+      "bounds": {
+        "minX": -2.512,
+        "maxX": 5.023,
+        "minZ": -46.83,
+        "maxZ": 46.839
+      }
+    },
+    "98": {
+      "model": "assets/models/scaffolding/98.glb",
+      "leftCount": 10,
+      "rightCount": 9,
+      "nextOffset": [
+        8.99759,
+        0.0,
+        -0.0206
+      ],
+      "hexSlots": [
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -36.4313
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -26.0284
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -15.6256
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -5.2224
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 5.1809
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 15.5841
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 25.9873
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 36.3905
+        }
+      ],
+      "bounds": {
+        "minX": -2.519,
+        "maxX": 5.016,
+        "minZ": -46.848,
+        "maxZ": 46.818
+      }
+    },
+    "99": {
+      "model": "assets/models/scaffolding/99.glb",
+      "leftCount": 10,
+      "rightCount": 10,
+      "nextOffset": [
+        8.99905,
+        0.0,
+        5.22216
+      ],
+      "hexSlots": [
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -36.3866
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -25.9837
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -15.5806
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -5.1774
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 5.2259
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 15.6291
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 26.0133
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 36.4166
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 46.8388
+        }
+      ],
+      "bounds": {
+        "minX": -2.513,
+        "maxX": 5.025,
+        "minZ": -46.814,
+        "maxZ": 52.04
+      }
+    },
+    "99_flip": {
+      "model": "assets/models/scaffolding/99_flip.glb",
+      "leftCount": 10,
+      "rightCount": 10,
+      "nextOffset": [
+        8.99905,
+        0.0,
+        -5.22216
+      ],
+      "hexSlots": [
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -46.8388
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -36.4166
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -26.0133
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -15.6291
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -5.2259
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 5.1774
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 15.5806
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 25.9837
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 36.3866
+        }
+      ],
+      "bounds": {
+        "minX": -2.513,
+        "maxX": 5.025,
+        "minZ": -52.04,
+        "maxZ": 46.814
+      }
+    },
+    "A3": {
+      "model": "assets/models/scaffolding/A3.glb",
+      "leftCount": 3,
+      "rightCount": 4,
+      "nextOffset": [
+        8.9966,
+        0.0,
+        0.02445
+      ],
+      "hexSlots": [
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -10.3788
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 0.0245
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 10.4277
+        }
+      ],
+      "bounds": {
+        "minX": -5.186,
+        "maxX": 21.218,
+        "minZ": -31.644,
+        "maxZ": 31.509
+      },
+      "wingConnectors": {
+        "north": {
+          "x": 20.2166,
+          "y": 0.0,
+          "z": -31.6437,
+          "rotY": 0.523599,
+          "side": "left"
+        },
+        "south": {
+          "x": 20.2185,
+          "y": 0.0,
+          "z": 31.5093,
+          "rotY": -0.523599,
+          "side": "right"
+        }
+      },
+      "harborAnchors": [
+        {
+          "x": 15.3944,
+          "y": 2.4,
+          "z": -25.3957,
+          "inwardX": 0.500014,
+          "inwardZ": 0.866018,
+          "edge": "north"
+        },
+        {
+          "x": 6.3878,
+          "y": 2.4,
+          "z": -20.1958,
+          "inwardX": 0.500007,
+          "inwardZ": 0.866022,
+          "edge": "north"
+        },
+        {
+          "x": -2.1862,
+          "y": 2.4,
+          "z": -5.2071,
+          "inwardX": 1.0,
+          "inwardZ": -2.8e-05,
+          "edge": "straight"
+        },
+        {
+          "x": -2.186,
+          "y": 2.4,
+          "z": 5.1931,
+          "inwardX": 1.0,
+          "inwardZ": -2.5e-05,
+          "edge": "straight"
+        },
+        {
+          "x": 6.3896,
+          "y": 2.4,
+          "z": 20.0616,
+          "inwardX": 0.499971,
+          "inwardZ": -0.866042,
+          "edge": "south"
+        },
+        {
+          "x": 15.3964,
+          "y": 2.4,
+          "z": 25.2612,
+          "inwardX": 0.499973,
+          "inwardZ": -0.866041,
+          "edge": "south"
+        }
+      ],
+      "cornerSlots": [
+        {
+          "edge": "north",
+          "x": 0.1901,
+          "y": 0.0,
+          "z": -13.7433,
+          "rotY": -2.094395
+        },
+        {
+          "edge": "south",
+          "x": 0.2118,
+          "y": 0.0,
+          "z": 13.7432,
+          "rotY": -1.047198
+        }
+      ]
+    },
+    "A4": {
+      "model": "assets/models/scaffolding/A4.glb",
+      "leftCount": 4,
+      "rightCount": 5,
+      "nextOffset": [
+        9.00052,
+        0.0,
+        0.00924
+      ],
+      "hexSlots": [
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -15.5994
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -5.1961
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 5.2071
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 15.6293
+        }
+      ],
+      "bounds": {
+        "minX": -5.182,
+        "maxX": 21.22,
+        "minZ": -36.864,
+        "maxZ": 36.71
+      },
+      "wingConnectors": {
+        "north": {
+          "x": 20.2209,
+          "y": 0.0,
+          "z": -36.864,
+          "rotY": 0.523599,
+          "side": "left"
+        },
+        "south": {
+          "x": 20.2163,
+          "y": 0.0,
+          "z": 36.7098,
+          "rotY": -0.523599,
+          "side": "right"
+        }
+      },
+      "harborAnchors": [
+        {
+          "x": 15.3986,
+          "y": 2.4,
+          "z": -30.6161,
+          "inwardX": 0.500009,
+          "inwardZ": 0.86602,
+          "edge": "north"
+        },
+        {
+          "x": 6.3918,
+          "y": 2.4,
+          "z": -25.4161,
+          "inwardX": 0.500002,
+          "inwardZ": 0.866024,
+          "edge": "north"
+        },
+        {
+          "x": -2.1812,
+          "y": 2.4,
+          "z": -10.4268,
+          "inwardX": 1.0,
+          "inwardZ": -5.3e-05,
+          "edge": "straight"
+        },
+        {
+          "x": -2.1806,
+          "y": 2.4,
+          "z": -0.0268,
+          "inwardX": 1.0,
+          "inwardZ": -5.1e-05,
+          "edge": "straight"
+        },
+        {
+          "x": -2.1799,
+          "y": 2.4,
+          "z": 10.3727,
+          "inwardX": 1.0,
+          "inwardZ": -8e-06,
+          "edge": "straight"
+        },
+        {
+          "x": 6.3873,
+          "y": 2.4,
+          "z": 25.262,
+          "inwardX": 0.49997,
+          "inwardZ": -0.866043,
+          "edge": "south"
+        },
+        {
+          "x": 15.3941,
+          "y": 2.4,
+          "z": 30.4617,
+          "inwardX": 0.499972,
+          "inwardZ": -0.866042,
+          "edge": "south"
+        }
+      ],
+      "cornerSlots": [
+        {
+          "edge": "north",
+          "x": 0.1935,
+          "y": 0.0,
+          "z": -18.9639,
+          "rotY": -2.094395
+        },
+        {
+          "edge": "south",
+          "x": 0.2134,
+          "y": 0.0,
+          "z": 18.9448,
+          "rotY": -1.047198
+        }
+      ]
+    },
+    "A5": {
+      "model": "assets/models/scaffolding/A5.glb",
+      "leftCount": 5,
+      "rightCount": 6,
+      "nextOffset": [
+        8.99824,
+        0.0,
+        0.01806
+      ],
+      "hexSlots": [
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -20.7819
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -10.3787
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 0.0054
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 10.4085
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 20.8307
+        }
+      ],
+      "bounds": {
+        "minX": -5.189,
+        "maxX": 21.217,
+        "minZ": -42.046,
+        "maxZ": 41.911
+      },
+      "wingConnectors": {
+        "north": {
+          "x": 20.2135,
+          "y": 0.0,
+          "z": -42.0463,
+          "rotY": 0.523599,
+          "side": "left"
+        },
+        "south": {
+          "x": 20.2175,
+          "y": 0.0,
+          "z": 41.9106,
+          "rotY": -0.523599,
+          "side": "right"
+        }
+      },
+      "harborAnchors": [
+        {
+          "x": 15.3913,
+          "y": 2.4,
+          "z": -35.7984,
+          "inwardX": 0.500014,
+          "inwardZ": 0.866018,
+          "edge": "north"
+        },
+        {
+          "x": 6.3848,
+          "y": 2.4,
+          "z": -30.5984,
+          "inwardX": 0.500007,
+          "inwardZ": 0.866022,
+          "edge": "north"
+        },
+        {
+          "x": -2.1881,
+          "y": 2.4,
+          "z": -15.6093,
+          "inwardX": 1.0,
+          "inwardZ": -3e-05,
+          "edge": "straight"
+        },
+        {
+          "x": -2.1878,
+          "y": 2.4,
+          "z": -5.2094,
+          "inwardX": 1.0,
+          "inwardZ": -2.8e-05,
+          "edge": "straight"
+        },
+        {
+          "x": -2.1873,
+          "y": 2.4,
+          "z": 5.19,
+          "inwardX": 1.0,
+          "inwardZ": 1.5e-05,
+          "edge": "straight"
+        },
+        {
+          "x": -2.187,
+          "y": 2.4,
+          "z": 15.5912,
+          "inwardX": 1.0,
+          "inwardZ": 2.9e-05,
+          "edge": "straight"
+        },
+        {
+          "x": 6.3887,
+          "y": 2.4,
+          "z": 30.463,
+          "inwardX": 0.499971,
+          "inwardZ": -0.866042,
+          "edge": "south"
+        },
+        {
+          "x": 15.3955,
+          "y": 2.4,
+          "z": 35.6627,
+          "inwardX": 0.499972,
+          "inwardZ": -0.866041,
+          "edge": "south"
+        }
+      ],
+      "cornerSlots": [
+        {
+          "edge": "north",
+          "x": 0.1868,
+          "y": 0.0,
+          "z": -24.1463,
+          "rotY": -2.094395
+        },
+        {
+          "edge": "south",
+          "x": 0.2151,
+          "y": 0.0,
+          "z": 24.1462,
+          "rotY": -1.047198
+        }
+      ]
+    }
+  },
+  "borders": {
+    "3Left": {
+      "stepLength": 10.00083,
+      "harborAnchors": [
+        {
+          "x": 2.0993,
+          "y": 2.4,
+          "z": 3.0005,
+          "inwardX": 0.0,
+          "inwardZ": 1.0
+        }
+      ],
+      "bounds": {
+        "minX": -1.0,
+        "maxX": 9.001,
+        "minZ": -0.0,
+        "maxZ": 3.001
+      },
+      "model": "assets/models/scaffolding/borders/3Left.glb"
+    },
+    "3Right": {
+      "stepLength": 10.00082,
+      "harborAnchors": [
+        {
+          "x": 2.0994,
+          "y": 2.4,
+          "z": -3.0005,
+          "inwardX": 0.0,
+          "inwardZ": -1.0
+        }
+      ],
+      "bounds": {
+        "minX": -1.0,
+        "maxX": 9.001,
+        "minZ": -3.001,
+        "maxZ": 0.0
+      },
+      "model": "assets/models/scaffolding/borders/3Right.glb"
+    },
+    "4Left": {
+      "stepLength": 10.00082,
+      "harborAnchors": [
+        {
+          "x": 2.4998,
+          "y": 2.4,
+          "z": 3.0006,
+          "inwardX": 0.0,
+          "inwardZ": 1.0
+        }
+      ],
+      "bounds": {
+        "minX": -1.0,
+        "maxX": 9.001,
+        "minZ": -0.0,
+        "maxZ": 3.001
+      },
+      "model": "assets/models/scaffolding/borders/4Left.glb"
+    },
+    "4Right": {
+      "stepLength": 10.00082,
+      "harborAnchors": [
+        {
+          "x": 2.4998,
+          "y": 2.4,
+          "z": -3.0005,
+          "inwardX": 0.0,
+          "inwardZ": -1.0
+        }
+      ],
+      "bounds": {
+        "minX": -1.0,
+        "maxX": 9.001,
+        "minZ": -3.001,
+        "maxZ": 0.0
+      },
+      "model": "assets/models/scaffolding/borders/4Right.glb"
+    },
+    "5Left": {
+      "stepLength": 11.00076,
+      "harborAnchors": [
+        {
+          "x": 2.8997,
+          "y": 2.4,
+          "z": 3.0002,
+          "inwardX": 0.0,
+          "inwardZ": 1.0
+        }
+      ],
+      "bounds": {
+        "minX": -0.5,
+        "maxX": 10.001,
+        "minZ": -0.0,
+        "maxZ": 3.001
+      },
+      "model": "assets/models/scaffolding/borders/5Left.glb"
+    },
+    "5Right": {
+      "stepLength": 11.00076,
+      "harborAnchors": [
+        {
+          "x": 2.8997,
+          "y": 2.4,
+          "z": -3.0001,
+          "inwardX": 0.0,
+          "inwardZ": -1.0
+        }
+      ],
+      "bounds": {
+        "minX": -0.5,
+        "maxX": 10.001,
+        "minZ": -3.001,
+        "maxZ": 0.0
+      },
+      "model": "assets/models/scaffolding/borders/5Right.glb"
+    },
+    "6Left": {
+      "stepLength": 10.00083,
+      "harborAnchors": [
+        {
+          "x": 2.2998,
+          "y": 2.4,
+          "z": 3.0003,
+          "inwardX": 0.0,
+          "inwardZ": 1.0
+        }
+      ],
+      "bounds": {
+        "minX": -1.0,
+        "maxX": 9.001,
+        "minZ": -0.0,
+        "maxZ": 3.001
+      },
+      "model": "assets/models/scaffolding/borders/6Left.glb"
+    },
+    "6Right": {
+      "stepLength": 10.00082,
+      "harborAnchors": [
+        {
+          "x": 2.2998,
+          "y": 2.4,
+          "z": -3.0002,
+          "inwardX": 0.0,
+          "inwardZ": -1.0
+        }
+      ],
+      "bounds": {
+        "minX": -1.0,
+        "maxX": 9.001,
+        "minZ": -3.001,
+        "maxZ": 0.0
+      },
+      "model": "assets/models/scaffolding/borders/6Right.glb"
+    },
+    "7Left": {
+      "stepLength": 11.00075,
+      "harborAnchors": [
+        {
+          "x": 2.7,
+          "y": 2.4,
+          "z": 2.9999,
+          "inwardX": 0.0,
+          "inwardZ": 1.0
+        }
+      ],
+      "bounds": {
+        "minX": -0.5,
+        "maxX": 10.001,
+        "minZ": -0.0,
+        "maxZ": 3.001
+      },
+      "model": "assets/models/scaffolding/borders/7Left.glb"
+    },
+    "7Right": {
+      "stepLength": 11.00076,
+      "harborAnchors": [
+        {
+          "x": 2.7,
+          "y": 2.4,
+          "z": -2.9999,
+          "inwardX": 0.0,
+          "inwardZ": -1.0
+        }
+      ],
+      "bounds": {
+        "minX": -0.5,
+        "maxX": 10.001,
+        "minZ": -3.0,
+        "maxZ": 0.0
+      },
+      "model": "assets/models/scaffolding/borders/7Right.glb"
+    },
+    "8Left": {
+      "stepLength": 10.00082,
+      "harborAnchors": [
+        {
+          "x": 1.9998,
+          "y": 2.4,
+          "z": 3.0005,
+          "inwardX": 0.0,
+          "inwardZ": 1.0
+        }
+      ],
+      "bounds": {
+        "minX": -1.0,
+        "maxX": 9.001,
+        "minZ": -0.0,
+        "maxZ": 3.001
+      },
+      "model": "assets/models/scaffolding/borders/8Left.glb"
+    },
+    "8Right": {
+      "stepLength": 10.00082,
+      "harborAnchors": [
+        {
+          "x": 1.9999,
+          "y": 2.4,
+          "z": -3.0005,
+          "inwardX": 0.0,
+          "inwardZ": -1.0
+        }
+      ],
+      "bounds": {
+        "minX": -1.0,
+        "maxX": 9.001,
+        "minZ": -3.001,
+        "maxZ": 0.0
+      },
+      "model": "assets/models/scaffolding/borders/8Right.glb"
+    },
+    "LeftEnd": {
+      "stepLength": 0.0,
+      "harborAnchors": [],
+      "bounds": {
+        "minX": -0.001,
+        "maxX": 2.899,
+        "minZ": -0.001,
+        "maxZ": 2.0
+      },
+      "model": "assets/models/scaffolding/borders/LeftEnd.glb"
+    },
+    "RightEnd": {
+      "stepLength": 0.0,
+      "harborAnchors": [],
+      "bounds": {
+        "minX": -0.001,
+        "maxX": 2.501,
+        "minZ": -2.0,
+        "maxZ": 0.001
+      },
+      "model": "assets/models/scaffolding/borders/RightEnd.glb"
+    }
+  },
+  "havens": {
+    "ClayHavenLeft": {
+      "model": "assets/models/scaffolding/havens/ClayHavenLeft.glb",
+      "bounds": {
+        "minX": -3.5,
+        "maxX": 3.5,
+        "minZ": -1.5,
+        "maxZ": 2.129
+      }
+    },
+    "ClayHavenRight": {
+      "model": "assets/models/scaffolding/havens/ClayHavenRight.glb",
+      "bounds": {
+        "minX": -3.5,
+        "maxX": 3.5,
+        "minZ": -1.5,
+        "maxZ": 2.129
+      }
+    },
+    "CornerWithHaven": {
+      "model": "assets/models/scaffolding/havens/CornerWithHaven.glb",
+      "bounds": {
+        "minX": -2.5,
+        "maxX": 2.5,
+        "minZ": -0.0,
+        "maxZ": 4.5
+      }
+    },
+    "CornerWithoutHaven": {
+      "model": "assets/models/scaffolding/havens/CornerWithoutHaven.glb",
+      "bounds": {
+        "minX": -2.0,
+        "maxX": 2.002,
+        "minZ": -0.001,
+        "maxZ": 3.0
+      }
+    },
+    "HavenLeft": {
+      "model": "assets/models/scaffolding/havens/HavenLeft.glb",
+      "bounds": {
+        "minX": -3.5,
+        "maxX": 3.5,
+        "minZ": -0.5,
+        "maxZ": 2.5
+      }
+    },
+    "HavenRight": {
+      "model": "assets/models/scaffolding/havens/HavenRight.glb",
+      "bounds": {
+        "minX": -3.5,
+        "maxX": 3.5,
+        "minZ": -0.5,
+        "maxZ": 2.5
+      }
+    },
+    "LogHavenLeft": {
+      "model": "assets/models/scaffolding/havens/LogHavenLeft.glb",
+      "bounds": {
+        "minX": -3.5,
+        "maxX": 3.5,
+        "minZ": -1.5,
+        "maxZ": 2.0
+      }
+    },
+    "LogHavenRight": {
+      "model": "assets/models/scaffolding/havens/LogHavenRight.glb",
+      "bounds": {
+        "minX": -3.5,
+        "maxX": 3.5,
+        "minZ": -1.5,
+        "maxZ": 2.0
+      }
+    },
+    "NoHaven": {
+      "model": "assets/models/scaffolding/havens/NoHaven.glb",
+      "bounds": {
+        "minX": -2.001,
+        "maxX": 2.0,
+        "minZ": -1.5,
+        "maxZ": 1.5
+      }
+    },
+    "OreHavenLeft": {
+      "model": "assets/models/scaffolding/havens/OreHavenLeft.glb",
+      "bounds": {
+        "minX": -3.5,
+        "maxX": 3.5,
+        "minZ": -1.5,
+        "maxZ": 2.641
+      }
+    },
+    "OreHavenRight": {
+      "model": "assets/models/scaffolding/havens/OreHavenRight.glb",
+      "bounds": {
+        "minX": -3.5,
+        "maxX": 3.5,
+        "minZ": -1.5,
+        "maxZ": 2.823
+      }
+    },
+    "SheepHavenLeft": {
+      "model": "assets/models/scaffolding/havens/SheepHavenLeft.glb",
+      "bounds": {
+        "minX": -3.5,
+        "maxX": 3.5,
+        "minZ": -1.5,
+        "maxZ": 2.0
+      }
+    },
+    "SheepHavenRight": {
+      "model": "assets/models/scaffolding/havens/SheepHavenRight.glb",
+      "bounds": {
+        "minX": -3.5,
+        "maxX": 3.5,
+        "minZ": -1.5,
+        "maxZ": 2.0
+      }
+    },
+    "WheatHavenLeft": {
+      "model": "assets/models/scaffolding/havens/WheatHavenLeft.glb",
+      "bounds": {
+        "minX": -3.5,
+        "maxX": 3.5,
+        "minZ": -1.5,
+        "maxZ": 2.612
+      }
+    },
+    "WheatHavenRight": {
+      "model": "assets/models/scaffolding/havens/WheatHavenRight.glb",
+      "bounds": {
+        "minX": -3.5,
+        "maxX": 3.5,
+        "minZ": -1.5,
+        "maxZ": 2.612
+      }
+    }
+  }
+}

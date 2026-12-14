@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RESOURCES, DEV_CARD_META, AWARD_META, totalCards, getActivePlayerId, getPlayerScore } from './gameEngine.js';
 import { t, tDev, tAward } from './i18n.js';
+import { getColorMode, getContrastInk, getPlayerDisplayHex, getPlayerSymbol, getResourceDisplayHex } from './colorAccessibility.js';
 
 const TRAY_SLOT_MAP = [
   // Left tray (trayIdx 0): 3 slots [-7, 0, +7]
@@ -84,15 +85,28 @@ function makeTrayCountTexture(count, dotHex) {
 }
 
 export class CardStage {
-  constructor({ scene, camera, assets, modeKey = '3-4', onCardSound = null, badgeLayerEl = null, keepBadgesOnScreen = true }) {
+  constructor({
+    scene,
+    camera,
+    assets,
+    modeKey = '3-4',
+    onCardSound = null,
+    onNeedsRender = null,
+    badgeLayerEl = null,
+    keepBadgesOnScreen = true,
+    showSecretVpHint = true,
+  }) {
     this.scene = scene;
     this.camera = camera;
     this.assets = assets;
     this.modeKey = modeKey;
     this.onCardSound = onCardSound;
+    this.onNeedsRender = onNeedsRender;
+    this._lastUpdateMoved = false;
     this.active = false;
     this.camViewMode = 'angle';
     this.keepBadgesOnScreen = keepBadgesOnScreen !== false;
+    this.showSecretVpHint = showSecretVpHint !== false;
 
     this.rootGroup = new THREE.Group();
     this.trayGroup = new THREE.Group();
@@ -246,6 +260,11 @@ export class CardStage {
     this.camViewMode = viewMode;
   }
 
+  _notifyNeedsRender() {
+    this._lastUpdateMoved = true;
+    this.onNeedsRender?.();
+  }
+
   setActive(active) {
     this.active = Boolean(active);
     this.rootGroup.visible = this.active;
@@ -259,6 +278,7 @@ export class CardStage {
       this._ensureBadgeLayer();
       this._buildTrays();
     }
+    this._notifyNeedsRender();
   }
 
   clearAllVisuals() {
@@ -266,6 +286,8 @@ export class CardStage {
     this.stationGroup.clear();
     this.tableGroup.clear();
     this.viewerTableGroup.clear();
+    this.viewerPropsGroup?.clear();
+    this.viewerAwardsGroup?.clear();
     this.tableGroup.add(this.viewerTableGroup);
     this.viewerDevMeshes = [];
     this._viewerDevSlotMap.clear();
@@ -320,6 +342,30 @@ export class CardStage {
     if (this.badgeLayerEl) this.badgeLayerEl.innerHTML = '';
     this.stationBadges.clear();
     this._hideInspectPanelDOM();
+  }
+
+  /**
+   * Cancel active flight animations and reset hold/gap counters without destroying built trays/meshes.
+   */
+  cancelPendingVisualFlights() {
+    while (this.flightGroup.children.length > 0) {
+      this.flightGroup.remove(this.flightGroup.children[0]);
+    }
+    this.flights = [];
+    this.trayRefills = [];
+    this.pendingResArrivals.clear();
+    this.pendingResDepartures.clear();
+    this.pendingDevArrivals.clear();
+    this.pendingBankHold = {};
+    this.pendingDevDeckReturnHold = 0;
+    this.pendingKnightHold.clear();
+    this.incomingKnightTarget.clear();
+    this.pendingAwardIds.clear();
+    this.incomingAwardTargets.clear();
+    this.awardHolderOverrides.clear();
+    this.incomingGaps.clear();
+    this._viewerIncomingKnightPose = null;
+    this._notifyNeedsRender();
   }
 
   _ensureBadgeLayer() {
@@ -419,7 +465,7 @@ export class CardStage {
       tray.slotsGroup.add(slotHolder);
 
       // Flat 3D ocean-floor count plate positioned along the outer/bottom side (+Z_local) of each stack
-      const countTex = makeTrayCountTexture(def.kind === 'dev' ? 25 : 19, def.dot);
+      const countTex = makeTrayCountTexture(def.kind === 'dev' ? 25 : 19, getResourceDisplayHex(def.key, def.dot));
       const countGeo = new THREE.PlaneGeometry(3.8, 2.0);
       const countMat = new THREE.MeshBasicMaterial({
         map: countTex,
@@ -554,11 +600,13 @@ export class CardStage {
 
       // Flat ocean-floor 3D label visibility (hides ALL counts including Ereigniskarten when hideBankCounts is active!)
       const hideCounts = Boolean(state.hideBankCounts);
+      const activeColorMode = getColorMode();
       st.countPlane.visible = !hideCounts;
-      if (!hideCounts && st.lastRenderedCount !== targetCount) {
+      if (!hideCounts && (st.lastRenderedCount !== targetCount || st.lastColorMode !== activeColorMode)) {
         st.lastRenderedCount = targetCount;
+        st.lastColorMode = activeColorMode;
         const oldMap = st.countMat.map;
-        st.countMat.map = makeTrayCountTexture(targetCount, st.dot);
+        st.countMat.map = makeTrayCountTexture(targetCount, getResourceDisplayHex(key, st.dot, activeColorMode));
         st.countMat.needsUpdate = true;
         if (oldMap) oldMap.dispose();
       }
@@ -626,6 +674,8 @@ export class CardStage {
     this.stationGroup.clear();
     this.tableGroup.clear();
     this.viewerTableGroup.clear();
+    this.viewerPropsGroup?.clear();
+    this.viewerAwardsGroup?.clear();
     this.tableGroup.add(this.viewerTableGroup);
     this.viewerDevMeshes = [];
     this._viewerDevSlotMap.clear();
@@ -667,12 +717,16 @@ export class CardStage {
         return;
       }
 
+      const dispHex = getPlayerDisplayHex(pid, p.hex);
+      const sym = getPlayerSymbol(pid);
+      const ink = getContrastInk(dispHex);
       const badgeEl = document.createElement('button');
       badgeEl.type = 'button';
       badgeEl.className = 'player-fan-badge';
-      badgeEl.style.setProperty('--player-hex', p.hex);
+      badgeEl.style.setProperty('--player-hex', dispHex);
+      badgeEl.style.setProperty('--wcag-ink', ink);
       badgeEl.innerHTML = `
-        <span class="pfb-dot"></span>
+        <span class="pfb-dot"${sym ? ` data-wcag-sym="${sym}"` : ''}></span>
         <span class="pfb-label">${p.name}</span>
         <span class="pfb-vp"></span>
         <span class="pfb-sub"></span>
@@ -761,6 +815,7 @@ export class CardStage {
 
   syncState(state, visualActivePid = undefined) {
     if (!this.active || !state) return;
+    this._notifyNeedsRender();
 
     if (visualActivePid !== undefined) {
       this._visualActivePid = visualActivePid;
@@ -824,8 +879,13 @@ export class CardStage {
         ? t('badgeTurn', { name: p.name })
         : p.name;
       if (badge.vpEl) {
-        const visibleVp = getPlayerScore(state, pid, false);
-        badge.vpEl.textContent = t('winVpShort', { vp: visibleVp });
+        const isGameOver = state.phase === 'gameover';
+        const scoreVp = getPlayerScore(state, pid, isGameOver);
+        const hiddenDevCount = !isGameOver ? p.devCards?.length || 0 : 0;
+        const showUnknown = Boolean(this.showSecretVpHint && hiddenDevCount > 0);
+        const vpText = t('winVpShort', { vp: scoreVp });
+        badge.vpEl.textContent = showUnknown ? `${vpText}+?` : vpText;
+        badge.el.title = showUnknown ? t('badgeSecretVpTooltip', { count: hiddenDevCount }) : '';
       }
 
       const stealTarget =
@@ -1126,6 +1186,11 @@ export class CardStage {
 
     for (const stale of existingAwByType.values()) {
       st.awardGroup.remove(stale.mesh);
+    }
+    const activeOppAwMeshes = new Set(nextAwItems.map((it) => it.mesh));
+    for (let i = st.awardGroup.children.length - 1; i >= 0; i--) {
+      const ch = st.awardGroup.children[i];
+      if (!activeOppAwMeshes.has(ch)) st.awardGroup.remove(ch);
     }
     st.awardItems = nextAwItems;
     this._syncViewerTableVisibility();
@@ -1488,6 +1553,11 @@ export class CardStage {
     for (const stale of existingAwByType.values()) {
       this.viewerAwardsGroup.remove(stale.mesh);
     }
+    const activeViewerAwMeshes = new Set(nextViewerAwItems.map((it) => it.mesh));
+    for (let i = this.viewerAwardsGroup.children.length - 1; i >= 0; i--) {
+      const ch = this.viewerAwardsGroup.children[i];
+      if (!activeViewerAwMeshes.has(ch)) this.viewerAwardsGroup.remove(ch);
+    }
     this._viewerAwardItems = nextViewerAwItems;
 
     this._syncViewerTableVisibility();
@@ -1528,6 +1598,7 @@ export class CardStage {
     this._lastClickedHandRes = null;
     this._lastClickedWasSelected = false;
     this._applyDiscardVisualHighlights();
+    this._notifyNeedsRender();
   }
 
   rememberHandCardInteraction(res, idx, wasSelected = false) {
@@ -1576,12 +1647,14 @@ export class CardStage {
     this.hoverCostActive = Boolean(active && costMap);
     this.hoverCostCounts = costMap ? { ...costMap } : {};
     this._applyDiscardVisualHighlights();
+    this._notifyNeedsRender();
   }
 
   setActiveBuildCostHighlight(costMap, active) {
     this.activeBuildCostActive = Boolean(active && costMap);
     this.activeBuildCostCounts = costMap ? { ...costMap } : {};
     this._applyDiscardVisualHighlights();
+    this._notifyNeedsRender();
   }
 
   _applyDiscardVisualHighlights() {
@@ -2001,6 +2074,7 @@ export class CardStage {
     const endInit = resolveEndState();
     const arcPeak = Math.max(startPos.y, endInit.pos.y) + (fromKind === 'tray' || toKind === 'tray' ? 6.5 : 7.5);
 
+    this._notifyNeedsRender();
     this.flights.push({
       id: flightId,
       mesh: flyingMesh,
@@ -2491,11 +2565,11 @@ export class CardStage {
         this.flights.splice(i, 1);
       }
     }
-    if (this.inspectState?.kind === 'award' && this.inspectState.awardType === awardType && this.inspectState.onClose) {
-      const prevCb = this.inspectState.onClose;
-      this.inspectState.onClose = null;
-      // Don't start an overlapping _flyAwardToOwnerTable for the replaced transfer
-      void prevCb;
+    if (this.inspectState) {
+      if (this.inspectState.kind === 'award' && this.inspectState.awardType === awardType && this.inspectState.onClose) {
+        this.inspectState.onClose = null;
+      }
+      this.closeInspect({ skipReturnAnim: true });
     }
     if (!startFloorPose && prevHolderId) {
       startFloorPose = this._getAwardFloorPoseForPlayer(awardType, prevHolderId);
@@ -2736,9 +2810,11 @@ export class CardStage {
     }
     const locDev = tDev(devType);
     const meta = DEV_CARD_META[devType] || { label: devType, desc: '' };
-    const actorColor = player?.hex || '#fbbf24';
+    const actorColor = getPlayerDisplayHex(playerId, player?.hex || '#fbbf24');
+    const sym = getPlayerSymbol(playerId);
+    const ink = getContrastInk(actorColor);
     const titleHtml = actionText
-      ? `<span class="ci-actor-dot" style="background:${actorColor};box-shadow:0 0 8px ${actorColor}"></span><span>${actionText}</span>`
+      ? `<span class="ci-actor-dot"${sym ? ` data-wcag-sym="${sym}"` : ''} style="background:${actorColor};box-shadow:0 0 8px ${actorColor};--wcag-ink:${ink}"></span><span>${actionText}</span>`
       : locDev.label || meta.label;
 
     const prev = this.inspectState;
@@ -3082,9 +3158,10 @@ export class CardStage {
     const val = isRoad ? state.longestRoadLength : state.largestArmyCount;
     const unit = isRoad ? t('awardUnitRoads') : t('awardUnitKnights');
     const awardTitle = locAward.title || meta.title;
+    const holderHex = holder ? getPlayerDisplayHex(holderId, holder.hex) : null;
     const title = holder
       ? t('awardHolderHeadlineHtml', {
-          hex: holder.hex,
+          hex: holderHex,
           name: holder.name,
           val,
           unit,
@@ -3125,6 +3202,7 @@ export class CardStage {
   }
 
   closeInspect({ skipReturnAnim = false } = {}) {
+    this._notifyNeedsRender();
     const prev = this.inspectState;
     this.inspectGroup.clear();
     this._hideInspectPanelDOM();
@@ -3552,6 +3630,7 @@ export class CardStage {
     const key = this._hoverKey(this.hoveredItem);
     if (key !== this._lastHoverNotifyKey) {
       this._lastHoverNotifyKey = key;
+      this._notifyNeedsRender();
       this.onHoverChange?.(this.hoveredItem);
     }
   }
@@ -3716,8 +3795,8 @@ export class CardStage {
 
   // --- Frame Update (Smooth Fan Interpolation, Card Flights & Hover) ---------
 
-  hasActiveAnimations() {
-    if (this.flights.length > 0 || this.trayRefills.length > 0 || Boolean(this.inspectState)) return true;
+  hasBoardShadowMotion() {
+    if (this.flights.length > 0 || this.trayRefills.length > 0) return true;
     for (const st of this.opponentStations.values()) {
       for (const item of st.cardItems) {
         if (item.mesh.position.distanceToSquared(item.targetPos) > 0.0005) return true;
@@ -3735,9 +3814,23 @@ export class CardStage {
     return false;
   }
 
+  hasActiveVisualMotion() {
+    return (
+      this.hasBoardShadowMotion() ||
+      Boolean(this.inspectState) ||
+      Boolean(this._lastUpdateMoved) ||
+      Boolean(this._handDrag?.dragging)
+    );
+  }
+
+  hasActiveAnimations() {
+    return this.hasBoardShadowMotion() || Boolean(this.inspectState);
+  }
+
   update(dt, rendererWidth, rendererHeight) {
     if (!this.active) return;
     const smoothLerp = 1 - Math.exp(-13 * dt);
+    let movedThisFrame = false;
 
     // 1. Update tray bottom->top promotion & fresh bottom card spawn
     for (let i = this.trayRefills.length - 1; i >= 0; i--) {
@@ -4108,6 +4201,15 @@ export class CardStage {
       const tRotY = item.baseRot.y * (1 - item.hover * 0.35 - item.selAnim * 0.2 - (isDraggedCard ? 0.6 : 0));
       const tScale = (item.baseScale || 0.205) * (1 + item.selAnim * 0.08 + item.hover * 0.1 + (isDraggedCard ? 0.06 : 0));
 
+      if (
+        Math.abs(tx - item.mesh.position.x) > 0.001 ||
+        Math.abs(ty - item.mesh.position.y) > 0.001 ||
+        Math.abs(tz - item.mesh.position.z) > 0.001 ||
+        Math.abs(tRotY - item.mesh.rotation.y) > 0.001 ||
+        Math.abs(tScale - item.mesh.scale.x) > 0.001
+      ) {
+        movedThisFrame = true;
+      }
       item.mesh.position.x += (tx - item.mesh.position.x) * smoothLerp;
       item.mesh.position.y += (ty - item.mesh.position.y) * smoothLerp;
       item.mesh.position.z += (tz - item.mesh.position.z) * smoothLerp;
@@ -4119,12 +4221,20 @@ export class CardStage {
     for (const item of this.viewerDevMeshes) {
       const targetH = item.card.id === hoveredDevId ? 1 : 0;
       item.hover += (targetH - item.hover) * Math.min(1, dt * 16);
+      const ty = item.targetPos.y + item.hover * 0.35;
+      if (
+        Math.abs(item.targetPos.x - item.mesh.position.x) > 0.001 ||
+        Math.abs(ty - item.mesh.position.y) > 0.001 ||
+        Math.abs(item.targetPos.z - item.mesh.position.z) > 0.001
+      ) {
+        movedThisFrame = true;
+      }
       item.mesh.position.x += (item.targetPos.x - item.mesh.position.x) * smoothLerp;
       item.mesh.position.z += (item.targetPos.z - item.mesh.position.z) * smoothLerp;
-      const ty = item.targetPos.y + item.hover * 0.35;
       item.mesh.position.y += (ty - item.mesh.position.y) * smoothLerp;
     }
     for (const aItem of this._viewerAwardItems || []) {
+      if (aItem.mesh.position.distanceToSquared(aItem.targetPos) > 0.00001) movedThisFrame = true;
       aItem.mesh.position.lerp(aItem.targetPos, smoothLerp);
     }
 
@@ -4200,6 +4310,7 @@ export class CardStage {
     // 6. Update floating opponent name badges ONLY
     this._updateBadgesScreenPositions(rendererWidth, rendererHeight);
 
+    this._lastUpdateMoved = movedThisFrame;
     const nowBusy = this.isAnimationBusy();
     if (this._wasAnimBusy && !nowBusy && this.onAnimationIdle) {
       this.onAnimationIdle();
@@ -4211,12 +4322,28 @@ export class CardStage {
     this.keepBadgesOnScreen = Boolean(keep);
   }
 
+  setShowSecretVpHint(show) {
+    this.showSecretVpHint = show !== false;
+  }
+
   _updateBadgesScreenPositions(vw, vh) {
     if (!this.badgeLayerEl) return;
     this.camera.updateMatrixWorld(true);
+    if (!this._badgeCamRight) this._badgeCamRight = new THREE.Vector3();
+    if (!this._badgeCenterTmp) this._badgeCenterTmp = new THREE.Vector3();
+    if (!this._badgeEdgeTmp) this._badgeEdgeTmp = new THREE.Vector3();
+    this._badgeCamRight.set(1, 0, 0).applyQuaternion(this.camera.quaternion);
+    this._badgeCenterTmp.set(0, 2.5, 0);
+    this._badgeEdgeTmp.copy(this._badgeCenterTmp).addScaledVector(this._badgeCamRight, 4.0);
+    this._badgeCenterTmp.project(this.camera);
+    this._badgeEdgeTmp.project(this.camera);
+    const stud4Px = Math.hypot(
+      (this._badgeEdgeTmp.x - this._badgeCenterTmp.x) * 0.5 * vw,
+      (this._badgeEdgeTmp.y - this._badgeCenterTmp.y) * 0.5 * vh
+    );
+    const zoomScale = THREE.MathUtils.clamp(stud4Px / 49, 0.4, 1.42);
 
     for (const [pid, badge] of this.stationBadges.entries()) {
-      const halfW = (badge.el.offsetWidth || 150) * 0.5 + 10;
       const st = this.opponentStations.get(pid);
       if (!st) continue;
       this._v3.copy(st.badgeAnchor).project(this.camera);
@@ -4227,6 +4354,9 @@ export class CardStage {
       }
       const rawX = (this._v3.x * 0.5 + 0.5) * vw;
       const rawY = (-this._v3.y * 0.5 + 0.5) * vh;
+      badge.el.style.setProperty('--pfb-zoom-scale', zoomScale.toFixed(3));
+      const rectW = badge.el.getBoundingClientRect().width;
+      const halfW = (rectW > 0 ? rectW : (badge.el.offsetWidth || 150) * zoomScale) * 0.5 + 10;
       let sx = rawX;
       let sy = rawY;
       if (this.keepBadgesOnScreen) {

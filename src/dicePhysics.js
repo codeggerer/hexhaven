@@ -789,6 +789,9 @@
       this.onTrayClick = opts.onTrayClick || (() => {});
       this.onImpact = opts.onImpact || (() => {});
       this.onCupStateChange = opts.onCupStateChange || (() => {});
+      this.onCupDragSync = opts.onCupDragSync || (() => {});
+      this._lastDragSyncTs = 0;
+      this._onceSettledCbs = [];
 
       this.width = 300;
       this.height = 220;
@@ -1070,6 +1073,7 @@
       this.dragState = null;
       this._targetValues = null;
       this._pendingSettledCb = null;
+      this._onceSettledCbs = [];
       for (let i = 0; i < this.diceCount; i++) {
         const d = this.dice[i];
         d.inCup = false;
@@ -1086,6 +1090,81 @@
       }
       this._snapDisplayToTargets();
       this.render();
+    }
+
+    getCupSnapshot() {
+      return {
+        mode: this.mode,
+        simTime: this.simTime,
+        shakeTimer: this.shakeTimer,
+        shakeEnv: this.shakeEnv,
+        shakePhase: this.shakePhase,
+        approachAngle: this.approachAngle,
+        cupPos: this.cupPos.slice(),
+        cupVel: this.cupVel.slice(),
+        cupAngVel: this.cupAngVel.slice(),
+        cupQ: this.cupQ.slice(),
+        cupVisible: !!this.cupVisible,
+        cupAlpha: this.cupAlpha,
+        dice: this.dice.map((d) => ({
+          held: !!d.held,
+          inCup: !!d.inCup,
+          exitedCup: !!d.exitedCup,
+          pos: d.pos.slice(),
+          vel: d.vel.slice(),
+          q: d.q.slice(),
+          angVel: d.angVel.slice(),
+        })),
+      };
+    }
+
+    applyCupSnapshot(cupSnap, targetMode = 'interactive_cup', silent = false) {
+      if (!cupSnap || !Array.isArray(cupSnap.dice)) return;
+      const prevMode = this.mode;
+      this.dragState = null;
+      this.accumDt = 0;
+      this._targetValues = null;
+      this.mode = targetMode;
+      if (typeof cupSnap.simTime === 'number') this.simTime = cupSnap.simTime;
+      if (typeof cupSnap.shakeTimer === 'number') this.shakeTimer = cupSnap.shakeTimer;
+      if (typeof cupSnap.shakeEnv === 'number') this.shakeEnv = cupSnap.shakeEnv;
+      if (typeof cupSnap.shakePhase === 'number') this.shakePhase = cupSnap.shakePhase;
+      if (typeof cupSnap.approachAngle === 'number') this.approachAngle = cupSnap.approachAngle;
+      if (Array.isArray(cupSnap.cupPos)) this.cupPos = cupSnap.cupPos.slice();
+      if (Array.isArray(cupSnap.cupVel)) this.cupVel = cupSnap.cupVel.slice();
+      if (Array.isArray(cupSnap.cupAngVel)) this.cupAngVel = cupSnap.cupAngVel.slice();
+      if (Array.isArray(cupSnap.cupQ)) this.cupQ = cupSnap.cupQ.slice();
+      this.cupVisible = cupSnap.cupVisible !== undefined ? !!cupSnap.cupVisible : true;
+      this.cupAlpha = typeof cupSnap.cupAlpha === 'number' ? cupSnap.cupAlpha : 1;
+      for (let i = 0; i < this.diceCount; i++) {
+        const sd = cupSnap.dice[i];
+        const d = this.dice[i];
+        if (!sd || !d) continue;
+        d.held = !!sd.held;
+        d.inCup = sd.inCup !== undefined ? !!sd.inCup : !d.held;
+        d.exitedCup = sd.exitedCup !== undefined ? !!sd.exitedCup : d.held;
+        d.tipSuggest = false;
+        d.visRelQ = [1, 0, 0, 0];
+        if (Array.isArray(sd.pos)) d.pos = sd.pos.slice();
+        if (Array.isArray(sd.vel)) d.vel = sd.vel.slice();
+        if (Array.isArray(sd.q)) d.q = sd.q.slice();
+        if (Array.isArray(sd.angVel)) d.angVel = sd.angVel.slice();
+        d.dispPos = d.pos.slice();
+        d.dispQ = d.q.slice();
+      }
+      this._ensureLoop();
+      if (!silent || prevMode !== this.mode) {
+        this.onCupStateChange(this.mode);
+      }
+    }
+
+    onceRollSettled(cb) {
+      if (typeof cb !== 'function') return;
+      if (this.mode === 'idle') {
+        cb(this.dice.map((d) => d.value));
+        return;
+      }
+      this._onceSettledCbs.push(cb);
     }
 
     // Load unheld dice into the cup with truly uniform random 3D angles relative to the cup
@@ -1189,7 +1268,12 @@
       }
       this.dragState = null;
       this.accumDt = 0;
-      if (onSettled) this._pendingSettledCb = onSettled;
+      if (!preserveRng) {
+        this._pendingSettledCb = onSettled || null;
+        this._onceSettledCbs = [];
+      } else if (onSettled) {
+        this._pendingSettledCb = onSettled;
+      }
       if (this.mode !== 'interactive_cup' && this.mode !== 'shaking') {
         this.loadCup(null, false, effectiveSeed);
       }
@@ -1235,6 +1319,7 @@
       this.dragState = null;
       this.accumDt = 0;
       this._pendingSettledCb = onSettled || null;
+      this._onceSettledCbs = [];
       this._targetValues =
         Array.isArray(targetValues) && targetValues.length >= this.diceCount
           ? targetValues.slice(0, this.diceCount)
@@ -1396,6 +1481,7 @@
       this.dragState = null;
       this._targetValues = null;
       this._pendingSettledCb = null;
+      this._onceSettledCbs = [];
       const coords = [
         [-0.82,  0.24],
         [ 0.86, -0.22],
@@ -1580,6 +1666,10 @@
               this.lastRattleTs = now;
               this.onImpact('cup', Math.min(0.9, dist / 24));
             }
+            if (now - this._lastDragSyncTs >= 55) {
+              this._lastDragSyncTs = now;
+              this.onCupDragSync(this.getCupSnapshot(), false);
+            }
           }
           return;
         }
@@ -1607,7 +1697,12 @@
 
       const endDrag = () => {
         if (this.dragState) {
+          const moved = this.dragState.moved > 2;
           this.dragState = null;
+          if (moved && this.mode === 'interactive_cup') {
+            this._lastDragSyncTs = performance.now();
+            this.onCupDragSync(this.getCupSnapshot(), true);
+          }
         }
       };
       this.canvas.addEventListener('pointerup', endDrag);
@@ -2020,8 +2115,10 @@
       const values = this.dice.map((d) => d.value);
       const cb = this._pendingSettledCb;
       this._pendingSettledCb = null;
+      const onceCbs = this._onceSettledCbs.splice(0);
       this.onCupStateChange('idle');
       if (cb) cb(values);
+      for (const fn of onceCbs) fn(values);
       this.onRollSettled(values);
     }
 

@@ -1,5 +1,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import {
+  createRemappedCardCanvas,
+  getColorMode,
+  getPlayerDisplayHex,
+  getTerrainMaterialOverride,
+} from './colorAccessibility.js';
 
 const loader = new GLTFLoader();
 
@@ -213,11 +219,16 @@ export class AssetStore {
     this.settlements = [];
     this.cities = [];
     this.playerMaterials = new Map();
+    this._wcagCardTexCache = new Map();
     this.cardTray = null;
     this.cardBacks = { single: null, double: null, large: null };
     this.cardResources = { thin: new Map(), thick: new Map() };
     this.cardDevs = { thin: new Map(), thick: new Map() };
     this.cardAwards = { thin: new Map(), thick: new Map() };
+    this.scaffoldingMeta = null;
+    this._scaffoldingMetaPromise = null;
+    this._scaffoldingTemplates = new Map();
+    this._scaffoldingPromises = new Map();
   }
 
   async loadAll(onProgress) {
@@ -231,17 +242,17 @@ export class AssetStore {
     this.cardSlots = await cardResp.json();
 
     // Build opaque player materials
+    const activeMode = getColorMode();
     for (const [pid, info] of Object.entries(this.boardSlots.playerColors)) {
-      const color = new THREE.Color(info.hex);
-      this.playerMaterials.set(
-        pid,
-        new THREE.MeshStandardMaterial({
-          color,
-          roughness: 0.34,
-          metalness: 0.0,
-          side: THREE.DoubleSide,
-        })
-      );
+      const color = new THREE.Color(getPlayerDisplayHex(pid, info.hex, activeMode));
+      const mat = new THREE.MeshStandardMaterial({
+        color,
+        roughness: 0.34,
+        metalness: 0.0,
+        side: THREE.DoubleSide,
+      });
+      mat.userData.baseHex = info.hex;
+      this.playerMaterials.set(pid, mat);
     }
 
     const tasks = [];
@@ -340,11 +351,91 @@ export class AssetStore {
         })
       )
     );
+    this.applyColorMode(getColorMode());
+  }
+
+  applyColorMode(mode = getColorMode()) {
+    for (const [pid, mat] of this.playerMaterials.entries()) {
+      const baseHex = mat.userData?.baseHex || this.boardSlots?.playerColors?.[pid]?.hex || '#94A3B8';
+      mat.color.set(getPlayerDisplayHex(pid, baseHex, mode));
+    }
+    for (const [resource, hexTemplate] of this.hexes.entries()) {
+      hexTemplate.traverse((obj) => {
+        if (!obj.isMesh || !obj.material) return;
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const mat of mats) {
+          if (!mat) continue;
+          if (!mat.userData.origColor && mat.color) {
+            mat.userData.origColor = mat.color.clone();
+          }
+          const override = getTerrainMaterialOverride(resource, mat.name, mode);
+          if (override) {
+            mat.color.set(override);
+          } else if (mat.userData.origColor) {
+            mat.color.copy(mat.userData.origColor);
+          }
+        }
+      });
+    }
+    for (const variant of ['thin', 'thick']) {
+      for (const [resource, cardTemplate] of this.cardResources[variant].entries()) {
+        cardTemplate.traverse((obj) => {
+          if (!obj.isMesh || !obj.material) return;
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const mat of mats) {
+            if (!mat || !mat.map) continue;
+            if (!mat.userData.origMap) {
+              mat.userData.origMap = mat.map;
+            }
+            const origMap = mat.userData.origMap;
+            if (mode === 'default') {
+              if (mat.map !== origMap) {
+                mat.map = origMap;
+                mat.needsUpdate = true;
+              }
+              continue;
+            }
+            const cacheKey = `${resource}|${variant}|${mode}|${origMap.uuid}`;
+            let remappedTex = this._wcagCardTexCache.get(cacheKey);
+            if (!remappedTex) {
+              const canvas = createRemappedCardCanvas(origMap.image, resource, mode);
+              if (canvas) {
+                remappedTex = new THREE.CanvasTexture(canvas);
+                remappedTex.colorSpace = origMap.colorSpace;
+                remappedTex.flipY = origMap.flipY;
+                remappedTex.wrapS = origMap.wrapS;
+                remappedTex.wrapT = origMap.wrapT;
+                remappedTex.anisotropy = origMap.anisotropy;
+                remappedTex.needsUpdate = true;
+              } else {
+                remappedTex = origMap;
+              }
+              this._wcagCardTexCache.set(cacheKey, remappedTex);
+            }
+            if (mat.map !== remappedTex) {
+              mat.map = remappedTex;
+              mat.needsUpdate = true;
+            }
+          }
+        });
+      }
+    }
   }
 
   clonePlayerPiece(template, playerId, isHover = false) {
     const clone = template.clone(true);
-    const mat = this.playerMaterials.get(playerId);
+    let mat = this.playerMaterials.get(playerId);
+    if (!mat) {
+      const legacyHex = { gelb: '#F2CD37', schwarz: '#1B222A', braun: '#63371B' }[playerId] || '#94A3B8';
+      mat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color(getPlayerDisplayHex(playerId, legacyHex)),
+        roughness: 0.34,
+        metalness: 0.0,
+        side: THREE.DoubleSide,
+      });
+      mat.userData.baseHex = legacyHex;
+      this.playerMaterials.set(playerId, mat);
+    }
     clone.traverse((obj) => {
       if (!obj.isMesh) return;
       obj.material = mat;
@@ -387,4 +478,216 @@ export class AssetStore {
     });
     return clone;
   }
+
+  async loadScaffoldingMeta() {
+    if (this.scaffoldingMeta) return this.scaffoldingMeta;
+    if (!this._scaffoldingMetaPromise) {
+      this._scaffoldingMetaPromise = fetch(`./data/scaffolding_meta.json?t=${Date.now()}`, { cache: 'no-store' })
+        .then((r) => r.json())
+        .then((meta) => {
+          this.scaffoldingMeta = meta;
+          return meta;
+        });
+    }
+    return this._scaffoldingMetaPromise;
+  }
+
+  async _loadScaffoldingModel(cacheKey, relModelPath, errorLabel) {
+    if (this._scaffoldingTemplates.has(cacheKey)) {
+      return this._scaffoldingTemplates.get(cacheKey);
+    }
+    if (this._scaffoldingPromises.has(cacheKey)) {
+      return this._scaffoldingPromises.get(cacheKey);
+    }
+    const p = this.loadScaffoldingMeta().then(async (meta) => {
+      if (!relModelPath) throw new Error(`Unknown scaffolding asset: ${errorLabel}`);
+      const ver = meta?.version ? `?v=${meta.version}` : '';
+      const g = await loadGLTF(`./${relModelPath}${ver}`);
+      const optimized = optimizeLayoutGroup(g.scene);
+      this._scaffoldingTemplates.set(cacheKey, optimized);
+      return optimized;
+    });
+    this._scaffoldingPromises.set(cacheKey, p);
+    return p;
+  }
+
+  async loadScaffoldingStrip(stripKey) {
+    const meta = await this.loadScaffoldingMeta();
+    return this._loadScaffoldingModel(`strip:${stripKey}`, meta?.strips?.[stripKey]?.model, `strip:${stripKey}`);
+  }
+
+  async loadScaffoldingBorder(borderKey) {
+    const meta = await this.loadScaffoldingMeta();
+    return this._loadScaffoldingModel(`border:${borderKey}`, meta?.borders?.[borderKey]?.model, `border:${borderKey}`);
+  }
+
+  async loadScaffoldingHaven(havenKey) {
+    const meta = await this.loadScaffoldingMeta();
+    return this._loadScaffoldingModel(`haven:${havenKey}`, meta?.havens?.[havenKey]?.model, `haven:${havenKey}`);
+  }
+
+  cloneLayoutStrip(template) {
+    const out = new THREE.Group();
+    for (const im of template.children) {
+      if (!im.isInstancedMesh) continue;
+      const cloneIm = new THREE.InstancedMesh(im.geometry, im.material, im.count);
+      const base = im.userData?.baseMatrices;
+      if (base) {
+        for (let i = 0; i < base.length; i++) {
+          cloneIm.setMatrixAt(i, base[i]);
+        }
+      } else {
+        cloneIm.instanceMatrix.copy(im.instanceMatrix);
+      }
+      cloneIm.userData.baseMatrices = base;
+      cloneIm.userData.baseDecomp = im.userData?.baseDecomp;
+      cloneIm.userData.partKey = im.userData?.partKey;
+      cloneIm.instanceMatrix.needsUpdate = true;
+      cloneIm.frustumCulled = false;
+      cloneIm.castShadow = im.castShadow;
+      cloneIm.receiveShadow = im.receiveShadow;
+      cloneIm.renderOrder = im.renderOrder;
+      out.add(cloneIm);
+    }
+    return out;
+  }
+}
+
+export function resetScaffoldTransforms(scaffoldRoot) {
+  if (!scaffoldRoot) return;
+  for (const stripGroup of scaffoldRoot.children) {
+    resetLayoutTransforms(stripGroup);
+  }
+  scaffoldRoot.visible = true;
+}
+
+export function computeStripLcsPairs(fromKeys, toKeys) {
+  const m = fromKeys.length;
+  const n = toKeys.length;
+  const dp = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
+  for (let i = m - 1; i >= 0; i--) {
+    for (let j = n - 1; j >= 0; j--) {
+      if (fromKeys[i] === toKeys[j]) {
+        dp[i][j] = dp[i + 1][j + 1] + 1;
+      } else {
+        dp[i][j] = dp[i + 1][j] >= dp[i][j + 1] ? dp[i + 1][j] : dp[i][j + 1];
+      }
+    }
+  }
+  const pairs = [];
+  let i = 0;
+  let j = 0;
+  while (i < m && j < n) {
+    if (fromKeys[i] === toKeys[j]) {
+      pairs.push([i, j]);
+      i++;
+      j++;
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      i++;
+    } else {
+      j++;
+    }
+  }
+  return pairs;
+}
+
+export function buildScaffoldMorphPlan(fromEntries = [], toEntries = []) {
+  const fromKeys = fromEntries.map((e) => e.matchKey || e.key);
+  const toKeys = toEntries.map((e) => e.matchKey || e.key);
+  const matchedStripPairs = computeStripLcsPairs(fromKeys, toKeys);
+  const usedFrom = new Set(matchedStripPairs.map((p) => p[0]));
+  const usedTo = new Set(matchedStripPairs.map((p) => p[1]));
+
+  const matchedBricks = [];
+  const tmpStartWorld = new THREE.Vector3();
+  const tmpEndWorld = new THREE.Vector3();
+  const tmpTQuatInv = new THREE.Quaternion();
+  const tmpRelQuat = new THREE.Quaternion();
+
+  for (const [fi, ti] of matchedStripPairs) {
+    const fEntry = fromEntries[fi];
+    const tEntry = toEntries[ti];
+    const fPos = fEntry.group.position;
+    const tPos = tEntry.group.position;
+    const fQuat = fEntry.group.quaternion;
+    const tQuat = tEntry.group.quaternion;
+    tmpTQuatInv.copy(tQuat).invert();
+    tmpRelQuat.copy(tmpTQuatInv).multiply(fQuat);
+
+    const fChildren = fEntry.group.children;
+    const tChildren = tEntry.group.children;
+    for (let mIdx = 0; mIdx < tChildren.length; mIdx++) {
+      const fIm = fChildren[mIdx];
+      const tIm = tChildren[mIdx];
+      const fDecomp = fIm?.userData?.baseDecomp;
+      const tDecomp = tIm?.userData?.baseDecomp;
+      if (!fIm?.isInstancedMesh || !tIm?.isInstancedMesh || !fDecomp || !tDecomp) continue;
+      const count = Math.min(fDecomp.length, tDecomp.length);
+      for (let idx = 0; idx < count; idx++) {
+        const fd = fDecomp[idx];
+        const td = tDecomp[idx];
+        tmpStartWorld.copy(fd.pos).applyQuaternion(fQuat).add(fPos);
+        tmpEndWorld.copy(td.pos).applyQuaternion(tQuat).add(tPos);
+        const localStartPos = tmpStartWorld.clone().sub(tPos).applyQuaternion(tmpTQuatInv);
+        const localStartQuat = tmpRelQuat.clone().multiply(fd.quat);
+        matchedBricks.push({
+          start: {
+            im: fIm,
+            idx,
+            pos: localStartPos,
+            quat: localStartQuat,
+            scale: fd.scale,
+            worldX: tmpStartWorld.x,
+            worldZ: tmpStartWorld.z,
+          },
+          end: {
+            im: tIm,
+            idx,
+            pos: td.pos,
+            quat: td.quat,
+            scale: td.scale,
+            worldX: tmpEndWorld.x,
+            worldZ: tmpEndWorld.z,
+          },
+        });
+      }
+    }
+  }
+
+  const collectStripBricks = (entry) => {
+    const items = [];
+    const ePos = entry.group.position;
+    const eQuat = entry.group.quaternion;
+    const wPos = new THREE.Vector3();
+    for (const im of entry.group.children) {
+      const decomp = im?.userData?.baseDecomp;
+      if (!im?.isInstancedMesh || !decomp) continue;
+      for (let idx = 0; idx < decomp.length; idx++) {
+        const d = decomp[idx];
+        wPos.copy(d.pos).applyQuaternion(eQuat).add(ePos);
+        items.push({
+          im,
+          idx,
+          pos: d.pos,
+          quat: d.quat,
+          scale: d.scale,
+          worldX: wPos.x,
+          worldZ: wPos.z,
+        });
+      }
+    }
+    return items;
+  };
+
+  const unmatchedFrom = [];
+  fromEntries.forEach((entry, idx) => {
+    if (!usedFrom.has(idx)) unmatchedFrom.push(...collectStripBricks(entry));
+  });
+
+  const unmatchedTo = [];
+  toEntries.forEach((entry, idx) => {
+    if (!usedTo.has(idx)) unmatchedTo.push(...collectStripBricks(entry));
+  });
+
+  return { matchedBricks, unmatchedFrom, unmatchedTo };
 }

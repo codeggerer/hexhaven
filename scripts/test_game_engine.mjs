@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { generateShuffledBoard } from '../src/boardGenerator.js';
 import {
   RESOURCES,
   BUILD_COSTS,
@@ -88,7 +89,7 @@ function deterministicRng(seed = 42) {
   const setupPlayers = [
     { id: 'rot', name: 'Rot', isBot: false },
     { id: 'blau', name: 'Blau', isBot: false },
-    { id: 'gelb', name: 'Gelb', isBot: false },
+    { id: 'orange', name: 'Orange', isBot: false },
   ];
   const state = createGameState({
     modeKey: '3-4',
@@ -100,25 +101,25 @@ function deterministicRng(seed = 42) {
     rng: deterministicRng(7),
   });
 
-  // Runde 1: Rot=8, Blau=8, Gelb=5 -> Stechen zwischen Rot & Blau!
+  // Runde 1: Rot=8, Blau=8, Orange=5 -> Stechen zwischen Rot & Blau!
   assert.equal(state.phase, 'determine_starter');
   assert.equal(state.tokensRevealed, false);
   assert.equal(applyStarterRoll(state, 4, 4).stage, 'next_contender'); // Rot 8
   assert.equal(applyStarterRoll(state, 5, 3).stage, 'next_contender'); // Blau 8
-  const tie = applyStarterRoll(state, 2, 3); // Gelb 5
+  const tie = applyStarterRoll(state, 2, 3); // Orange 5
   assert.equal(tie.stage, 'tiebreaker');
   assert.deepEqual(tie.winners, ['rot', 'blau']);
   assert.equal(getActivePlayerId(state), 'rot');
 
-  // Stechen Runde 2: Rot=6, Blau=9 -> Blau gewinnt & Reihenfolge dreht zu ['blau', 'gelb', 'rot']!
+  // Stechen Runde 2: Rot=6, Blau=9 -> Blau gewinnt & Reihenfolge dreht zu ['blau', 'orange', 'rot']!
   assert.equal(applyStarterRoll(state, 3, 3).stage, 'next_contender');
   const winRoll = applyStarterRoll(state, 4, 5);
   assert.equal(winRoll.stage, 'winner');
   assert.equal(winRoll.winnerId, 'blau');
-  assert.deepEqual(state.playerOrder, ['blau', 'gelb', 'rot']);
+  assert.deepEqual(state.playerOrder, ['blau', 'orange', 'rot']);
   assert.equal(state.phase, 'founding_settlement');
 
-  const expectedOrder = ['blau', 'gelb', 'rot', 'rot', 'gelb', 'blau'];
+  const expectedOrder = ['blau', 'orange', 'rot', 'rot', 'orange', 'blau'];
   let lastRoadRes = null;
   for (let step = 0; step < expectedOrder.length; step++) {
     const pid = expectedOrder[step];
@@ -161,7 +162,7 @@ function deterministicRng(seed = 42) {
     setupPlayers: [
       { id: 'rot', name: 'Rot', isBot: false },
       { id: 'blau', name: 'Blau', isBot: false },
-      { id: 'gelb', name: 'Gelb', isBot: false },
+      { id: 'orange', name: 'Orange', isBot: false },
     ],
   });
   state.phase = 'main';
@@ -194,7 +195,7 @@ function deterministicRng(seed = 42) {
     setupPlayers: [
       { id: 'rot', name: 'Rot', isBot: false },
       { id: 'blau', name: 'Blau', isBot: false },
-      { id: 'gelb', name: 'Gelb', isBot: false },
+      { id: 'orange', name: 'Orange', isBot: false },
     ],
   });
   state.players.rot.resources = { holz: 4, lehm: 3, schaf: 2, weizen: 0, erz: 0 }; // 9 Karten -> 4 abwerfen
@@ -233,7 +234,7 @@ function deterministicRng(seed = 42) {
     setupPlayers: [
       { id: 'rot', name: 'Rot', isBot: false },
       { id: 'blau', name: 'Blau', isBot: false },
-      { id: 'gelb', name: 'Gelb', isBot: false },
+      { id: 'orange', name: 'Orange', isBot: false },
     ],
   });
   state.phase = 'main';
@@ -277,7 +278,7 @@ function deterministicRng(seed = 42) {
     setupPlayers: [
       { id: 'rot', name: 'Rot', isBot: false },
       { id: 'blau', name: 'Blau', isBot: false },
-      { id: 'gelb', name: 'Gelb', isBot: false },
+      { id: 'orange', name: 'Orange', isBot: false },
     ],
   });
   state.phase = 'main';
@@ -318,7 +319,7 @@ function deterministicRng(seed = 42) {
     setupPlayers: [
       { id: 'rot', name: 'Rot', isBot: false },
       { id: 'blau', name: 'Blau', isBot: false },
-      { id: 'gelb', name: 'Gelb', isBot: false },
+      { id: 'orange', name: 'Orange', isBot: false },
     ],
   });
   state.phase = 'main';
@@ -365,7 +366,7 @@ function deterministicRng(seed = 42) {
   const setupPlayers = [
     { id: 'rot', name: 'Bot 1', isBot: true },
     { id: 'blau', name: 'Bot 2', isBot: true },
-    { id: 'gelb', name: 'Bot 3', isBot: true },
+    { id: 'orange', name: 'Bot 3', isBot: true },
     { id: 'gruen', name: 'Bot 4', isBot: true },
     { id: 'weiss', name: 'Bot 5', isBot: true },
   ];
@@ -449,9 +450,9 @@ function deterministicRng(seed = 42) {
     setupPlayers: [
       { id: 'rot', name: 'Rot', isBot: false },
       { id: 'blau', name: 'Blau', isBot: true },
-      { id: 'gelb', name: 'Gelb', isBot: true },
+      { id: 'orange', name: 'Orange', isBot: true },
       { id: 'gruen', name: 'Grün', isBot: true },
-      { id: 'schwarz', name: 'Schwarz', isBot: true },
+      { id: 'lila', name: 'Lila', isBot: true },
       { id: 'weiss', name: 'Weiß', isBot: true },
     ],
     useSpecialBuildPhase: true,
@@ -480,7 +481,7 @@ function deterministicRng(seed = 42) {
     setupPlayers: [
       { id: 'rot', name: 'Rot', isBot: false },
       { id: 'blau', name: 'Blau', isBot: false },
-      { id: 'gelb', name: 'Gelb', isBot: false },
+      { id: 'orange', name: 'Orange', isBot: false },
     ],
     friendlyRobber: true,
     hideBankCounts: true,
@@ -499,23 +500,23 @@ function deterministicRng(seed = 42) {
   assert.equal(state.discardQueue[0].playerId, 'blau');
   assert.equal(state.discardQueue[0].required, 3);
 
-  // 8c. Freundlicher Räuber: Gelb hat 3 öffentliche SP (angreifbar), Blau hat 2 SP (geschützt)
+  // 8c. Freundlicher Räuber: Orange hat 3 öffentliche SP (angreifbar), Blau hat 2 SP (geschützt)
   const hUnprotected = modeData.hexes.find((h) => h.id !== state.robberHexId && h.id !== 1);
   const vBlue = modeData.vertices.find((v) => v.hexIds.includes(1) && !v.hexIds.includes(hUnprotected.id));
   const vYellowA = modeData.vertices.find((v) => v.hexIds.includes(hUnprotected.id) && !v.hexIds.includes(1));
-  // Zwei weitere isolierte Siedlungen für Gelb -> 3 SP
+  // Zwei weitere isolierte Siedlungen für Orange -> 3 SP
   const vYellowB = modeData.vertices.find((v) => !v.hexIds.includes(1) && v.id !== vYellowA.id);
   const vYellowC = modeData.vertices.find((v) => !v.hexIds.includes(1) && v.id !== vYellowA.id && v.id !== vYellowB.id);
 
   state.settlements.set(vBlue.id, { playerId: 'blau', variant: 0, kind: 'settlement' });
-  state.settlements.set(vYellowA.id, { playerId: 'gelb', variant: 0, kind: 'settlement' });
-  state.settlements.set(vYellowB.id, { playerId: 'gelb', variant: 1, kind: 'settlement' });
-  state.settlements.set(vYellowC.id, { playerId: 'gelb', variant: 2, kind: 'settlement' });
+  state.settlements.set(vYellowA.id, { playerId: 'orange', variant: 0, kind: 'settlement' });
+  state.settlements.set(vYellowB.id, { playerId: 'orange', variant: 1, kind: 'settlement' });
+  state.settlements.set(vYellowC.id, { playerId: 'orange', variant: 2, kind: 'settlement' });
 
   state.discardQueue = [];
   state.phase = 'robber_move';
   assert.equal(canPlaceRobberAtHex(state, 'rot', 1), false, 'Hex mit Spieler < 3 SP geschützt');
-  assert.equal(canPlaceRobberAtHex(state, 'rot', hUnprotected.id), true, 'Hex nur mit Gelb (3 SP) erlaubt');
+  assert.equal(canPlaceRobberAtHex(state, 'rot', hUnprotected.id), true, 'Hex nur mit Orange (3 SP) erlaubt');
   const blockedRes = performMoveRobber(state, 'rot', 1, rng);
   assert.equal(blockedRes.ok, false);
   const okRob = performMoveRobber(state, 'rot', hUnprotected.id, rng);
@@ -554,7 +555,7 @@ function deterministicRng(seed = 42) {
     setupPlayers: [
       { id: 'rot', name: 'Bot Pro 1', isBot: true },
       { id: 'blau', name: 'Bot Pro 2', isBot: true },
-      { id: 'gelb', name: 'Bot Pro 3', isBot: true },
+      { id: 'orange', name: 'Bot Pro 3', isBot: true },
       { id: 'gruen', name: 'Bot Pro 4', isBot: true },
     ],
     botDifficulty: 'pro',
@@ -567,11 +568,11 @@ function deterministicRng(seed = 42) {
   proState.settlements.set(vRot.id, { playerId: 'rot', variant: 0, kind: 'settlement' });
   proState.players.rot.resources = { holz: 0, lehm: 0, schaf: 0, weizen: 2, erz: 1 }; // braucht noch 2 Erz für Stadt!
   proState.players.blau.resources = { holz: 1, lehm: 1, schaf: 0, weizen: 0, erz: 3 };
-  proState.players.gelb.resources = { holz: 3, lehm: 2, schaf: 0, weizen: 0, erz: 0 };
+  proState.players.orange.resources = { holz: 3, lehm: 2, schaf: 0, weizen: 0, erz: 0 };
   proState.memory.hands.blau = { holz: 1, lehm: 1, schaf: 0, weizen: 0, erz: 3 };
-  proState.memory.hands.gelb = { holz: 3, lehm: 2, schaf: 0, weizen: 0, erz: 0 };
+  proState.memory.hands.orange = { holz: 3, lehm: 2, schaf: 0, weizen: 0, erz: 0 };
   proState.phase = 'robber_steal';
-  const pickedVictim = chooseBotStealVictim(proState, 'rot', ['gelb', 'blau']);
+  const pickedVictim = chooseBotStealVictim(proState, 'rot', ['orange', 'blau']);
   assert.equal(pickedVictim, 'blau', 'Profi-Bot wählt per Kartenzählen das Opfer mit dem benötigten Erz');
 
   // 9b. Smartes Abwerfen behält Stadt-Ressourcen statt alles gleichmäßig wegzuwerfen
@@ -589,7 +590,7 @@ function deterministicRng(seed = 42) {
     setupPlayers: [
       { id: 'rot', name: 'P1', isBot: true },
       { id: 'blau', name: 'P2', isBot: true },
-      { id: 'gelb', name: 'P3', isBot: true },
+      { id: 'orange', name: 'P3', isBot: true },
       { id: 'gruen', name: 'P4', isBot: true },
     ],
     botDifficulty: 'pro',
@@ -656,13 +657,13 @@ function deterministicRng(seed = 42) {
     setupPlayers: [
       { id: 'rot', name: 'Rot', isBot: false },
       { id: 'blau', name: 'Blau', isBot: false },
-      { id: 'gelb', name: 'Gelb', isBot: false },
+      { id: 'orange', name: 'Orange', isBot: false },
       { id: 'gruen', name: 'Grün', isBot: false },
     ],
   });
   state.players.rot.resources = { holz: 4, lehm: 2, schaf: 2, weizen: 0, erz: 0 }; // 8 -> 4 abwerfen
   state.players.blau.resources = { holz: 2, lehm: 3, schaf: 3, weizen: 2, erz: 0 }; // 10 -> 5 abwerfen
-  state.players.gelb.resources = { holz: 3, lehm: 3, schaf: 0, weizen: 2, erz: 1 }; // 9 -> 4 abwerfen
+  state.players.orange.resources = { holz: 3, lehm: 3, schaf: 0, weizen: 2, erz: 1 }; // 9 -> 4 abwerfen
   state.players.gruen.resources = { holz: 2, lehm: 2, schaf: 0, weizen: 0, erz: 0 }; // 4 -> kein Abwurf
   state.phase = 'roll';
 
@@ -671,7 +672,7 @@ function deterministicRng(seed = 42) {
   assert.equal(state.phase, 'discard');
   assert.deepEqual(
     state.discardQueue.map((d) => d.playerId),
-    ['rot', 'blau', 'gelb']
+    ['rot', 'blau', 'orange']
   );
 
   // Zug bleibt gesperrt während noch Spieler abwerfen müssen
@@ -680,12 +681,12 @@ function deterministicRng(seed = 42) {
   assert.equal(endTurn(state).ok, false, 'Zugende vor Abwurfende blockiert');
   assert.equal(performDiscard(state, 'gruen', { holz: 0, lehm: 0, schaf: 0, weizen: 0, erz: 0 }).ok, false);
 
-  // Letzter in der Queue (gelb) darf parallel zuerst abwerfen
-  const dGelb = performDiscard(state, 'gelb', { holz: 2, lehm: 2, schaf: 0, weizen: 0, erz: 0 });
-  assert.equal(dGelb.ok, true);
-  assert.equal(totalCards(state.players.gelb.resources), 5);
+  // Letzter in der Queue (orange) darf parallel zuerst abwerfen
+  const dOrange = performDiscard(state, 'orange', { holz: 2, lehm: 2, schaf: 0, weizen: 0, erz: 0 });
+  assert.equal(dOrange.ok, true);
+  assert.equal(totalCards(state.players.orange.resources), 5);
   assert.equal(state.phase, 'discard', 'Phase bleibt discard bis rot & blau fertig sind');
-  assert.equal(performDiscard(state, 'gelb', { holz: 1, lehm: 0, schaf: 0, weizen: 0, erz: 0 }).ok, false, 'Doppeltes Abwerfen blockiert');
+  assert.equal(performDiscard(state, 'orange', { holz: 1, lehm: 0, schaf: 0, weizen: 0, erz: 0 }).ok, false, 'Doppeltes Abwerfen blockiert');
   assert.equal(performMoveRobber(state, 'rot', targetHex).ok, false, 'Räuber weiterhin blockiert');
 
   // rot wirft als Zweiter ab -> blau fehlt noch -> weiterhin gesperrt
@@ -742,7 +743,7 @@ function deterministicRng(seed = 42) {
     setupPlayers: [
       { id: 'rot', name: 'Rot', isBot: false },
       { id: 'blau', name: 'Blau', isBot: false },
-      { id: 'gelb', name: 'Gelb', isBot: false },
+      { id: 'orange', name: 'Orange', isBot: false },
     ],
   });
   assert.equal(stdState.allowRoadThroughSettlements, false, 'Default: Straßen durch fremde Orte AUS');
@@ -777,7 +778,7 @@ function deterministicRng(seed = 42) {
     setupPlayers: [
       { id: 'rot', name: 'Rot', isBot: false },
       { id: 'blau', name: 'Blau', isBot: false },
-      { id: 'gelb', name: 'Gelb', isBot: false },
+      { id: 'orange', name: 'Orange', isBot: false },
     ],
     allowRoadThroughSettlements: true,
     noSplitLongestRoad: true,
@@ -816,7 +817,7 @@ function deterministicRng(seed = 42) {
     setupPlayers: [
       { id: 'rot', name: 'Rot', isBot: false },
       { id: 'blau', name: 'Blau', isBot: false },
-      { id: 'gelb', name: 'Gelb', isBot: false },
+      { id: 'orange', name: 'Orange', isBot: false },
     ],
   });
   state.phase = 'main';
@@ -846,7 +847,7 @@ function deterministicRng(seed = 42) {
   assert.equal(endRes.gameover, true);
   assert.equal(state.phase, 'gameover');
 
-  const endGuestState = deserializeGameState(serializeGameStateForPlayer(state, 'gelb'));
+  const endGuestState = deserializeGameState(serializeGameStateForPlayer(state, 'orange'));
   assert.equal(endGuestState.players.blau.devCards[0].type, 'vp');
   assert.equal(getPlayerScore(endGuestState, 'blau', true), 7);
   assert.equal(getPlayerScore(endGuestState, 'rot', true), 10);
@@ -863,7 +864,7 @@ function deterministicRng(seed = 42) {
     setupPlayers: [
       { id: 'rot', name: 'Rot', isBot: false },
       { id: 'blau', name: 'Blau', isBot: false },
-      { id: 'gelb', name: 'Gelb', isBot: false },
+      { id: 'orange', name: 'Orange', isBot: false },
     ],
   });
   state.phase = 'main';
@@ -874,7 +875,7 @@ function deterministicRng(seed = 42) {
   state.settlements.set(5, { playerId: 'blau', variant: 0, kind: 'city' });
   endTurn(state); // Zug 1 -> 2
   assert.equal(state.stats.vpHistory.length, 1);
-  assert.deepEqual(state.stats.vpHistory[0], { turn: 1, scores: { rot: 2, blau: 2, gelb: 0 } });
+  assert.deepEqual(state.stats.vpHistory[0], { turn: 1, scores: { rot: 2, blau: 2, orange: 0 } });
 
   // Zug 2: Blau holt Längste Handelsstraße (5 Straßen) + 1 versteckte VP-Karte => 5 VP!
   state.phase = 'main';
@@ -896,29 +897,29 @@ function deterministicRng(seed = 42) {
   state.players.blau.devCards.push({ id: 701, type: 'vp', boughtTurn: 2 });
   endTurn(state); // Zug 2 -> 3
   assert.equal(state.stats.vpHistory.length, 2);
-  assert.deepEqual(state.stats.vpHistory[1], { turn: 2, scores: { rot: 2, blau: 5, gelb: 0 } });
+  assert.deepEqual(state.stats.vpHistory[1], { turn: 2, scores: { rot: 2, blau: 5, orange: 0 } });
 
   // Während laufender Partie bleibt vpHistory für Gast-Clients leer (kein Leak geheimer VP-Karten!)
   const midGuest = deserializeGameState(serializeGameStateForPlayer(state, 'rot'));
   assert.deepEqual(midGuest.stats.vpHistory, []);
 
-  // Zug 3: Gelb baut auf 10 VP -> checkVictory speichert finalen Punkt
-  state.activePlayerIndex = 2; // Gelb
+  // Zug 3: Orange baut auf 10 VP -> checkVictory speichert finalen Punkt
+  state.activePlayerIndex = 2; // Orange
   state.phase = 'main';
-  state.settlements.set(20, { playerId: 'gelb', variant: 0, kind: 'city' });
-  state.settlements.set(25, { playerId: 'gelb', variant: 1, kind: 'city' });
-  state.settlements.set(30, { playerId: 'gelb', variant: 2, kind: 'city' });
-  state.settlements.set(35, { playerId: 'gelb', variant: 3, kind: 'city' });
-  state.players.gelb.devCards.push({ id: 702, type: 'vp', boughtTurn: 3 });
-  state.players.gelb.devCards.push({ id: 703, type: 'vp', boughtTurn: 3 });
+  state.settlements.set(20, { playerId: 'orange', variant: 0, kind: 'city' });
+  state.settlements.set(25, { playerId: 'orange', variant: 1, kind: 'city' });
+  state.settlements.set(30, { playerId: 'orange', variant: 2, kind: 'city' });
+  state.settlements.set(35, { playerId: 'orange', variant: 3, kind: 'city' });
+  state.players.orange.devCards.push({ id: 702, type: 'vp', boughtTurn: 3 });
+  state.players.orange.devCards.push({ id: 703, type: 'vp', boughtTurn: 3 });
   const winRes = endTurn(state);
   assert.equal(winRes.gameover, true);
   assert.equal(state.stats.vpHistory.length, 3);
-  assert.deepEqual(state.stats.vpHistory[2], { turn: 3, scores: { rot: 2, blau: 5, gelb: 10 } });
+  assert.deepEqual(state.stats.vpHistory[2], { turn: 3, scores: { rot: 2, blau: 5, orange: 10 } });
 
   const endGuest = deserializeGameState(serializeGameStateForPlayer(state, 'rot'));
   assert.equal(endGuest.stats.vpHistory.length, 3);
-  assert.equal(endGuest.stats.vpHistory[2].scores.gelb, 10);
+  assert.equal(endGuest.stats.vpHistory[2].scores.orange, 10);
 }
 
 // Test 14: Authoritative Persistenz-Serialisierung (Offline-Save & Host-Recovery)
@@ -932,7 +933,7 @@ function deterministicRng(seed = 42) {
     setupPlayers: [
       { id: 'rot', name: 'Host', isBot: false },
       { id: 'blau', name: 'Gast', isBot: false },
-      { id: 'gelb', name: 'Bot', isBot: true },
+      { id: 'orange', name: 'Bot', isBot: true },
     ],
   });
   state.phase = 'main';
@@ -970,7 +971,7 @@ function deterministicRng(seed = 42) {
     setupPlayers: [
       { id: 'rot', name: 'Jürgen', isBot: false },
       { id: 'blau', name: 'Céline', isBot: false },
-      { id: 'gelb', name: 'Bot 3', isBot: true },
+      { id: 'orange', name: 'Bot 3', isBot: true },
     ],
   });
   state.phase = 'main';

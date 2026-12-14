@@ -24,6 +24,7 @@
         <span class="hht-dot"></span>
         <span class="hht-label"></span>
       </div>
+      <div id="piece-hover-tooltip" class="hex-hover-tooltip piece-hover-tooltip hidden" aria-hidden="true"></div>
 
       <!-- Personal In-Game Settings Modal -->
       <div id="modal-settings" class="modal-backdrop hidden">
@@ -110,19 +111,73 @@
 
             <label class="rule-card">
               <div class="rule-text">
+                <strong data-i18n="prefPieceTooltipsTitle">Show Building Tooltips</strong>
+                <small data-i18n="prefPieceTooltipsDesc">Display player name &amp; color when hovering over roads, settlements, or cities</small>
+              </div>
+              <input type="checkbox" class="rule-toggle" id="chk-pref-piece-tooltips" checked />
+            </label>
+
+            <label class="rule-card">
+              <div class="rule-text">
+                <strong data-i18n="prefSecretVpHintTitle">Show Hidden VP Hint (+?)</strong>
+                <small data-i18n="prefSecretVpHintDesc">Show +? next to opponents’ VP while they hold unplayed development cards</small>
+              </div>
+              <input type="checkbox" class="rule-toggle" id="chk-pref-secret-vp-hint" checked />
+            </label>
+
+            <label class="rule-card">
+              <div class="rule-text">
                 <strong data-i18n="prefHarborLabelsTitle">Show Harbor Labels</strong>
                 <small data-i18n="prefHarborLabelsDesc">Display trade ratio badges outside board harbors</small>
               </div>
               <input type="checkbox" class="rule-toggle" id="chk-pref-harbor-labels" />
             </label>
 
-            <label class="rule-card">
+            <div class="rule-card settings-lang-row">
               <div class="rule-text">
-                <strong data-i18n="prefDistinctBorderTitle">Distinct Sea Border Color</strong>
-                <small data-i18n="prefDistinctBorderDesc">Use a sea-teal border tone so blue player pieces stand out clearly</small>
+                <strong data-i18n="prefSeaColorTitle">Sea Color</strong>
+                <small data-i18n="prefSeaColorDesc">Choose standard blue, high-contrast teal, or the active player's color for the board border</small>
               </div>
-              <input type="checkbox" class="rule-toggle" id="chk-pref-distinct-border" />
-            </label>
+              <span class="lang-select-wrap">
+                <select id="sel-pref-sea-color" class="lang-select" aria-label="Sea Color">
+                  <option value="default" data-i18n="seaColorDefault">Standard</option>
+                  <option value="distinct" data-i18n="seaColorDistinct">Distinct from Blue</option>
+                  <option value="active_player" data-i18n="seaColorActivePlayer">Active Player</option>
+                </select>
+                <svg class="lang-select-chevron" viewBox="0 0 12 12" width="12" height="12" fill="none" aria-hidden="true"><path d="M2.5 4.5L6 8L9.5 4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </span>
+            </div>
+
+            <div class="rule-card settings-lang-row">
+              <div class="rule-text">
+                <strong data-i18n="prefColorModeTitle">Color Accessibility (WCAG)</strong>
+                <small data-i18n="prefColorModeDesc">High-contrast colorblind palettes with player symbols &amp; chart patterns</small>
+              </div>
+              <span class="lang-select-wrap">
+                <select id="sel-pref-color-mode" class="lang-select" aria-label="Color Accessibility Mode">
+                  <option value="default" data-i18n="colorModeDefault">Standard</option>
+                  <option value="rg_blind" data-i18n="colorModeRgBlind">Red-Green (WCAG)</option>
+                  <option value="by_blind" data-i18n="colorModeByBlind">Blue-Yellow (WCAG)</option>
+                  <option value="high_contrast" data-i18n="colorModeHighContrast">High Contrast (WCAG)</option>
+                </select>
+                <svg class="lang-select-chevron" viewBox="0 0 12 12" width="12" height="12" fill="none" aria-hidden="true"><path d="M2.5 4.5L6 8L9.5 4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </span>
+            </div>
+
+            <div class="rule-card settings-lang-row">
+              <div class="rule-text">
+                <strong data-i18n="prefGraphicsModeTitle">Graphics &amp; Battery</strong>
+                <small data-i18n="prefGraphicsModeDesc">Reduce shadows, resolution, blur &amp; water detail to save battery and keep your device cool</small>
+              </div>
+              <span class="lang-select-wrap">
+                <select id="sel-pref-graphics-mode" class="lang-select" aria-label="Graphics and Battery Mode">
+                  <option value="balanced" data-i18n="graphicsBalanced">Balanced (Default)</option>
+                  <option value="power_saver" data-i18n="graphicsPowerSaver">Power Saver</option>
+                  <option value="high" data-i18n="graphicsHigh">High Quality</option>
+                </select>
+                <svg class="lang-select-chevron" viewBox="0 0 12 12" width="12" height="12" fill="none" aria-hidden="true"><path d="M2.5 4.5L6 8L9.5 4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </span>
+            </div>
 
             <div id="settings-export-card" class="adv-card settings-export-card hidden">
               <div class="settings-export-head">
@@ -222,6 +277,12 @@
       <aside id="dice-panel" class="dice-panel hidden">
         <div id="dice-starter-status" class="dice-starter-status hidden"></div>
         <div class="dice-tray-wrap" id="dice-tray-wrap">
+          <button
+            type="button"
+            id="btn-dice-size-toggle"
+            class="dice-size-toggle hidden"
+            aria-label="Toggle auto-enlarge for other players' dice rolls"
+          >−</button>
           <span id="dice-mini-sum" class="dice-mini-sum hidden"></span>
           <canvas id="dice-canvas" class="dice-canvas" data-i18n-aria="diceAria" aria-label="3D Physics Dice Bowl"></canvas>
         </div>
@@ -238,9 +299,9 @@
 
       <!-- Compact 2-Turn Activity Feed + Online Room Code Header -->
       <aside id="turn-feed-panel" class="turn-feed-panel hidden" aria-live="polite">
-        <div id="tf-room-head" class="tf-room-head hidden">
+        <button type="button" id="tf-room-head" class="tf-room-head hidden" data-i18n-title="mpCopy" title="Copy">
           <span id="tf-room-label" class="tf-room-label">Room 000000</span>
-        </div>
+        </button>
         <div id="tf-feed-list" class="tf-feed-list"></div>
       </aside>
 
@@ -268,6 +329,9 @@
           <div id="hand-cards" class="hand-cards hidden"></div>
 
           <div id="game-build-bar" class="game-build-bar hide-costs">
+            <button type="button" id="btn-undo-action" class="game-tool-btn undo-dock-btn" data-i18n-title="btnUndoTitle" data-i18n-aria="btnUndoAria" title="Undo Last Action" aria-label="Undo Last Action" disabled>
+              <span class="undo-dock-label" data-i18n="btnUndo">Undo</span>
+            </button>
             <button class="game-tool-btn icon-build-btn" data-game-tool="road" data-i18n-title="toolRoadTitle" data-i18n-aria="toolRoadAria" title="Build Road (1× Wood, 1× Brick)" aria-label="Build Road">
               <span id="count-tool-road" class="gtool-rem">15</span>
               <span class="gtool-icon-wrap"><img id="icon-tool-road" class="gtool-3d-icon is-road" alt="Road" /><span class="gtool-fallback"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="9" width="18" height="6" rx="1.5"/><circle cx="7.5" cy="9" r="1.2"/><circle cx="12" cy="9" r="1.2"/><circle cx="16.5" cy="9" r="1.2"/></svg></span></span>
@@ -309,8 +373,13 @@
                 <span class="rc-chip is-erz"></span>
               </span>
             </button>
-            <button id="btn-open-trade" class="game-tool-btn simple-btn" data-i18n-title="btnTradeTitle" title="Trade with harbor/bank or opponents">
-              <span class="gtool-top" data-i18n="btnTrade">Trade</span>
+            <button id="btn-open-trade" class="game-tool-btn simple-btn trade-dock-btn" data-i18n-title="btnTradeTitle" data-i18n-aria="btnTrade" title="Trade with harbor/bank or opponents" aria-label="Trade">
+              <span class="gtool-trade-icon" aria-hidden="true">
+                <svg viewBox="0 0 48 38" width="26" height="19" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M4 11 H40 L33 5 M40 11 L33 17"/>
+                  <path d="M44 27 H8 L15 21 M8 27 L15 33"/>
+                </svg>
+              </span>
             </button>
             <button id="btn-end-turn" class="game-tool-btn simple-btn end-turn-btn" data-i18n-title="btnEndTurnTitle" title="End turn">
               <span class="gtool-top" data-i18n="btnEndTurn">End Turn</span>
@@ -420,7 +489,7 @@
           <div id="setup-lobby-banner" class="mp-lobby-banner hidden">
             <div class="mp-banner-top">
               <div class="mp-code-left">
-                <span class="mp-code-digits" id="mp-lobby-code">000000</span>
+                <span class="mp-code-digits" id="mp-lobby-code" data-i18n-title="mpCopy" title="Copy" role="button" tabindex="0">000000</span>
                 <button type="button" id="btn-mp-copy-code" class="btn btn-ghost btn-compact" data-i18n="mpCopy">Copy</button>
               </div>
 
@@ -435,19 +504,26 @@
           </div>
 
           <div id="setup-config-section" class="setup-config-section">
-            <div class="setup-options-row">
-              <div class="setup-field">
-                <label data-i18n="setupBoardSize">Board Size</label>
-                <div class="segmented setup-seg">
-                  <button type="button" class="setup-mode-btn active" data-setup-mode="3-4" data-i18n="mode34Label">3–4 Players (19)</button>
-                  <button type="button" class="setup-mode-btn" data-setup-mode="5-6" data-i18n="mode56Label">5–6 Players (30)</button>
-                </div>
+            <div class="setup-field">
+              <label data-i18n="setupBoardSize">Board Size</label>
+              <div class="segmented setup-seg">
+                <button type="button" class="setup-mode-btn active" data-setup-mode="3-4" data-i18n="mode34Label">3–4 Players (19)</button>
+                <button type="button" class="setup-mode-btn" data-setup-mode="5-6" data-i18n="mode56Label">5–6 Players (30)</button>
               </div>
+            </div>
+            <div class="setup-options-row">
               <div class="setup-field">
                 <label data-i18n="setupTerrainLabel">Tile Distribution</label>
                 <div class="segmented setup-seg">
                   <button type="button" class="setup-terrain-btn active" data-balanced="true" data-i18n="terrainBalanced" data-i18n-title="terrainBalancedTitle" title="No identical adjacent resources">Balanced</button>
                   <button type="button" class="setup-terrain-btn" data-balanced="false" data-i18n="terrainRandom">Random</button>
+                </div>
+              </div>
+              <div class="setup-field">
+                <label data-i18n="setupNumbersLabel">Number Distribution</label>
+                <div class="segmented setup-seg">
+                  <button type="button" class="setup-numbers-btn active" data-balanced="true" data-i18n="numbersBalanced" data-i18n-title="numbersBalancedTitle" title="Keep 6/8 &amp; 2/12 apart and balance pip clusters">Balanced</button>
+                  <button type="button" class="setup-numbers-btn" data-balanced="false" data-i18n="numbersRandom">Random</button>
                 </div>
               </div>
             </div>
@@ -672,6 +748,22 @@
           <div class="modal-actions">
             <button type="button" id="btn-edit-live-trade" class="btn btn-primary hidden" data-i18n="tradeEditBtn">Edit Trade</button>
             <button type="button" id="btn-cancel-live-trade" class="btn btn-ghost" data-i18n="tradeCancelBtn">Cancel Trade</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="undo-proposal-popup" class="modal-backdrop hidden">
+        <div class="modal-card trade-popup-card" role="dialog" aria-modal="true" aria-labelledby="undo-proposal-title">
+          <div class="ptrade-live-head">
+            <span id="undo-proposal-title" class="trade-popup-title" data-i18n="undoVoteTitle">Undo Request</span>
+            <span id="undo-timer-text" class="timer-badge">15.0s</span>
+          </div>
+          <div class="timer-bar"><div id="undo-timer-fill"></div></div>
+          <p id="undo-proposal-question" class="undo-proposal-question"></p>
+          <div id="undo-live-summary" class="ptrade-result-banner hidden"></div>
+          <div id="undo-responses" class="ptrade-responses"></div>
+          <div class="modal-actions">
+            <button type="button" id="btn-undo-cancel" class="btn btn-ghost hidden" data-i18n="undoCancel">Cancel</button>
           </div>
         </div>
       </div>

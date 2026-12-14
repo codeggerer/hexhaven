@@ -1,8 +1,15 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { AssetStore, buildLayoutMorphPlan, resetLayoutTransforms } from './assetLoader.js';
+import {
+  AssetStore,
+  buildLayoutMorphPlan,
+  buildScaffoldMorphPlan,
+  resetLayoutTransforms,
+  resetScaffoldTransforms,
+} from './assetLoader.js';
 import { generateShuffledBoard, getTokenPips, RESOURCE_LABELS } from './boardGenerator.js';
+import { planScaffoldAssembly } from './scaffoldBorderPlanner.js';
 import { createIslandEnvironment } from './environment.js';
 import {
   canPlaceRoad,
@@ -27,6 +34,7 @@ import { GameController } from './gameController.js';
 import { generateGameThumbnails } from './iconThumbnails.js';
 import { createOverviewIconTextures } from './overviewIcons.js';
 import { applyDOMTranslations, getLang, setLang, t, tColor, tRes, tRuleReason } from './i18n.js';
+import { getPlayerDisplayHex, getResourceDisplayHex, setColorModeState, wcagSwatchHtml } from './colorAccessibility.js';
 
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
@@ -93,6 +101,19 @@ class InselbauerApp {
     this.colliderGroup = new THREE.Group();
     this.indicatorGroup = new THREE.Group();
     this.ghostGroup = new THREE.Group();
+    this.scaffoldGroup = new THREE.Group();
+    this.scaffoldGroup.visible = false;
+    this.scaffoldHexGroup = new THREE.Group();
+    this.scaffoldHexGroup.visible = false;
+    this.activeScaffoldPresetId = null;
+    this._activeScaffoldChainKeys = null;
+    this._activeScaffoldLabel = '';
+    this._activeScaffoldRoot = null;
+    this._scaffoldEntries = [];
+    this._scaffoldHexSlots = [];
+    this._scaffoldHexRecords = new Map();
+    this._scaffoldBounds = null;
+    this._scaffoldLoadSeq = 0;
 
     this.hexMeshes = new Map(); // hexId -> Object3D
     this.tokenMeshes = new Map(); // hexId -> Object3D
@@ -123,6 +144,7 @@ class InselbauerApp {
     this._morphZeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
     this.camLerpAnim = null;
     this.avoidAdjacentSameResource = true;
+    this.avoidAdjacentExtremeTokens = true;
     this.camViewMode = 'angle';
     this.camMovedSinceReset = false;
     this._programmaticCamMove = false;
@@ -137,9 +159,12 @@ class InselbauerApp {
 
     this.hoveredTarget = null;
     this.hoveredHexId = null;
+    this.hoveredPiece = null;
     this.showHexTooltips = false;
+    this.showPieceTooltips = true;
+    this.harborLabelMode = 'off';
     this.showHarborLabels = false;
-    this.distinctBorderColor = false;
+    this.borderColorMode = 'default';
     this.overviewMode = false;
     this.overviewHighlight = null;
     this.overviewIconTextures = createOverviewIconTextures();
@@ -190,8 +215,10 @@ class InselbauerApp {
       side: THREE.DoubleSide,
     });
     this._harborTexCache = new Map();
+    this._billboardHarbors = [];
     this._harborDownRay = new THREE.Raycaster();
     this._hexTooltipProj = new THREE.Vector3();
+    this._pieceTooltipProj = new THREE.Vector3();
     this.currentGhost = null;
     this.blockedHoverMesh = null;
     this.ghostBaseY = 0;
@@ -204,6 +231,14 @@ class InselbauerApp {
     this.pendingPointer = null;
     this.clock = new THREE.Clock();
     this.env = null;
+    this._rafId = null;
+    this._renderHoldFrames = 2;
+    this._isTabHidden = typeof document !== 'undefined' ? Boolean(document.hidden) : false;
+    this._harborSyncDirty = true;
+    this._overviewSyncDirty = true;
+    this._tooltipsDirty = false;
+    this._prevCamPos = new THREE.Vector3();
+    this._prevCamTarget = new THREE.Vector3();
 
     this.initScene();
     this.bindUI();
@@ -221,7 +256,7 @@ class InselbauerApp {
     );
     this.camera.position.set(0, 38, 42);
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'default' });
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -255,7 +290,7 @@ class InselbauerApp {
     this.scene.add(rimLight);
 
     // Endless ocean water + illustrated horizon island dome + sun at light direction
-    this.env = createIslandEnvironment(this.scene, this.sunLight.position);
+    this.env = createIslandEnvironment(this.scene, this.sunLight.position, () => this.requestRender(2));
 
     this.boardGroup.rotation.y = Math.PI / 2; // Gerade Brettkanten oben & unten für alle Ansichten
     this.boardGroup.add(
@@ -269,7 +304,9 @@ class InselbauerApp {
       this.exitGroup,
       this.colliderGroup,
       this.indicatorGroup,
-      this.ghostGroup
+      this.ghostGroup,
+      this.scaffoldGroup,
+      this.scaffoldHexGroup
     );
     this.scene.add(this.boardGroup);
 
@@ -278,7 +315,7 @@ class InselbauerApp {
     this.controls.dampingFactor = 0.22;
     this.controls.screenSpacePanning = false; // Rechtsklick-Verschieben bleibt horizontal auf Spielebene
     this.controls.minDistance = 16;
-    this.controls.maxDistance = 240;
+    this.controls.maxDistance = 360;
     this.controls.maxPolarAngle = Math.PI * 0.47;
     this.controls.minPolarAngle = 0.04;
     this.controls.target.set(0, 1.8, 0);
@@ -300,7 +337,20 @@ class InselbauerApp {
       ) {
         this.camMovedSinceReset = true;
       }
+      this._harborSyncDirty = true;
+      this._overviewSyncDirty = true;
+      this._tooltipsDirty = true;
+      this.requestRender(1);
     });
+  }
+
+  requestRender(frames = 1) {
+    if (frames > 0) {
+      this._renderHoldFrames = Math.max(this._renderHoldFrames || 0, frames);
+    }
+    if (!this._isTabHidden && this._rafId === null) {
+      this._rafId = requestAnimationFrame(() => this.animate());
+    }
   }
 
   boot() {
@@ -311,7 +361,19 @@ class InselbauerApp {
     this.gameHooks = this.gameController.getHooks();
     this.sandbox = () => this.gameController.startSandboxMode();
     window.__inselhoff = this;
-    this.animate();
+    document.addEventListener('visibilitychange', () => {
+      this._isTabHidden = Boolean(document.hidden);
+      if (this._isTabHidden) {
+        if (this._rafId !== null) {
+          cancelAnimationFrame(this._rafId);
+          this._rafId = null;
+        }
+      } else {
+        this.clock.getDelta();
+        this.requestRender(2);
+      }
+    });
+    this.requestRender(3);
 
     this.assetsReadyPromise = this.assets
       .loadAll()
@@ -324,11 +386,14 @@ class InselbauerApp {
           assets: this.assets,
           modeKey: this.modeKey,
           onCardSound: (kind) => playCardSound(kind),
+          onNeedsRender: () => this.requestRender(2),
           keepBadgesOnScreen: this.gameController?.userPrefs?.keepBadgesOnScreen ?? true,
+          showSecretVpHint: this.gameController?.userPrefs?.showSecretVpHint ?? true,
         });
         this.cardStage.setActionBarRight(this.actionBarPos === 'right');
         this._applyBorderColorPreference();
         this.switchBoardMode('3-4', true);
+        this.requestRender(3);
         const stillInSetup =
           !this.gameController.isGameActive &&
           !this.gameController.isSandboxScenarioPreview &&
@@ -379,6 +444,15 @@ class InselbauerApp {
     vec.applyAxisAngle(Y_AXIS, tile.rotationY);
     vec.add(new THREE.Vector3(slot.x, slot.y, slot.z));
     return vec;
+  }
+
+  getRobberWorldPos(hexId) {
+    const pos = this.getTokenWorldPos(hexId);
+    const tile = this.boardConfig?.tiles?.[hexId];
+    if (tile && tile.token !== null) {
+      pos.y += 0.4;
+    }
+    return pos;
   }
 
   _clearMorphSoundTimers() {
@@ -538,6 +612,7 @@ class InselbauerApp {
       }
       this.placedVertexMeshes.clear();
       this.placedEdgeMeshes.clear();
+      this._hidePieceTooltip();
     }
 
     return maxExitEnd;
@@ -554,8 +629,21 @@ class InselbauerApp {
   _finishLayoutMorph() {
     this._clearMorphSoundTimers();
     if (!this.layoutMorphAnim) return;
-    const { fromGroup, toGroup } = this.layoutMorphAnim;
+    const { fromGroup, toGroup, isScaffoldMorph } = this.layoutMorphAnim;
     this.layoutMorphAnim = null;
+    if (isScaffoldMorph) {
+      if (fromGroup && fromGroup.parent === this.scaffoldGroup) {
+        this.scaffoldGroup.remove(fromGroup);
+      }
+      if (toGroup) {
+        resetScaffoldTransforms(toGroup);
+        if (toGroup.parent !== this.scaffoldGroup) {
+          this.scaffoldGroup.add(toGroup);
+        }
+      }
+      this.markShadowDirty();
+      return;
+    }
     if (fromGroup) {
       this.boardGroup.remove(fromGroup);
       resetLayoutTransforms(fromGroup);
@@ -670,6 +758,7 @@ class InselbauerApp {
   }
 
   switchBoardMode(modeKey, immediateCam = false, opts = {}) {
+    if (this.activeScaffoldPresetId) this.clearScaffoldPreview(false);
     const { animateTransition = false } = opts;
     const prevMode = this.modeKey;
     this._finishLayoutMorph();
@@ -879,9 +968,10 @@ class InselbauerApp {
     const stageRef = previewStage || this.cardStage;
     if (stageRef) stageRef.setCamViewMode(viewMode);
     const isLarge = this.modeKey === '5-6';
-    const halfX = isLarge ? 39.5 : 34.5;
-    const halfZ = isLarge ? 39.0 : 30.2;
-    const flatHalfX = isLarge ? 21.0 : 18.5;
+    const sb = this._scaffoldBounds;
+    const halfX = sb ? sb.worldHalfX : isLarge ? 39.5 : 34.5;
+    const halfZ = sb ? sb.worldHalfZ : isLarge ? 39.0 : 30.2;
+    const flatHalfX = sb ? sb.worldHalfX * 0.72 : isLarge ? 21.0 : 18.5;
 
     // 8 äußere Eckpunkte des um 90° gedrehten sechseckigen Bretts (+ leichte Berghöhe hinten)
     const pts = [
@@ -955,6 +1045,7 @@ class InselbauerApp {
         duration: lerpDuration,
       };
       this.camMovedSinceReset = false;
+      this.requestRender(2);
       return;
     }
     this.camLerpAnim = null;
@@ -964,6 +1055,10 @@ class InselbauerApp {
     this.controls.update();
     this._programmaticCamMove = false;
     this.camMovedSinceReset = false;
+    this._harborSyncDirty = true;
+    this._overviewSyncDirty = true;
+    this._tooltipsDirty = true;
+    this.requestRender(2);
   }
 
   toggleCameraView() {
@@ -978,7 +1073,10 @@ class InselbauerApp {
   clampCameraTarget() {
     const t = this.controls.target;
     t.y = 1.8;
-    const maxR = this.modeKey === '5-6' ? 68 : 54;
+    const maxR = Math.max(
+      this.modeKey === '5-6' ? 68 : 54,
+      this._scaffoldBounds ? Math.max(this._scaffoldBounds.worldHalfX, this._scaffoldBounds.worldHalfZ) * 1.65 : 0
+    );
     const r = Math.hypot(t.x, t.z);
     if (r > maxR) {
       const s = maxR / r;
@@ -993,7 +1091,10 @@ class InselbauerApp {
   }
 
   markShadowDirty() {
-    this.renderer.shadowMap.needsUpdate = true;
+    if (this.renderer.shadowMap.enabled) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+    this.requestRender(2);
   }
 
   startDropAnim({ mesh, targetY, startOffset = 3.1, delay = 0, duration = 0.40, onImpact = null }) {
@@ -1145,6 +1246,9 @@ class InselbauerApp {
   }
 
   setGameModeActive(active) {
+    if (active && this.activeScaffoldPresetId) {
+      this.clearScaffoldPreview(false);
+    }
     this.boardRevealAnim = null;
     this.boardGroup.position.set(0, 0, 0);
     this.boardGroup.scale.setScalar(1);
@@ -1156,6 +1260,7 @@ class InselbauerApp {
     document.getElementById('hud-game-bottom')?.classList.toggle('hidden', !active);
     document.getElementById('btn-fullscreen')?.classList.toggle('hidden', !active);
     if (this.cardStage) this.cardStage.setActive(active);
+    this._applyBorderColorPreference();
 
     document.getElementById('sandbox-controls')?.classList.toggle('hidden', !showSandbox);
     document.getElementById('sandbox-players-panel')?.classList.toggle('hidden', !showSandbox);
@@ -1164,11 +1269,15 @@ class InselbauerApp {
     if (!this.camMovedSinceReset) {
       this.resetCamera(true, this.camViewMode);
     }
+    this._harborSyncDirty = true;
+    this._overviewSyncDirty = true;
+    this.requestRender(2);
   }
 
   setActivePlayerAndTool(playerId, tool) {
     this.activePlayerId = playerId;
     this.activeTool = tool;
+    this._applyBorderColorPreference();
     this.clearGhost();
     this.refreshBuildIndicators();
   }
@@ -1178,6 +1287,7 @@ class InselbauerApp {
     const edge = mode.edges[edgeId];
     if (!edge) return;
     const mesh = this.assets.clonePlayerPiece(this.assets.road, playerId, false);
+    mesh.userData.pieceInfo = { kind: 'road', id: edgeId, playerId };
     mesh.position.set(edge.mx, edge.my, edge.mz);
     mesh.rotation.y = edge.yaw;
     this.pieceGroup.add(mesh);
@@ -1204,6 +1314,7 @@ class InselbauerApp {
     const vtx = mode.vertices[vertexId];
     if (!vtx) return;
     const mesh = this.assets.clonePlayerPiece(this.assets.settlements[variant], playerId, false);
+    mesh.userData.pieceInfo = { kind: 'settlement', id: vertexId, playerId };
     mesh.position.set(vtx.x, vtx.y, vtx.z);
     mesh.rotation.y = this.getVertexOrientation(vertexId);
     this.pieceGroup.add(mesh);
@@ -1240,6 +1351,7 @@ class InselbauerApp {
     this.markShadowDirty();
 
     const mesh = this.assets.clonePlayerPiece(this.assets.cities[cityVar], playerId, false);
+    mesh.userData.pieceInfo = { kind: 'city', id: vertexId, playerId };
     mesh.position.set(vtx.x, vtx.y, vtx.z);
     mesh.rotation.y = this.getVertexOrientation(vertexId);
     this.pieceGroup.add(mesh);
@@ -1283,7 +1395,7 @@ class InselbauerApp {
           this.questionMeshes.set(tile.hexId, qm);
         }
       } else {
-        tokMesh.visible = tile.hexId !== this.boardConfig.robberHexId;
+        tokMesh.visible = true;
       }
     }
     this.markShadowDirty();
@@ -1302,7 +1414,7 @@ class InselbauerApp {
 
     const mode = this.getModeData();
     const numbered = this.boardConfig.tiles
-      .filter((t) => t.token !== null && t.hexId !== this.boardConfig.robberHexId && this.tokenMeshes.has(t.hexId))
+      .filter((t) => t.token !== null && this.tokenMeshes.has(t.hexId))
       .slice()
       .sort((a, b) => {
         const ha = mode.hexes[a.hexId];
@@ -1388,6 +1500,7 @@ class InselbauerApp {
   shuffleIsland(withSound = true, opts = {}) {
     const {
       avoidAdjacentSameResource = this.avoidAdjacentSameResource,
+      avoidAdjacentExtremeTokens = this.avoidAdjacentExtremeTokens,
       animateIntro = false,
       introStartDelay = 0,
       cascadeSound = true,
@@ -1397,6 +1510,7 @@ class InselbauerApp {
     } = opts;
 
     this.clearGhost();
+    if (this.activeScaffoldPresetId) this.clearScaffoldPreview(false);
     this._stopHexSoundLoop();
     this.hexIntroAnims = [];
     this.hexInstanceRecords.clear();
@@ -1413,7 +1527,10 @@ class InselbauerApp {
           tiles: boardConfig.tiles.map((t) => ({ ...t })),
           robberHexId: boardConfig.robberHexId,
         }
-      : generateShuffledBoard(this.modeKey, mode.hexes, { avoidAdjacentSameResource });
+      : generateShuffledBoard(this.modeKey, mode.hexes, {
+          avoidAdjacentSameResource,
+          avoidAdjacentExtremeTokens,
+        });
 
     // Group terrain hexes by resource into InstancedMeshes (~42 draw calls instead of ~210)
     const tilesByResource = new Map();
@@ -1429,9 +1546,6 @@ class InselbauerApp {
         tokMesh.position.copy(pos);
         // Zahlenchip zeigt trotz 90°-Brettdrehung aufrecht zum Spieler
         tokMesh.rotation.y = -Math.PI / 2;
-        if (tile.hexId === this.boardConfig.robberHexId) {
-          tokMesh.visible = false;
-        }
         this.tokenGroup.add(tokMesh);
         this.tokenMeshes.set(tile.hexId, tokMesh);
       }
@@ -1577,34 +1691,9 @@ class InselbauerApp {
   placeRobberAtHex(hexId, animate = true) {
     this._isRobberPeekHovered = false;
     this._robberPeekAmt = 0;
-    const prevHexId = this.boardConfig.robberHexId;
-    if (prevHexId !== null && prevHexId !== hexId) {
-      const prevTok = this.tokenMeshes.get(prevHexId);
-      if (prevTok) {
-        if (animate) {
-          this.startDropAnim({
-            mesh: prevTok,
-            targetY: this.getTokenWorldPos(prevHexId).y,
-            startOffset: 0,
-            delay: 0.14,
-            duration: 0.26,
-          });
-        } else {
-          prevTok.scale.set(1, 1, 1);
-          prevTok.visible = true;
-        }
-      }
-    }
-
     this.boardConfig.robberHexId = hexId;
-    // Swap out number token on the target hex and place robber directly on that stud
-    const nextTok = this.tokenMeshes.get(hexId);
-    if (nextTok) {
-      this.dropAnims = this.dropAnims.filter((a) => a.mesh !== nextTok);
-      nextTok.visible = false;
-    }
 
-    const targetPos = this.getTokenWorldPos(hexId);
+    const targetPos = this.getRobberWorldPos(hexId);
     if (animate) {
       const dx = targetPos.x - this.robberMesh.position.x;
       const dz = targetPos.z - this.robberMesh.position.z;
@@ -1685,7 +1774,9 @@ class InselbauerApp {
     const pid = isGame ? this.gameHooks.getActiveBuildPlayerId() : this.activePlayerId;
     const boardState = isGame ? this.gameHooks.getBoardState() : this.boardState;
     const validIds = isGame ? new Set(this.gameHooks.getValidTargets(this.activeTool)) : null;
-    const playerColor = new THREE.Color(this.assets.boardSlots.playerColors[pid].hex);
+    const playerColor = new THREE.Color(
+      getPlayerDisplayHex(pid, this.assets.boardSlots.playerColors[pid]?.hex || '#E03131')
+    );
 
     if (this.activeTool === 'road') {
       const geo = new THREE.BoxGeometry(0.92, 0.08, 2.85);
@@ -1796,40 +1887,280 @@ class InselbauerApp {
     }
   }
 
-  setShowHarborLabels(enabled) {
-    this.showHarborLabels = Boolean(enabled);
+  setShowPieceTooltips(enabled) {
+    this.showPieceTooltips = Boolean(enabled);
+    if (!this.showPieceTooltips) {
+      this._hidePieceTooltip();
+    }
+  }
+
+  setShowHarborLabels(modeOrBool) {
+    const enabled = modeOrBool === true || modeOrBool === 'billboard' || modeOrBool === 'flat';
+    this.harborLabelMode = enabled ? 'billboard' : 'off';
+    this.showHarborLabels = enabled;
     this.refreshHarborBadges();
   }
 
-  setDistinctBorderColor(enabled) {
-    this.distinctBorderColor = Boolean(enabled);
+  setBorderColorMode(modeOrBool) {
+    const mode =
+      modeOrBool === 'distinct' || modeOrBool === 'active_player' || modeOrBool === 'default'
+        ? modeOrBool
+        : modeOrBool
+        ? 'distinct'
+        : 'default';
+    this.borderColorMode = mode;
     this._applyBorderColorPreference();
+  }
+
+  setGraphicsMode(mode) {
+    const normalized = mode === 'power_saver' || mode === 'high' ? mode : 'balanced';
+    this.graphicsMode = normalized;
+    if (typeof document !== 'undefined' && document.documentElement) {
+      document.documentElement.dataset.powerSaver = normalized === 'power_saver' ? '1' : '0';
+    }
+    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+    const nextPixelRatio =
+      normalized === 'power_saver' ? 1.0 : normalized === 'high' ? Math.min(dpr, 1.75) : Math.min(dpr, 1.25);
+    if (this.renderer) {
+      this.renderer.setPixelRatio(nextPixelRatio);
+      this._syncViewportSize();
+    }
+    this.env?.setOceanSimple?.(normalized === 'power_saver');
+
+    const wantShadows = normalized !== 'power_saver';
+    const targetMapSize = normalized === 'high' ? 2048 : 1024;
+    if (this.renderer && this.sunLight) {
+      const prevShadowEnabled = Boolean(this.renderer.shadowMap.enabled);
+      const sizeChanged = this.sunLight.shadow.mapSize.width !== targetMapSize;
+      this.renderer.shadowMap.enabled = wantShadows;
+      this.sunLight.castShadow = wantShadows;
+      if (wantShadows && sizeChanged) {
+        this.sunLight.shadow.mapSize.set(targetMapSize, targetMapSize);
+        if (this.sunLight.shadow.map) {
+          this.sunLight.shadow.map.dispose();
+          this.sunLight.shadow.map = null;
+        }
+      }
+      if (prevShadowEnabled !== wantShadows && this.scene) {
+        this.scene.traverse((obj) => {
+          if (!obj.material) return;
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const m of mats) {
+            if (m) m.needsUpdate = true;
+          }
+        });
+      }
+      if (wantShadows) {
+        this.renderer.shadowMap.needsUpdate = true;
+      }
+    }
+    this.requestRender(2);
+  }
+
+  setDistinctBorderColor(enabled) {
+    this.setBorderColorMode(enabled ? 'distinct' : 'default');
+  }
+
+  setColorMode(mode) {
+    const normalized = setColorModeState(mode);
+    if (!this.assetsReady || !this.assets?.boardSlots) return;
+    this.assets.applyColorMode?.(normalized);
+    this.gameThumbnails = generateGameThumbnails(this.assets);
+    this._rebuildOverviewIcons();
+    this._applyOverviewMode();
+    this._applyBorderColorPreference();
+    this.refreshHarborBadges?.();
+    this.renderPlayerPalette?.();
+    this.refreshBuildIndicators?.();
+    this._hideHexTooltip();
+    this._hidePieceTooltip();
+    if (this.gameController?.isGameActive || this.gameController?.isSandboxScenarioPreview) {
+      this.cardStage?.syncState?.(this.gameController.state, this.gameController.getVisualActivePlayerId());
+    }
+  }
+
+  _getBorderActivePlayerHex() {
+    let pid = null;
+    if (this.gameController?.isGameActive || this.gameController?.isSandboxScenarioPreview) {
+      pid = this.gameController.getVisualActivePlayerId?.() || this.activePlayerId;
+    } else if (this.isSandboxMode) {
+      pid = this.activePlayerId;
+    }
+    if (!pid) return null;
+    const statePlayer = this.gameController?.state?.players?.[pid];
+    const baseHex = statePlayer?.hex || this.assets?.boardSlots?.playerColors?.[pid]?.hex || null;
+    if (!baseHex) return null;
+    return getPlayerDisplayHex(pid, baseHex);
+  }
+
+  _ensureLayoutRimUniforms(layoutGroup) {
+    if (layoutGroup.userData._rimUniforms) return layoutGroup.userData._rimUniforms;
+    layoutGroup.updateMatrixWorld(true);
+    const invLayout = layoutGroup.matrixWorld.clone().invert();
+    const relMat = new THREE.Matrix4();
+    const v = new THREE.Vector3();
+    const normals = [
+      [1, 0],
+      [0.5, Math.sqrt(3) / 2],
+      [-0.5, Math.sqrt(3) / 2],
+      [-1, 0],
+      [-0.5, -Math.sqrt(3) / 2],
+      [0.5, -Math.sqrt(3) / 2],
+    ];
+    const instMat = new THREE.Matrix4();
+    const objRelMat = new THREE.Matrix4();
+    const wallMax = [-Infinity, -Infinity, -Infinity, -Infinity, -Infinity, -Infinity];
+    layoutGroup.traverse((obj) => {
+      if (!obj.isMesh || !obj.geometry?.attributes?.position) return;
+      const activeMat = obj.userData?.origMat || obj.material;
+      const mats = Array.isArray(activeMat) ? activeMat : [activeMat];
+      if (!mats.some((m) => m?.name === 'ldraw_33_Trans_Dark_Blue')) return;
+      const pos = obj.geometry.attributes.position;
+      objRelMat.multiplyMatrices(invLayout, obj.matrixWorld);
+      if (obj.isInstancedMesh) {
+        const count = obj.count || 0;
+        for (let inst = 0; inst < count; inst++) {
+          const baseMat = obj.userData?.baseMatrices?.[inst];
+          if (baseMat) {
+            relMat.multiplyMatrices(objRelMat, baseMat);
+          } else {
+            obj.getMatrixAt(inst, instMat);
+            relMat.multiplyMatrices(objRelMat, instMat);
+          }
+          for (let i = 0; i < pos.count; i++) {
+            v.fromBufferAttribute(pos, i).applyMatrix4(relMat);
+            for (let k = 0; k < 6; k++) {
+              const proj = normals[k][0] * v.x + normals[k][1] * v.z;
+              if (proj > wallMax[k]) wallMax[k] = proj;
+            }
+          }
+        }
+      } else {
+        for (let i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i).applyMatrix4(objRelMat);
+          for (let k = 0; k < 6; k++) {
+            const proj = normals[k][0] * v.x + normals[k][1] * v.z;
+            if (proj > wallMax[k]) wallMax[k] = proj;
+          }
+        }
+      }
+    });
+    const uniforms = {
+      uRimActive: { value: 0.0 },
+      uRimColor: { value: new THREE.Color('#0055BF') },
+      uOrigBlueColor: { value: new THREE.Color('#0055BF') },
+      uWallMax: { value: wallMax },
+      uBoardInvMatrix: { value: new THREE.Matrix4() },
+    };
+    layoutGroup.userData._rimUniforms = uniforms;
+    return uniforms;
+  }
+
+  _attachRimMaskShader(mat, rimUniforms) {
+    if (!mat || mat.userData._rimShaderAttached) return;
+    mat.userData._rimShaderAttached = true;
+    mat.userData._rimUniforms = rimUniforms;
+    mat.customProgramCacheKey = () => 'board-outer-rim-mask-v2';
+    mat.onBeforeCompile = (shader) => {
+      const u = mat.userData._rimUniforms;
+      shader.uniforms.uRimActive = u.uRimActive;
+      shader.uniforms.uRimColor = u.uRimColor;
+      shader.uniforms.uOrigBlueColor = u.uOrigBlueColor;
+      shader.uniforms.uWallMax = u.uWallMax;
+      shader.uniforms.uBoardInvMatrix = u.uBoardInvMatrix;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+uniform mat4 uBoardInvMatrix;
+varying vec2 vRimBoardXZ;`
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+vec4 rimLocalPos = vec4(transformed, 1.0);
+#ifdef USE_INSTANCING
+  rimLocalPos = instanceMatrix * rimLocalPos;
+#endif
+vec4 rimWPos = modelMatrix * rimLocalPos;
+vRimBoardXZ = (uBoardInvMatrix * rimWPos).xz;`
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+uniform float uRimActive;
+uniform vec3 uRimColor;
+uniform vec3 uOrigBlueColor;
+uniform float uWallMax[6];
+varying vec2 vRimBoardXZ;`
+        )
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+if (uRimActive > 0.5) {
+  float d0 = uWallMax[0] - vRimBoardXZ.x;
+  float d1 = uWallMax[1] - (0.5 * vRimBoardXZ.x + 0.8660254 * vRimBoardXZ.y);
+  float d2 = uWallMax[2] - (-0.5 * vRimBoardXZ.x + 0.8660254 * vRimBoardXZ.y);
+  float d3 = uWallMax[3] + vRimBoardXZ.x;
+  float d4 = uWallMax[4] - (-0.5 * vRimBoardXZ.x - 0.8660254 * vRimBoardXZ.y);
+  float d5 = uWallMax[5] - (0.5 * vRimBoardXZ.x - 0.8660254 * vRimBoardXZ.y);
+  float rimDepth = min(min(min(d0, d1), min(d2, d3)), min(d4, d5));
+  diffuseColor.rgb = (rimDepth <= 2.004) ? uRimColor : uOrigBlueColor;
+}`
+        );
+    };
+    mat.needsUpdate = true;
   }
 
   _applyBorderColorPreference() {
     if (!this.assets?.layouts) return;
+    this.boardGroup?.updateMatrixWorld?.(true);
+    const activePlayerHex = this.borderColorMode === 'active_player' ? this._getBorderActivePlayerHex() : null;
     for (const layoutGroup of this.assets.layouts.values()) {
+      const rimUniforms = this._ensureLayoutRimUniforms(layoutGroup);
+      if (this.boardGroup) {
+        rimUniforms.uBoardInvMatrix.value.copy(this.boardGroup.matrixWorld).invert();
+      }
+      rimUniforms.uRimActive.value = this.borderColorMode === 'active_player' && activePlayerHex ? 1.0 : 0.0;
+      if (activePlayerHex) {
+        rimUniforms.uRimColor.value.set(activePlayerHex);
+      }
       layoutGroup.traverse((obj) => {
         if (!obj.isMesh) return;
         const activeMat = obj.userData?.origMat || obj.material;
         if (!activeMat) return;
         const mats = Array.isArray(activeMat) ? activeMat : [activeMat];
         for (const mat of mats) {
+          const isOuterRim = mat.name === 'ldraw_1_Blue' || mat.name === 'ldraw_33_Trans_Dark_Blue';
+          const isInnerSea = mat.name === 'ldraw_322_Medium_Azure' || mat.name === 'ldraw_43_Trans_Light_Blue';
+          if (!isOuterRim && !isInnerSea) continue;
           const isOpaqueSea = mat.name === 'ldraw_1_Blue' || mat.name === 'ldraw_322_Medium_Azure';
-          const isTransSea =
-            mat.name === 'ldraw_33_Trans_Dark_Blue' || mat.name === 'ldraw_43_Trans_Light_Blue';
-          if (!isOpaqueSea && !isTransSea) continue;
           if (!mat.userData.origColor) {
             mat.userData.origColor = mat.color.clone();
           }
-          if (this.distinctBorderColor) {
+          if (mat.name === 'ldraw_1_Blue') {
+            this._attachRimMaskShader(mat, rimUniforms);
+            rimUniforms.uOrigBlueColor.value.copy(mat.userData.origColor);
+          }
+          if (this.borderColorMode === 'active_player' && activePlayerHex) {
+            if (mat.name === 'ldraw_33_Trans_Dark_Blue') {
+              mat.color.set(activePlayerHex);
+            } else {
+              mat.color.copy(mat.userData.origColor);
+            }
+          } else if (this.borderColorMode === 'distinct') {
             mat.color.set(isOpaqueSea ? '#14758C' : '#126480');
           } else {
             mat.color.copy(mat.userData.origColor);
           }
+          if (mat.userData._halfTransVariant?.color) {
+            mat.userData._halfTransVariant.color.copy(mat.color);
+          }
         }
       });
     }
+    this.requestRender(2);
   }
 
   toggleOverviewMode() {
@@ -1841,12 +2172,16 @@ class InselbauerApp {
     if (highlightFilter !== undefined) {
       this.overviewHighlight = highlightFilter;
     }
+    this._overviewSyncDirty = true;
     this._applyOverviewMode();
+    this.requestRender(2);
   }
 
   setOverviewHighlight(highlightFilter = null) {
     this.overviewHighlight = highlightFilter;
+    this._overviewSyncDirty = true;
     this._applyOverviewMode();
+    this.requestRender(2);
   }
 
   _getHalfTransMat(mat) {
@@ -1856,6 +2191,9 @@ class InselbauerApp {
       const clone = mat.clone();
       clone.transparent = true;
       clone.opacity = 0.5;
+      if (mat.userData._rimUniforms) {
+        this._attachRimMaskShader(clone, mat.userData._rimUniforms);
+      }
       clone.needsUpdate = true;
       mat.userData._halfTransVariant = clone;
     }
@@ -1931,12 +2269,12 @@ class InselbauerApp {
     if (!mode?.hexes) return;
 
     const tileSideColors = {
-      holz: '#1d6b3c',
-      lehm: '#8a3418',
-      schaf: '#4d8a1e',
-      weizen: '#b8860b',
-      erz: '#525c6a',
-      wueste: '#E4CD9E',
+      holz: getResourceDisplayHex('holz', '#1d6b3c'),
+      lehm: getResourceDisplayHex('lehm', '#8a3418'),
+      schaf: getResourceDisplayHex('schaf', '#4d8a1e'),
+      weizen: getResourceDisplayHex('weizen', '#b8860b'),
+      erz: getResourceDisplayHex('erz', '#525c6a'),
+      wueste: getResourceDisplayHex('wueste', '#E4CD9E'),
     };
 
     for (const tile of this.boardConfig.tiles) {
@@ -1984,7 +2322,8 @@ class InselbauerApp {
   _syncOverviewIconsVisibility() {
     if (!this.overviewIconGroup) return;
     this.overviewIconGroup.visible = Boolean(
-      this.overviewMode &&
+      !this.activeScaffoldPresetId &&
+        this.overviewMode &&
         !this.overviewHighlight &&
         !this.boardRevealAnim &&
         !this.layoutMorphAnim &&
@@ -2075,7 +2414,7 @@ class InselbauerApp {
         }
       }
       if (this.robberMesh && this.boardConfig.robberHexId != null && !this.robberAnim) {
-        this.robberMesh.position.copy(this.getTokenWorldPos(this.boardConfig.robberHexId));
+        this.robberMesh.position.copy(this.getRobberWorldPos(this.boardConfig.robberHexId));
       }
     }
 
@@ -2150,7 +2489,7 @@ class InselbauerApp {
       return this._harborTexCache.get(cacheKey);
     }
 
-    const pxPerStud = 128;
+    const pxPerStud = 256;
     const plaqueH = 1.40;
     const measureCanvas = document.createElement('canvas');
     const mctx = measureCanvas.getContext('2d');
@@ -2205,7 +2544,7 @@ class InselbauerApp {
     const centerY = canvasH * 0.5;
 
     if (showDot) {
-      const dotColor = HEX_BADGE_COLORS[harborType] || '#64748b';
+      const dotColor = getResourceDisplayHex(harborType, HEX_BADGE_COLORS[harborType] || '#64748b');
       const dotCx = startX + dotDia * 0.5;
       ctx.beginPath();
       ctx.arc(dotCx, centerY, dotDia * 0.5, 0, Math.PI * 2);
@@ -2274,11 +2613,12 @@ class InselbauerApp {
       container.innerHTML = '';
       container.classList.add('hidden');
     }
+    this._billboardHarbors = [];
     if (!this.harborGroup) return;
     while (this.harborGroup.children.length > 0) {
       const holder = this.harborGroup.children[0];
       holder.traverse((obj) => {
-        if (obj.isMesh) {
+        if (obj.isMesh || obj.isSprite) {
           obj.geometry?.dispose?.();
           obj.material?.dispose?.();
         }
@@ -2357,51 +2697,727 @@ class InselbauerApp {
         }
       }
 
-      const { texture, width, height } = this._getHarborPlaqueTexture(h.type);
-      const geo = new THREE.PlaneGeometry(width, height);
-      const mat = new THREE.MeshBasicMaterial({
-        map: texture,
-        transparent: true,
-        side: THREE.FrontSide,
-        polygonOffset: true,
-        polygonOffsetFactor: -2,
-        polygonOffsetUnits: -2,
-      });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.rotation.x = -Math.PI / 2;
-      mesh.renderOrder = 4;
-
-      const holder = new THREE.Group();
-      holder.position.set(placed.x, placed.y, placed.z);
-      holder.rotation.y = Math.atan2(nx, nz);
-      holder.add(mesh);
-      this.harborGroup.add(holder);
+      if (this.harborLabelMode === 'billboard' && container) {
+        const isGeneric = h.type === '3:1';
+        const labelText = isGeneric ? t('harbor31Label') : `2:1 ${tRes(h.type).short}`;
+        const dotColor = getResourceDisplayHex(h.type, HEX_BADGE_COLORS[h.type] || '#64748b');
+        const badgeEl = document.createElement('div');
+        badgeEl.className = 'harbor-badge';
+        badgeEl.style.setProperty('--hb-color', dotColor);
+        if (!isGeneric) {
+          const dot = document.createElement('span');
+          dot.className = 'hb-dot';
+          badgeEl.appendChild(dot);
+        }
+        const lbl = document.createElement('span');
+        lbl.textContent = labelText;
+        badgeEl.appendChild(lbl);
+        container.appendChild(badgeEl);
+        this._billboardHarbors.push({
+          el: badgeEl,
+          localPos: new THREE.Vector3(placed.x + nx * 1.45, placed.y + 1.25, placed.z + nz * 1.45),
+        });
+      } else {
+        const { texture, width, height } = this._getHarborPlaqueTexture(h.type);
+        const geo = new THREE.PlaneGeometry(width, height);
+        const mat = new THREE.MeshBasicMaterial({
+          map: texture,
+          transparent: true,
+          side: THREE.FrontSide,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -2,
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.rotation.x = -Math.PI / 2;
+        mesh.renderOrder = 4;
+        const holder = new THREE.Group();
+        holder.position.set(placed.x, placed.y, placed.z);
+        holder.rotation.y = Math.atan2(nx, nz);
+        holder.add(mesh);
+        this.harborGroup.add(holder);
+      }
     }
 
+    this._harborSyncDirty = true;
     this._syncHarborBadges();
     this.markShadowDirty();
   }
 
+  _getBoardCenterStud4Px(vw = window.innerWidth, vh = window.innerHeight) {
+    if (!this.camera || !this.boardGroup) return 56;
+    if (!this._zoomCamRight) this._zoomCamRight = new THREE.Vector3();
+    if (!this._zoomCenterTmp) this._zoomCenterTmp = new THREE.Vector3();
+    if (!this._zoomEdgeTmp) this._zoomEdgeTmp = new THREE.Vector3();
+    this.boardGroup.updateMatrixWorld(true);
+    this._zoomCamRight.set(1, 0, 0).applyQuaternion(this.camera.quaternion);
+    this._zoomCenterTmp.set(0, 2.5, 0);
+    this.boardGroup.localToWorld(this._zoomCenterTmp);
+    this._zoomEdgeTmp.copy(this._zoomCenterTmp).addScaledVector(this._zoomCamRight, 4.0);
+    this._zoomCenterTmp.project(this.camera);
+    this._zoomEdgeTmp.project(this.camera);
+    return Math.hypot(
+      (this._zoomEdgeTmp.x - this._zoomCenterTmp.x) * 0.5 * vw,
+      (this._zoomEdgeTmp.y - this._zoomCenterTmp.y) * 0.5 * vh
+    );
+  }
+
   _syncHarborBadges() {
     const container = document.getElementById('harbor-badges');
-    if (container && !container.classList.contains('hidden')) {
-      container.classList.add('hidden');
-    }
-    if (!this.harborGroup) return;
-    this.harborGroup.visible = Boolean(
-      this.showHarborLabels &&
+    const canShow = Boolean(
+      !this.activeScaffoldPresetId &&
+        this.showHarborLabels &&
         this.assetsReady &&
         !this.layoutMorphAnim &&
         this.hexIntroAnims.length === 0 &&
-        !this.gameController?.isIntroAnimating &&
-        this.harborGroup.children.length > 0
+        !this.gameController?.isIntroAnimating
     );
+    if (this.harborGroup) {
+      this.harborGroup.visible = Boolean(
+        canShow && this.harborLabelMode === 'flat' && this.harborGroup.children.length > 0
+      );
+    }
+    if (!container) return;
+    const showDom = Boolean(canShow && this.harborLabelMode === 'billboard' && this._billboardHarbors.length > 0);
+    container.classList.toggle('hidden', !showDom);
+    if (!showDom) return;
+
+    this.boardGroup.updateMatrixWorld(true);
+    this.camera.updateMatrixWorld(true);
+    if (!this._hbWorldTmp) this._hbWorldTmp = new THREE.Vector3();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const scale = THREE.MathUtils.clamp(this._getBoardCenterStud4Px(vw, vh) / 54, 0.24, 1.35);
+
+    for (const item of this._billboardHarbors) {
+      const worldPos = this._hbWorldTmp.copy(item.localPos);
+      this.boardGroup.localToWorld(worldPos);
+      const p = worldPos.project(this.camera);
+      if (p.z < -1 || p.z > 1) {
+        item.el.style.visibility = 'hidden';
+        continue;
+      }
+      const sx = (p.x * 0.5 + 0.5) * vw;
+      const sy = (-p.y * 0.5 + 0.5) * vh;
+      item.el.style.visibility = 'visible';
+      item.el.style.setProperty('--hb-x', `${sx.toFixed(1)}px`);
+      item.el.style.setProperty('--hb-y', `${sy.toFixed(1)}px`);
+      item.el.style.setProperty('--hb-scale', scale.toFixed(3));
+    }
+  }
+
+  _captureScaffoldHexExitAnims() {
+    this._stopHexSoundLoop();
+    this._clearExitAnims();
+    if (!this.scaffoldHexGroup || this.scaffoldHexGroup.children.length === 0 || !this._scaffoldHexSlots.length) {
+      this.hexIntroAnims = this.hexIntroAnims.filter((a) => !a.isScaffoldHex);
+      this.scaffoldHexGroup?.clear();
+      this._scaffoldHexRecords.clear();
+      this._scaffoldHexSlots = [];
+      return 0;
+    }
+
+    while (this.scaffoldHexGroup.children.length > 0) {
+      this.exitGroup.add(this.scaffoldHexGroup.children[0]);
+    }
+
+    const introByHex = new Map(
+      this.hexIntroAnims.filter((a) => a.isScaffoldHex).map((a) => [a.hexId, a])
+    );
+    this.hexIntroAnims = this.hexIntroAnims.filter((a) => !a.isScaffoldHex);
+
+    const activeSlots = this._scaffoldHexSlots.filter((s) => {
+      const ia = introByHex.get(s.hexId);
+      return !ia || ia.active;
+    });
+    if (!activeSlots.length) {
+      this.exitGroup.clear();
+      this._scaffoldHexRecords.clear();
+      this._scaffoldHexSlots = [];
+      return 0;
+    }
+
+    const orderedExit = activeSlots.slice().sort((a, b) => {
+      const da = Math.hypot(a.x, a.z);
+      const db = Math.hypot(b.x, b.z);
+      return Math.abs(db - da) > 0.5 ? db - da : Math.atan2(a.z, a.x) - Math.atan2(b.z, b.x);
+    });
+
+    const stepDelay = Math.min(0.014, 0.16 / Math.max(1, orderedExit.length - 1));
+    const dur = 0.36;
+    let maxExitEnd = 0;
+
+    orderedExit.forEach((slot, idx) => {
+      const records = this._scaffoldHexRecords.get(slot.hexId) || [];
+      const activeIntro = introByHex.get(slot.hexId);
+      let curY = slot.y;
+      if (activeIntro) {
+        const p = Math.min(1, activeIntro.elapsed / activeIntro.duration);
+        curY = THREE.MathUtils.lerp(activeIntro.startY, activeIntro.targetY, easeInOutCubic(p));
+      }
+      const delay = idx * stepDelay;
+      maxExitEnd = Math.max(maxExitEnd, delay + dur);
+      this.hexExitAnims.push({
+        records,
+        topMesh: null,
+        baseTopY: 0,
+        baseTopScale: null,
+        startY: curY,
+        targetY: curY + 4.1,
+        delay,
+        elapsed: 0,
+        duration: dur,
+        active: delay <= 0,
+      });
+    });
+
+    this._hexExitSoundLoop = startLongBrickCascadeLoop(0.01);
+    this._scaffoldHexRecords.clear();
+    this._scaffoldHexSlots = [];
+    return maxExitEnd;
+  }
+
+  _spawnScaffoldHexes(slots, { animateIntro = true, introStartDelay = 0, cascadeSound = true } = {}) {
+    this.scaffoldHexGroup.clear();
+    this._scaffoldHexRecords.clear();
+    this._scaffoldHexSlots = [];
+    if (!slots.length) return;
+
+    const desertCount = slots.length >= 19 ? Math.max(1, Math.round(slots.length / 22)) : 0;
+    const basePool = ['weizen', 'schaf', 'holz', 'lehm', 'erz'];
+    const bag = [];
+    for (let i = 0; i < desertCount; i++) bag.push('wueste');
+    for (let i = bag.length; i < slots.length; i++) {
+      bag.push(basePool[(i - desertCount) % basePool.length]);
+    }
+    for (let i = bag.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [bag[i], bag[j]] = [bag[j], bag[i]];
+    }
+
+    // Break immediate same-resource clumps so large expansion maps look varied
+    for (let i = 0; i < slots.length; i++) {
+      const s = slots[i];
+      const hasDupNeighbor = slots.some(
+        (other, oi) =>
+          oi < i &&
+          bag[oi] === bag[i] &&
+          Math.hypot(other.x - s.x, other.z - s.z) < 13.0
+      );
+      if (!hasDupNeighbor) continue;
+      for (let k = i + 1; k < slots.length; k++) {
+        if (bag[k] !== bag[i]) {
+          [bag[i], bag[k]] = [bag[k], bag[i]];
+          break;
+        }
+      }
+    }
+
+    const tiles = slots.map((s, hexId) => ({
+      hexId,
+      x: s.x,
+      y: s.y,
+      z: s.z,
+      resource: bag[hexId],
+      rotationY: Math.floor(Math.random() * 6) * (Math.PI / 3),
+    }));
+    this._scaffoldHexSlots = tiles;
+
+    const tilesByResource = new Map();
+    for (const tile of tiles) {
+      if (!tilesByResource.has(tile.resource)) tilesByResource.set(tile.resource, []);
+      tilesByResource.get(tile.resource).push(tile);
+      this._scaffoldHexRecords.set(tile.hexId, []);
+    }
+
+    const dummy = new THREE.Object3D();
+    for (const [resource, resTiles] of tilesByResource.entries()) {
+      const hexTemplate = this.assets.hexes.get(resource);
+      if (!hexTemplate) continue;
+      hexTemplate.updateMatrixWorld(true);
+      hexTemplate.traverse((obj) => {
+        if (!obj.isMesh) return;
+        const im = new THREE.InstancedMesh(obj.geometry, obj.material, resTiles.length);
+        for (let i = 0; i < resTiles.length; i++) {
+          const tile = resTiles[i];
+          dummy.position.set(tile.x, tile.y, tile.z);
+          dummy.rotation.set(0, tile.rotationY, 0);
+          dummy.scale.setScalar(animateIntro ? 0 : 1);
+          dummy.updateMatrix();
+          im.setMatrixAt(i, dummy.matrix);
+          this._scaffoldHexRecords
+            .get(tile.hexId)
+            .push({ im, idx: i, slot: tile, rotationY: tile.rotationY });
+        }
+        im.instanceMatrix.needsUpdate = true;
+        im.frustumCulled = false;
+        im.castShadow = true;
+        im.receiveShadow = true;
+        this.scaffoldHexGroup.add(im);
+      });
+    }
+
+    if (!animateIntro) {
+      this.markShadowDirty();
+      return;
+    }
+
+    const orderedTiles = tiles.slice().sort((a, b) => {
+      const da = Math.hypot(a.x, a.z);
+      const db = Math.hypot(b.x, b.z);
+      return Math.abs(da - db) > 0.5 ? da - db : Math.atan2(a.z, a.x) - Math.atan2(b.z, b.x);
+    });
+
+    const stepDelay = Math.min(0.068, 1.55 / Math.max(1, orderedTiles.length - 1));
+    if (cascadeSound && introStartDelay <= 0) {
+      this._hexSoundLoop = startLongBrickCascadeLoop(0.08);
+    }
+
+    orderedTiles.forEach((tile, orderIdx) => {
+      const records = this._scaffoldHexRecords.get(tile.hexId) || [];
+      const startY = tile.y + 4.4;
+      const isFirst = orderIdx === 0 && introStartDelay <= 0;
+      if (isFirst) {
+        for (const rec of records) {
+          dummy.position.set(rec.slot.x, startY, rec.slot.z);
+          dummy.rotation.set(0, rec.rotationY, 0);
+          dummy.scale.set(0.08, 0.08, 0.08);
+          dummy.updateMatrix();
+          rec.im.setMatrixAt(rec.idx, dummy.matrix);
+          rec.im.instanceMatrix.needsUpdate = true;
+        }
+      }
+      this.hexIntroAnims.push({
+        isScaffoldHex: true,
+        hexId: tile.hexId,
+        records,
+        topMesh: null,
+        baseTopY: 0,
+        baseTopScale: null,
+        targetY: tile.y,
+        startY,
+        delay: introStartDelay + orderIdx * stepDelay,
+        elapsed: 0,
+        duration: 0.54,
+        active: isFirst,
+        onActivate:
+          !isFirst && orderIdx === 0 && cascadeSound
+            ? () => {
+                this._stopHexSoundLoop();
+                this._hexSoundLoop = startLongBrickCascadeLoop(0);
+              }
+            : null,
+        onLand: () => {
+          if (orderIdx === orderedTiles.length - 1) {
+            this._stopHexSoundLoop();
+            this.markShadowDirty();
+          }
+        },
+      });
+    });
+  }
+
+  async shuffleScaffoldHarbors() {
+    if (!this.activeScaffoldPresetId || !this._activeScaffoldChainKeys?.length) return;
+    await this.showScaffoldChain(
+      this.activeScaffoldPresetId,
+      this._activeScaffoldChainKeys,
+      this._activeScaffoldLabel || '',
+      { harborsOnly: true }
+    );
+  }
+
+  async showScaffoldChain(presetId, rawChainKeys, label = '', options = {}) {
+    const seq = ++this._scaffoldLoadSeq;
+    const harborsOnly = Boolean(options?.harborsOnly);
+    const meta = await this.assets.loadScaffoldingMeta();
+    if (seq !== this._scaffoldLoadSeq) return;
+
+    // Resolve shorthand like 77f -> 77_flip, case-insensitive match against meta.strips
+    const stripKeys = Object.keys(meta?.strips || {});
+    const resolveKey = (raw) => {
+      const cleaned = String(raw || '').trim();
+      if (!cleaned) return null;
+      if (meta.strips[cleaned]) return cleaned;
+      const upper = cleaned.toUpperCase();
+      if (meta.strips[upper]) return upper;
+      const flipMatch = cleaned.match(/^(\d{2})(?:f|_?flip)$/i);
+      if (flipMatch && meta.strips[`${flipMatch[1]}_flip`]) return `${flipMatch[1]}_flip`;
+      return stripKeys.find((k) => k.toLowerCase() === cleaned.toLowerCase()) || null;
+    };
+
+    const resolvedKeys = rawChainKeys.map(resolveKey).filter(Boolean);
+    if (!resolvedKeys.length) return;
+
+    const assembly = planScaffoldAssembly(resolvedKeys, meta, { presetId });
+    const uniqueStripKeys = [...new Set(assembly.stripPlacements.map((s) => s.key))];
+    const uniqueBorderKeys = [...new Set(assembly.borderPlacements.map((b) => b.borderKey))];
+    const uniqueHavenKeys = [
+      ...new Set([
+        ...assembly.apexPlacements.map((a) => a.havenKey),
+        ...assembly.harborPlacements.map((h) => h.havenKey),
+      ]),
+    ];
+
+    await Promise.all([
+      ...uniqueStripKeys.map((k) => this.assets.loadScaffoldingStrip(k)),
+      ...uniqueBorderKeys.map((k) => this.assets.loadScaffoldingBorder(k)),
+      ...uniqueHavenKeys.map((k) => this.assets.loadScaffoldingHaven(k)),
+    ]);
+    if (seq !== this._scaffoldLoadSeq) return;
+
+    this.clearGhost();
+    this._finishLayoutMorph();
+
+    const prevRoot = this._activeScaffoldRoot || null;
+    const prevEntries = Array.isArray(this._scaffoldEntries) ? this._scaffoldEntries : [];
+    const hadPrev = Boolean(prevRoot && prevEntries.length > 0 && prevRoot.parent === this.scaffoldGroup);
+    const exitDur = hadPrev && !harborsOnly ? this._captureScaffoldHexExitAnims() : 0;
+
+    const nextRoot = new THREE.Group();
+    const nextEntries = [];
+
+    const addPiece = (template, item) => {
+      const grp = this.assets.cloneLayoutStrip(template);
+      grp.position.set(item.x, item.y, item.z);
+      if (item.rotY) {
+        grp.rotation.y = item.rotY;
+      }
+      grp.updateMatrix();
+      nextRoot.add(grp);
+      nextEntries.push({ key: item.key, matchKey: item.matchKey, group: grp });
+    };
+
+    for (const sp of assembly.stripPlacements) {
+      const template = await this.assets.loadScaffoldingStrip(sp.key);
+      addPiece(template, sp);
+    }
+    for (const bp of assembly.borderPlacements) {
+      const template = await this.assets.loadScaffoldingBorder(bp.borderKey);
+      addPiece(template, bp);
+    }
+    for (const ap of assembly.apexPlacements) {
+      const template = await this.assets.loadScaffoldingHaven(ap.havenKey);
+      addPiece(template, ap);
+    }
+    for (const hp of assembly.harborPlacements) {
+      const template = await this.assets.loadScaffoldingHaven(hp.havenKey);
+      addPiece(template, hp);
+    }
+
+    const hexSlots = assembly.hexSlots;
+    const { minX, maxX, minZ, maxZ } = assembly.bounds;
+
+    if (!hadPrev) {
+      this.scaffoldGroup.clear();
+    }
+    this.scaffoldGroup.add(nextRoot);
+    this._activeScaffoldRoot = nextRoot;
+    this._scaffoldEntries = nextEntries;
+
+    const localHalfX = Math.max(12, (maxX - minX) * 0.5);
+    const localHalfZ = Math.max(12, (maxZ - minZ) * 0.5);
+    const prevHalfX = this._scaffoldBounds ? this._scaffoldBounds.worldHalfZ / 1.12 : 0;
+    const prevHalfZ = this._scaffoldBounds ? this._scaffoldBounds.worldHalfX / 1.12 : 0;
+    const normR = Math.max(28, localHalfX, localHalfZ, prevHalfX, prevHalfZ);
+
+    this.activeScaffoldPresetId = presetId;
+    this._activeScaffoldChainKeys = [...resolvedKeys];
+    this._activeScaffoldLabel = label;
+    // boardGroup is rotated 90° around Y, so local X maps to world Z and local Z maps to world X
+    this._scaffoldBounds = {
+      worldHalfX: localHalfZ * 1.12,
+      worldHalfZ: localHalfX * 1.12,
+    };
+
+    if (this.currentLayoutMesh) this.currentLayoutMesh.visible = false;
+    this.hexGroup.visible = false;
+    this.overviewHexGroup.visible = false;
+    this.overviewRobberArrowGroup.visible = false;
+    this.overviewIconGroup.visible = false;
+    this.harborGroup.visible = false;
+    this.tokenGroup.visible = false;
+    this.pieceGroup.visible = false;
+    this.indicatorGroup.visible = false;
+    this.ghostGroup.visible = false;
+    this.scaffoldGroup.visible = true;
+    this.scaffoldHexGroup.visible = true;
+
+    const plan = buildScaffoldMorphPlan(hadPrev ? prevEntries : [], nextEntries);
+    const prevStripCount = prevEntries.filter((e) => !(e.matchKey || '').includes(':')).length;
+    const isExpanding = assembly.stripPlacements.length >= prevStripCount;
+    const touchedFrom = new Set();
+    const touchedTo = new Set();
+
+    const sliding = [];
+    for (const pair of plan.matchedBricks) {
+      const { start, end } = pair;
+      start.im.setMatrixAt(start.idx, this._morphZeroMat);
+      touchedFrom.add(start.im);
+
+      this._morphDummyMat.compose(start.pos, start.quat, start.scale);
+      end.im.setMatrixAt(end.idx, this._morphDummyMat);
+      touchedTo.add(end.im);
+
+      const centerProx = THREE.MathUtils.clamp(Math.abs(start.worldX) / normR, 0, 1);
+      const t0 = isExpanding ? 0.10 + centerProx * 0.06 : 0.22 + (1 - centerProx) * 0.06;
+      sliding.push({ start, end, t0, dur: 0.46 });
+    }
+
+    const departing = plan.unmatchedFrom.map((item) => {
+      const radial = THREE.MathUtils.clamp(Math.hypot(item.worldX, item.worldZ) / normR, 0, 1);
+      const layerTopFirst = 1 - THREE.MathUtils.clamp((item.pos.y + 0.2) / 3.8, 0, 1);
+      const t0 = harborsOnly
+        ? radial * 0.18
+        : isExpanding
+          ? radial * 0.08
+          : (0.55 * layerTopFirst + 0.45 * radial) * 0.16;
+      return {
+        item,
+        t0,
+        dur: 0.24,
+        liftH: harborsOnly ? 4.8 : isExpanding ? 4.4 : 5.4,
+      };
+    });
+
+    const arriving = plan.unmatchedTo.map((item) => {
+      item.im.setMatrixAt(item.idx, this._morphZeroMat);
+      touchedTo.add(item.im);
+      const layerNorm = THREE.MathUtils.clamp((item.pos.y + 0.2) / 3.8, 0, 1);
+      const distNorm = THREE.MathUtils.clamp(Math.hypot(item.worldX, item.worldZ) / normR, 0, 1);
+      const order = 0.55 * layerNorm + 0.45 * distNorm;
+      const t0 = harborsOnly
+        ? 0.28 + distNorm * 0.36
+        : hadPrev
+          ? isExpanding
+            ? 0.34 + order * 0.34
+            : 0.56 + order * 0.16
+          : order * 0.52;
+      return {
+        item,
+        t0,
+        dur: 0.26,
+        dropH: harborsOnly ? 5.2 : isExpanding ? 5.6 : 4.8,
+      };
+    });
+
+    for (const im of touchedFrom) im.instanceMatrix.needsUpdate = true;
+    for (const im of touchedTo) im.instanceMatrix.needsUpdate = true;
+
+    const morphDelay = hadPrev && exitDur > 0 ? exitDur + 0.06 : 0;
+    const morphDuration = harborsOnly ? 0.95 : hadPrev ? 1.90 : 1.15;
+    const pauseAfterMorph = hadPrev ? 0.14 : 0.08;
+    this.layoutMorphAnim = {
+      isScaffoldMorph: true,
+      fromGroup: hadPrev ? prevRoot : null,
+      toGroup: nextRoot,
+      sliding,
+      departing,
+      arriving,
+      delay: morphDelay,
+      elapsed: 0,
+      duration: morphDuration,
+    };
+
+    this._clearMorphSoundTimers();
+    const delayMs = Math.round(morphDelay * 1000);
+    const sched = (ms, fn) => {
+      this._morphSoundTimers.push(setTimeout(fn, ms));
+    };
+    if (harborsOnly) {
+      sched(delayMs + 40, () => playBrickSnap(1.02));
+      sched(delayMs + 420, () => playBrickSnap(0.92));
+      sched(delayMs + 820, () => playBrickSnap(1.14));
+    } else {
+      sched(delayMs + 15, () => playBrickSnap(isExpanding ? 0.96 : 1.08));
+      sched(delayMs + 140, () => playBrickSnap(isExpanding ? 0.88 : 1.0));
+      this._morphSoundLoop = startLongBrickCascadeLoop(morphDelay + 0.18);
+      if (hadPrev) {
+        sched(delayMs + (isExpanding ? 1080 : 1320), () => playBrickSnap(0.76));
+        sched(delayMs + (isExpanding ? 1150 : 1390), () => playBrickSnap(0.86));
+        sched(delayMs + 1860, () => playBrickSnap(1.16));
+      } else {
+        sched(delayMs + 820, () => playBrickSnap(0.95));
+        sched(delayMs + 1120, () => playBrickSnap(1.16));
+      }
+
+      const introStartDelay = morphDelay + morphDuration + pauseAfterMorph;
+      this._spawnScaffoldHexes(hexSlots, {
+        animateIntro: true,
+        introStartDelay,
+        cascadeSound: true,
+      });
+    }
+
+    this._updateShadowBounds(Math.max(48, Math.ceil(normR * 1.45)));
+    if (!harborsOnly) {
+      this.resetCamera(false, this.camViewMode, hadPrev ? 1.65 : 0.75, morphDelay);
+    }
+    this.markShadowDirty();
+    const havenCount = assembly.harborPlacements.filter((h) => h.havenKey !== 'NoHaven').length +
+      assembly.apexPlacements.filter((a) => a.havenKey === 'CornerWithHaven').length;
+    if (label) {
+      this.setStatus(`Gerüst-Vorschau: ${label} (${resolvedKeys.join(' → ')}, ${havenCount} Häfen)`);
+    }
+  }
+
+  clearScaffoldPreview(restoreView = true) {
+    const wasActive = Boolean(this.activeScaffoldPresetId);
+    this._scaffoldLoadSeq++;
+    if (this.layoutMorphAnim?.isScaffoldMorph) {
+      this._finishLayoutMorph();
+    }
+    this._stopHexSoundLoop();
+    this._clearExitAnims();
+    this.hexIntroAnims = this.hexIntroAnims.filter((a) => !a.isScaffoldHex);
+    this.activeScaffoldPresetId = null;
+    this._activeScaffoldChainKeys = null;
+    this._activeScaffoldLabel = '';
+    this._activeScaffoldRoot = null;
+    this._scaffoldEntries = [];
+    this._scaffoldHexSlots = [];
+    this._scaffoldHexRecords.clear();
+    this._scaffoldBounds = null;
+    if (this.scaffoldGroup) {
+      this.scaffoldGroup.clear();
+      this.scaffoldGroup.visible = false;
+    }
+    if (this.scaffoldHexGroup) {
+      this.scaffoldHexGroup.clear();
+      this.scaffoldHexGroup.visible = false;
+    }
+    if (this.currentLayoutMesh) this.currentLayoutMesh.visible = true;
+    this.hexGroup.visible = true;
+    this.tokenGroup.visible = true;
+    this.pieceGroup.visible = true;
+    this.indicatorGroup.visible = true;
+    this.ghostGroup.visible = true;
+    this._updateShadowBounds(this.modeKey === '5-6' ? 62 : 48);
+    this._applyOverviewMode();
+    this._syncHarborBadges();
+    this.refreshBuildIndicators();
+    if (restoreView) {
+      this.resetCamera(false, this.camViewMode, 0.35);
+    }
+    if (wasActive && !restoreView) {
+      this.gameController?._renderSandboxScenarios?.();
+    }
+    this.markShadowDirty();
   }
 
   _hideHexTooltip() {
     this.hoveredHexId = null;
     const el = document.getElementById('hex-hover-tooltip');
     if (el) el.classList.add('hidden');
+  }
+
+  _hidePieceTooltip() {
+    this.hoveredPiece = null;
+    const el = document.getElementById('piece-hover-tooltip');
+    if (el) el.classList.add('hidden');
+  }
+
+  _syncPieceTooltipPosition() {
+    const el = document.getElementById('piece-hover-tooltip');
+    if (!el) return;
+    if (
+      !this.showPieceTooltips ||
+      !this.hoveredPiece ||
+      !this.hoveredPiece.mesh?.parent ||
+      !this.pieceGroup?.visible ||
+      this.boardRevealAnim ||
+      this.layoutMorphAnim ||
+      this.gameController?.isIntroAnimating
+    ) {
+      this._hidePieceTooltip();
+      return;
+    }
+    const { mesh, kind } = this.hoveredPiece;
+    mesh.updateMatrixWorld(true);
+    const yOffset = kind === 'city' ? 1.85 : kind === 'settlement' ? 1.4 : 0.72;
+    const worldPos = this._pieceTooltipProj;
+    mesh.getWorldPosition(worldPos);
+    worldPos.y += yOffset;
+    const pos = worldPos.clone().project(this.camera);
+    if (pos.z < -1 || pos.z > 1) {
+      el.classList.add('hidden');
+      return;
+    }
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const sx = (pos.x * 0.5 + 0.5) * vw;
+    const sy = (-pos.y * 0.5 + 0.5) * vh - 6;
+    const pieceTipScale = THREE.MathUtils.clamp(this._getBoardCenterStud4Px(vw, vh) / 52, 0.35, 1.4);
+    el.style.left = `${sx.toFixed(1)}px`;
+    el.style.top = `${sy.toFixed(1)}px`;
+    el.style.setProperty('--piece-tip-scale', pieceTipScale.toFixed(3));
+    el.classList.remove('hidden');
+  }
+
+  _updatePieceTooltipFromRay() {
+    if (
+      !this.showPieceTooltips ||
+      !this.pieceGroup ||
+      !this.pieceGroup.visible ||
+      this.pieceGroup.children.length === 0 ||
+      this.boardRevealAnim ||
+      this.layoutMorphAnim ||
+      this.gameController?.isIntroAnimating
+    ) {
+      this._hidePieceTooltip();
+      return false;
+    }
+    const hits = this.raycaster.intersectObjects(this.pieceGroup.children, true);
+    let foundMesh = null;
+    let foundInfo = null;
+    for (const h of hits) {
+      let cur = h.object;
+      while (cur && cur !== this.pieceGroup) {
+        if (cur.userData?.pieceInfo) {
+          foundMesh = cur;
+          foundInfo = cur.userData.pieceInfo;
+          break;
+        }
+        cur = cur.parent;
+      }
+      if (foundInfo) break;
+    }
+    if (!foundMesh || !foundInfo) {
+      this._hidePieceTooltip();
+      return false;
+    }
+    const el = document.getElementById('piece-hover-tooltip');
+    if (!el) return false;
+    const { playerId, kind, id } = foundInfo;
+    const gs =
+      this.gameController?.isGameActive || this.gameController?.isSandboxScenarioPreview
+        ? this.gameController.state
+        : null;
+    const pObj = gs?.players?.[playerId];
+    const playerName = pObj?.name || tColor(playerId);
+    const baseHex = pObj?.hex || this.assets?.boardSlots?.playerColors?.[playerId]?.hex || '#94a3b8';
+    const dispHex = getPlayerDisplayHex(playerId, baseHex);
+
+    const prev = this.hoveredPiece;
+    if (
+      !prev ||
+      prev.kind !== kind ||
+      prev.id !== id ||
+      prev.playerId !== playerId ||
+      prev.dispHex !== dispHex ||
+      prev.playerName !== playerName ||
+      el.classList.contains('hidden')
+    ) {
+      this.hoveredPiece = { mesh: foundMesh, kind, id, playerId, dispHex, playerName };
+      el.style.setProperty('--hex-badge-color', dispHex);
+      el.innerHTML = wcagSwatchHtml(playerId, dispHex);
+      const lbl = document.createElement('span');
+      lbl.className = 'hht-label';
+      lbl.textContent = playerName;
+      el.appendChild(lbl);
+    }
+    this._syncPieceTooltipPosition();
+    return true;
   }
 
   _syncHexTooltipPosition() {
@@ -2428,13 +3444,7 @@ class InselbauerApp {
     const worldCenter = this._hexTooltipProj.set(slot.x, (slot.y || 0) + 2.45, slot.z);
     this.boardGroup.localToWorld(worldCenter);
 
-    if (!this._hexTooltipCamRight) this._hexTooltipCamRight = new THREE.Vector3();
-    if (!this._hexTooltipEdgeProj) this._hexTooltipEdgeProj = new THREE.Vector3();
-    this._hexTooltipCamRight.set(1, 0, 0).applyQuaternion(this.camera.quaternion);
-    const edgeWorld = this._hexTooltipEdgeProj.copy(worldCenter).addScaledVector(this._hexTooltipCamRight, 5.2);
-
     const pos = worldCenter.clone().project(this.camera);
-    edgeWorld.project(this.camera);
     if (pos.z < -1 || pos.z > 1) {
       el.classList.add('hidden');
       return;
@@ -2443,8 +3453,7 @@ class InselbauerApp {
     const vh = window.innerHeight;
     const sx = (pos.x * 0.5 + 0.5) * vw;
     const sy = (-pos.y * 0.5 + 0.5) * vh;
-    const halfHexPx = Math.hypot((edgeWorld.x - pos.x) * 0.5 * vw, (edgeWorld.y - pos.y) * 0.5 * vh);
-    const hexTipScale = THREE.MathUtils.clamp((halfHexPx * 2) / 165, 0.28, 2.6);
+    const hexTipScale = THREE.MathUtils.clamp(this._getBoardCenterStud4Px(vw, vh) / 55, 0.32, 2.6);
     el.style.left = `${sx.toFixed(1)}px`;
     el.style.top = `${sy.toFixed(1)}px`;
     el.style.setProperty('--hex-tip-scale', hexTipScale.toFixed(3));
@@ -2478,7 +3487,7 @@ class InselbauerApp {
     if (!el) return;
     if (this.hoveredHexId !== hexId || el.classList.contains('hidden')) {
       this.hoveredHexId = hexId;
-      const dotHex = HEX_BADGE_COLORS[tile.resource] || '#64748b';
+      const dotHex = getResourceDisplayHex(tile.resource, HEX_BADGE_COLORS[tile.resource] || '#64748b');
       el.style.setProperty('--hex-badge-color', dotHex);
       const lbl = el.querySelector('.hht-label');
       if (lbl) lbl.textContent = tRes(tile.resource).label;
@@ -2530,6 +3539,7 @@ class InselbauerApp {
       this.gameHooks.setHoverHint('');
     }
     this.hoveredTarget = null;
+    this.requestRender(1);
   }
 
   updateHover(clientX, clientY) {
@@ -2539,6 +3549,7 @@ class InselbauerApp {
       if (cardHit) {
         this.clearGhost();
         this._hideHexTooltip();
+        this._hidePieceTooltip();
         this._isRobberPeekHovered = false;
         return;
       }
@@ -2548,6 +3559,7 @@ class InselbauerApp {
 
     if (!this.boardConfig || !this.assets.boardSlots) {
       this._hideHexTooltip();
+      this._hidePieceTooltip();
       this._isRobberPeekHovered = false;
       return;
     }
@@ -2557,7 +3569,12 @@ class InselbauerApp {
     this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointer, this.camera);
 
-    this._updateHexTooltipFromRay();
+    const pieceHovered = this._updatePieceTooltipFromRay();
+    if (pieceHovered) {
+      this._hideHexTooltip();
+    } else {
+      this._updateHexTooltipFromRay();
+    }
     this._updateRobberPeekHoverFromRay();
 
     const mode = this.getModeData();
@@ -2661,13 +3678,8 @@ class InselbauerApp {
         }
         return;
       }
-      const tok = this.tokenMeshes.get(id);
-      if (tok) {
-        tok.visible = false;
-        this.hiddenForHover = tok;
-      }
       const ghost = this.assets.cloneRobber(true);
-      const pos = this.getTokenWorldPos(id);
+      const pos = this.getRobberWorldPos(id);
       this.ghostBaseY = pos.y;
       ghost.position.set(pos.x, pos.y + 0.95, pos.z);
       ghost.rotation.y = -Math.PI / 2;
@@ -2843,15 +3855,18 @@ class InselbauerApp {
 
   renderPlayerPalette() {
     const container = document.getElementById('player-list');
+    if (!container || !this.assets?.boardSlots?.playerColors) return;
     container.innerHTML = '';
     for (const [pid, info] of Object.entries(this.assets.boardSlots.playerColors)) {
+      const hex = getPlayerDisplayHex(pid, info.hex);
       const btn = document.createElement('button');
       btn.className = `player-chip${pid === this.activePlayerId ? ' active' : ''}`;
-      btn.innerHTML = `<span class="swatch" style="background:${info.hex}"></span><span>${tColor(pid)}</span>`;
+      btn.innerHTML = `${wcagSwatchHtml(pid, hex)}<span>${tColor(pid)}</span>`;
       btn.addEventListener('click', () => {
         this.activePlayerId = pid;
         document.querySelectorAll('.player-chip').forEach((el) => el.classList.remove('active'));
         btn.classList.add('active');
+        this._applyBorderColorPreference();
         this.clearGhost();
         this.renderInventory();
         this.refreshBuildIndicators();
@@ -2911,6 +3926,10 @@ class InselbauerApp {
     if (!this.camMovedSinceReset) {
       this.resetCamera(true, this.camViewMode);
     }
+    this._harborSyncDirty = true;
+    this._overviewSyncDirty = true;
+    this._tooltipsDirty = true;
+    this.requestRender(2);
   }
 
   bindUI() {
@@ -2990,9 +4009,11 @@ class InselbauerApp {
       this.pointerDownPos = { x: e.clientX, y: e.clientY };
       this.pendingPointer = null;
       this._hideHexTooltip();
+      this._hidePieceTooltip();
       if (!this.cardStage?.isHandDragging?.()) {
         this.cardStage?.clearHover();
       }
+      this.requestRender(1);
     });
     window.addEventListener('pointermove', (e) => {
       if (this.cardStage?.isHandDragging?.()) {
@@ -3007,6 +4028,7 @@ class InselbauerApp {
         canvas.style.cursor = '';
         this.pendingPointer = null;
         this._hideHexTooltip();
+        this._hidePieceTooltip();
         this._isRobberPeekHovered = false;
         return;
       }
@@ -3016,6 +4038,7 @@ class InselbauerApp {
         canvas.style.cursor = hit ? 'pointer' : '';
       }
       this.pendingPointer = { x: e.clientX, y: e.clientY };
+      this.requestRender(1);
     });
     const finishHandDrag = (e, isCancel = false) => {
       if (!this._handDragControlsPaused && !this.cardStage?.isHandDragging?.()) return;
@@ -3047,6 +4070,8 @@ class InselbauerApp {
       if (this.cardStage) this.cardStage.clearHover();
       this.clearGhost();
       this._hideHexTooltip();
+      this._hidePieceTooltip();
+      this.requestRender(1);
     });
   }
 
@@ -3150,7 +4175,8 @@ class InselbauerApp {
   }
 
   animate() {
-    requestAnimationFrame(() => this.animate());
+    this._rafId = null;
+    if (this._isTabHidden) return;
     const dt = Math.min(this.clock.getDelta(), 0.05);
     const elapsed = this.clock.elapsedTime;
 
@@ -3158,7 +4184,11 @@ class InselbauerApp {
       const { x, y } = this.pendingPointer;
       this.pendingPointer = null;
       this.updateHover(x, y);
+      this._tooltipsDirty = true;
     }
+
+    this._prevCamPos.copy(this.camera.position);
+    this._prevCamTarget.copy(this.controls.target);
 
     if (this.camLerpAnim) {
       const ca = this.camLerpAnim;
@@ -3184,6 +4214,9 @@ class InselbauerApp {
       this.controls.update();
     }
     this.clampCameraTarget();
+    const camMoved =
+      this._prevCamPos.distanceToSquared(this.camera.position) > 1e-8 ||
+      this._prevCamTarget.distanceToSquared(this.controls.target) > 1e-8;
     if (this.env) this.env.update(dt);
     if (this.boardRevealAnim) {
       const br = this.boardRevealAnim;
@@ -3350,6 +4383,8 @@ class InselbauerApp {
       for (const im of touchedIm) im.instanceMatrix.needsUpdate = true;
       if (this.hexIntroAnims.length === 0) {
         this._stopHexSoundLoop();
+        this._harborSyncDirty = true;
+        this._overviewSyncDirty = true;
         if (this.overviewMode || this.overviewHighlight) {
           this._applyOverviewMode();
         }
@@ -3426,18 +4461,10 @@ class InselbauerApp {
           this._robberPeekAmt = peekTarget;
         }
         const rHex = this.boardConfig.robberHexId;
-        const basePos = this.getTokenWorldPos(rHex);
+        const basePos = this.getRobberWorldPos(rHex);
         const ease = easeInOutCubic(this._robberPeekAmt);
         this.robberMesh.position.set(basePos.x, basePos.y + ease * 2.35, basePos.z);
 
-        const tok = this.tokenMeshes.get(rHex);
-        if (tok && this.questionMeshes.size === 0 && !this.questionMeshes.has(rHex)) {
-          const shouldShow = this._robberPeekAmt > 0.08;
-          if (tok.visible !== shouldShow) {
-            tok.visible = shouldShow;
-            this.markShadowDirty();
-          }
-        }
         if (this._robberPeekAmt === 0 || this._robberPeekAmt === 1) {
           this.markShadowDirty();
         }
@@ -3447,30 +4474,39 @@ class InselbauerApp {
     if (this.cardStage && this.cardStage.active) {
       this.cardStage.update(dt, window.innerWidth, window.innerHeight);
     }
-    if (this.hoveredHexId !== null) {
-      this._syncHexTooltipPosition();
+    if (camMoved || this._tooltipsDirty) {
+      this._tooltipsDirty = false;
+      if (this.hoveredHexId !== null) {
+        this._syncHexTooltipPosition();
+      }
+      if (this.hoveredPiece) {
+        this._syncPieceTooltipPosition();
+      }
+      if (this.gameController?._hoveredAwardState) {
+        this.gameController._syncAwardHoverTooltipPosition();
+      }
     }
-    if (this.showHarborLabels) {
+    if (this.showHarborLabels && (camMoved || this._harborSyncDirty)) {
+      this._harborSyncDirty = false;
       this._syncHarborBadges();
     }
-    if (this.overviewMode) {
+    if (this.overviewMode && (camMoved || this._overviewSyncDirty)) {
+      this._overviewSyncDirty = false;
       this._syncOverviewIconsVisibility();
     }
-    if (this.gameController?._hoveredAwardState) {
-      this.gameController._syncAwardHoverTooltipPosition();
-    }
 
-    if (
+    const hasBoardShadowAnim = Boolean(
       this.boardRevealAnim ||
-      (this.layoutMorphAnim && this.layoutMorphAnim.delay <= 0) ||
-      this.hexIntroAnims.some((a) => a.active) ||
-      this.hexExitAnims.some((a) => a.active) ||
-      this.meshExitAnims.some((a) => a.active) ||
-      this.dropAnims.some((a) => a.delay <= 0) ||
-      this.robberAnim ||
-      (this._robberPeekAmt > 0 && this._robberPeekAmt < 1) ||
-      (this.cardStage && this.cardStage.hasActiveAnimations())
-    ) {
+        (this.layoutMorphAnim && this.layoutMorphAnim.delay <= 0) ||
+        this.hexIntroAnims.some((a) => a.active) ||
+        this.hexExitAnims.some((a) => a.active) ||
+        this.meshExitAnims.some((a) => a.active) ||
+        this.dropAnims.some((a) => a.delay <= 0) ||
+        this.robberAnim ||
+        (this._robberPeekAmt > 0 && this._robberPeekAmt < 1) ||
+        (this.cardStage && this.cardStage.hasBoardShadowMotion())
+    );
+    if (hasBoardShadowAnim) {
       this.markShadowDirty();
     }
 
@@ -3480,6 +4516,30 @@ class InselbauerApp {
     if (this.cardStage && this.cardStage.active) {
       this.renderer.clearDepth();
       this.renderer.render(this.cardStage.handScene, this.cardStage.handCamera);
+    }
+
+    if (this._renderHoldFrames > 0) {
+      this._renderHoldFrames -= 1;
+    }
+    const robberTarget = this._isRobberPeekHovered ? 1 : 0;
+    const hasOngoingMotion = Boolean(
+      camMoved ||
+        this.camLerpAnim ||
+        this.boardRevealAnim ||
+        this.layoutMorphAnim ||
+        this.hexIntroAnims.length > 0 ||
+        this.hexExitAnims.length > 0 ||
+        this.meshExitAnims.length > 0 ||
+        this.dropAnims.length > 0 ||
+        this.robberAnim ||
+        Math.abs(robberTarget - this._robberPeekAmt) > 1e-4 ||
+        this.indicatorMeshes.length > 0 ||
+        this.currentGhost ||
+        this.pendingPointer ||
+        (this.cardStage && this.cardStage.active && this.cardStage.hasActiveVisualMotion())
+    );
+    if (hasOngoingMotion || this._renderHoldFrames > 0) {
+      this.requestRender(0);
     }
   }
 }

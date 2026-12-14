@@ -2,6 +2,15 @@
 import { DicePhysicsEngine } from './dicePhysics.js';
 import { playDiceImpact, playRobberThud, playToneChime, setSoundEnabled, isSoundEnabled } from './sound.js';
 import { SUPPORTED_LANGS, applyDOMTranslations, isAutoColorName, setLang, t, tAward, tColor, tCountWord, tDev, tOrdinal, tRes } from './i18n.js';
+import {
+  getContrastInk,
+  getPlayerDisplayHex,
+  getPlayerLineDash,
+  getPlayerSymbol,
+  normalizeColorMode,
+  setColorModeState,
+  wcagSwatchHtml,
+} from './colorAccessibility.js';
 import { IslandNet } from './net.js';
 import {
   sanitizePlayerName,
@@ -70,7 +79,7 @@ import {
   scoreVertexForBot,
 } from './botAI.js';
 
-const COLOR_ORDER = ['rot', 'blau', 'gelb', 'gruen', 'schwarz', 'weiss'];
+const COLOR_ORDER = ['rot', 'blau', 'weiss', 'orange', 'gruen', 'lila'];
 const TIMER_OPTIONS = [0, 15, 30, 45, 60, 90, 120];
 const LS_CLIENT_ID = 'hexhaven_client_id_v1';
 const LS_OFFLINE_SAVE = 'hexhaven_offline_save_v1';
@@ -103,6 +112,8 @@ export class GameController {
     this.isIntroAnimating = false;
     this.botToken = 0;
     this._matchSeq = 0;
+    this._guestRollSeq = 0;
+    this._pendingDiceResultTimer = null;
     this._diceHoldUntil = 0;
     this._diceEnlargeWaitUntil = 0;
     clearTimeout(this._diceEnlargeTimer);
@@ -149,8 +160,13 @@ export class GameController {
     document.getElementById('game-build-bar')?.classList.toggle('show-counts', Boolean(this.userPrefs.showPieceCounts));
     this.app.setActionBarPosition?.(this.userPrefs.actionBarPos, false);
     this.app.setShowHexTooltips?.(this.userPrefs.showHexTooltips);
-    this.app.setShowHarborLabels?.(this.userPrefs.showHarborLabels);
-    this.app.setDistinctBorderColor?.(this.userPrefs.distinctBorderColor);
+    this.app.setShowPieceTooltips?.(this.userPrefs.showPieceTooltips);
+    this.app.cardStage?.setShowSecretVpHint?.(this.userPrefs.showSecretVpHint);
+    this.app.setShowHarborLabels?.(this.userPrefs.harborLabelMode);
+    this.app.setBorderColorMode?.(this.userPrefs.borderColorMode);
+    setColorModeState(this.userPrefs.colorMode);
+    this.app.setColorMode?.(this.userPrefs.colorMode);
+    this.app.setGraphicsMode?.(this.userPrefs.graphicsMode);
     this._applyUiScale(this.userPrefs.uiScale);
     this._renderSandboxScenarios();
 
@@ -166,6 +182,7 @@ export class GameController {
       useSpecialBuildPhase: false,
       hideTokensInFounding: true,
       balancedTerrain: true,
+      balancedNumbers: true,
       friendlyRobber: false,
       hideBankCounts: false,
       allowRoadThroughSettlements: false,
@@ -175,8 +192,8 @@ export class GameController {
       slots: [
         { id: 'rot', name: tColor('rot'), isBot: false },
         { id: 'blau', name: tColor('blau'), isBot: true },
-        { id: 'gelb', name: tColor('gelb'), isBot: true },
-        { id: 'gruen', name: tColor('gruen'), isBot: true },
+        { id: 'weiss', name: tColor('weiss'), isBot: true },
+        { id: 'orange', name: tColor('orange'), isBot: true },
       ],
     };
 
@@ -218,6 +235,10 @@ export class GameController {
     this.mpPendingDisconnects = [];
     this.mpIsImportedLobby = false;
     this._tradeSeq = 0;
+    this._undoStack = [];
+    this._undoSeq = 0;
+    this.pendingUndo = null;
+    this.mpCanUndo = false;
 
     this._initDiceEngine();
     this._hoveredAwardState = null;
@@ -352,7 +373,7 @@ export class GameController {
         this._hoveredAwardState = { awardType: 'longestRoad', holderId };
         const el = document.getElementById('award-hover-tooltip');
         if (el) {
-          el.style.setProperty('--hex-badge-color', this.state.players[holderId].hex || '#b4822c');
+          el.style.setProperty('--hex-badge-color', this._getDisplayHex(holderId, '#b4822c'));
           const lbl = el.querySelector('.hht-label');
           if (lbl) lbl.textContent = `${tAward('longestRoad').title} (${shownLen})`;
         }
@@ -444,6 +465,7 @@ export class GameController {
       holdEnabled: false,
       onImpact: (kind, intensity) => playDiceImpact(kind, intensity),
       onCupStateChange: () => this._syncDiceStage(),
+      onCupDragSync: (cupSnap) => this._onLocalCupDragSync(cupSnap),
       onTrayClick: () => this.onDiceRollClick(),
     });
     this.diceEngine.resetBoard([3, 4]);
@@ -652,6 +674,7 @@ export class GameController {
           cs.animateStealCard(clickedPid, thiefId, stealRes.stolenResource, this.state);
         }
         if (stealRes.ok) {
+          this._clearUndoStack();
           this._pushEventToTurnFeed({
             kind: 'steal_card',
             victimId: clickedPid,
@@ -866,6 +889,9 @@ export class GameController {
     const cs = this.app.cardStage;
     const prevRoad = this.state.longestRoadPlayerId;
     const prevArmy = this.state.largestArmyPlayerId;
+    const wasFounding = this.state.phase === 'founding_settlement' || this.state.phase === 'founding_road';
+    const undoPreSnap =
+      tool === 'settlement' || tool === 'road' || tool === 'city' ? this._captureUndoPreState(pid) : null;
 
     let res = { ok: false };
     let ev = null;
@@ -920,6 +946,19 @@ export class GameController {
     }
 
     if (res.ok) {
+      if (tool === 'robber') {
+        this._clearUndoStack();
+      } else if (undoPreSnap) {
+        const turnPassed = getActivePlayerId(this.state) !== pid;
+        const leftFoundingToRoll = wasFounding && this.state.phase === 'roll';
+        if (this.state.phase === 'gameover' || res.revealTokens || turnPassed || leftFoundingToRoll) {
+          this._clearUndoStack();
+        } else {
+          const actionKey =
+            tool === 'road' ? 'undoActionRoad' : tool === 'settlement' ? 'undoActionSettlement' : 'undoActionCity';
+          this._pushUndoSnapshot(pid, actionKey, null, undoPreSnap);
+        }
+      }
       const awards = this._checkAwardChanges(prevRoad, prevArmy);
       if (ev && (awards.awardRoad || awards.awardArmy)) {
         Object.assign(ev, awards);
@@ -984,6 +1023,18 @@ export class GameController {
 
   // --- Persönliche Einstellungen & Setup ------------------------------------
 
+  _getDisplayHex(pid, fallback = '#94a3b8') {
+    const baseHex =
+      this.state?.players?.[pid]?.hex ||
+      this.app?.assets?.boardSlots?.playerColors?.[pid]?.hex ||
+      fallback;
+    return getPlayerDisplayHex(pid, baseHex);
+  }
+
+  _wcagDotHtml(pid, baseHex, cls = 'swatch', extraStyle = '') {
+    return wcagSwatchHtml(pid, getPlayerDisplayHex(pid, baseHex), cls, extraStyle);
+  }
+
   _loadUserPrefs() {
     const defaults = {
       soundEnabled: true,
@@ -992,8 +1043,13 @@ export class GameController {
       showTurnFeed: true,
       keepBadgesOnScreen: true,
       showHexTooltips: false,
-      showHarborLabels: false,
-      distinctBorderColor: false,
+      showPieceTooltips: true,
+      showSecretVpHint: true,
+      harborLabelMode: 'off',
+      borderColorMode: 'default',
+      colorMode: 'default',
+      graphicsMode: 'balanced',
+      compactOtherDice: false,
       actionBarPos: 'right',
       lang: 'en',
       playerName: '',
@@ -1010,8 +1066,20 @@ export class GameController {
         showTurnFeed: parsed.showTurnFeed !== undefined ? Boolean(parsed.showTurnFeed) : true,
         keepBadgesOnScreen: parsed.keepBadgesOnScreen !== undefined ? Boolean(parsed.keepBadgesOnScreen) : true,
         showHexTooltips: Boolean(parsed.showHexTooltips),
-        showHarborLabels: Boolean(parsed.showHarborLabels),
-        distinctBorderColor: Boolean(parsed.distinctBorderColor),
+        showPieceTooltips: parsed.showPieceTooltips !== undefined ? Boolean(parsed.showPieceTooltips) : true,
+        showSecretVpHint: parsed.showSecretVpHint !== undefined ? Boolean(parsed.showSecretVpHint) : true,
+        harborLabelMode:
+          parsed.harborLabelMode === 'billboard' || parsed.harborLabelMode === 'flat' || parsed.showHarborLabels === true
+            ? 'billboard'
+            : 'off',
+        borderColorMode: ['default', 'distinct', 'active_player'].includes(parsed.borderColorMode)
+          ? parsed.borderColorMode
+          : parsed.distinctBorderColor
+          ? 'distinct'
+          : 'default',
+        colorMode: normalizeColorMode(parsed.colorMode),
+        graphicsMode: ['balanced', 'power_saver', 'high'].includes(parsed.graphicsMode) ? parsed.graphicsMode : 'balanced',
+        compactOtherDice: Boolean(parsed.compactOtherDice),
         actionBarPos: 'right',
         lang: SUPPORTED_LANGS.includes(parsed.lang) ? parsed.lang : 'en',
         playerName: typeof parsed.playerName === 'string' ? parsed.playerName.slice(0, 16) : '',
@@ -1049,6 +1117,9 @@ export class GameController {
     }
     if (!document.getElementById('trade-proposal-popup')?.classList.contains('hidden')) {
       this._syncActionBoxCenter('trade-proposal-popup', { minMaxH: this._pendingTradeComposeMaxH || 0 });
+    }
+    if (!document.getElementById('undo-proposal-popup')?.classList.contains('hidden')) {
+      this._syncActionBoxCenter('undo-proposal-popup', { lockKey: 'undo_live' });
     }
     ['modal-discard', 'modal-steal', 'modal-dev', 'modal-dev-pick'].forEach((id) => {
       if (!document.getElementById(id)?.classList.contains('hidden')) {
@@ -1181,10 +1252,28 @@ export class GameController {
     if (badgesChk) badgesChk.checked = this.userPrefs.keepBadgesOnScreen !== false;
     const hexTipChk = document.getElementById('chk-pref-hex-tooltips');
     if (hexTipChk) hexTipChk.checked = Boolean(this.userPrefs.showHexTooltips);
+    const pieceTipChk = document.getElementById('chk-pref-piece-tooltips');
+    if (pieceTipChk) pieceTipChk.checked = this.userPrefs.showPieceTooltips !== false;
+    const secretVpChk = document.getElementById('chk-pref-secret-vp-hint');
+    if (secretVpChk) secretVpChk.checked = this.userPrefs.showSecretVpHint !== false;
     const harborChk = document.getElementById('chk-pref-harbor-labels');
-    if (harborChk) harborChk.checked = Boolean(this.userPrefs.showHarborLabels);
-    const borderChk = document.getElementById('chk-pref-distinct-border');
-    if (borderChk) borderChk.checked = Boolean(this.userPrefs.distinctBorderColor);
+    if (harborChk) {
+      harborChk.checked = this.userPrefs.harborLabelMode === 'billboard';
+    }
+    const seaColorSel = document.getElementById('sel-pref-sea-color');
+    if (seaColorSel) {
+      seaColorSel.value = ['default', 'distinct', 'active_player'].includes(this.userPrefs.borderColorMode)
+        ? this.userPrefs.borderColorMode
+        : 'default';
+    }
+    const colorModeSel = document.getElementById('sel-pref-color-mode');
+    if (colorModeSel) colorModeSel.value = normalizeColorMode(this.userPrefs.colorMode);
+    const graphicsSel = document.getElementById('sel-pref-graphics-mode');
+    if (graphicsSel) {
+      graphicsSel.value = ['balanced', 'power_saver', 'high'].includes(this.userPrefs.graphicsMode)
+        ? this.userPrefs.graphicsMode
+        : 'balanced';
+    }
     const scaleVal = document.getElementById('val-pref-scale');
     if (scaleVal) {
       scaleVal.textContent = `${Math.max(50, Math.min(200, Math.round(Number(this.userPrefs.uiScale) || 100)))}%`;
@@ -1221,7 +1310,7 @@ export class GameController {
   _buildScalePreviewSampleState() {
     const modeKey = this.app.modeKey || '3-4';
     const colors = this.app.assets.boardSlots?.playerColors || {};
-    const slotIds = modeKey === '5-6' ? ['rot', 'blau', 'gelb', 'gruen', 'schwarz', 'weiss'] : ['rot', 'blau', 'gelb', 'gruen'];
+    const slotIds = modeKey === '5-6' ? ['rot', 'blau', 'weiss', 'orange', 'gruen', 'lila'] : ['rot', 'blau', 'weiss', 'orange'];
     const setupPlayers = slotIds.map((id, idx) => ({
       id,
       name: this.setupDraft?.slots?.[idx]?.name || tColor(id),
@@ -1256,8 +1345,8 @@ export class GameController {
     sample.activePlayerIndex = 0;
     sample.turnNumber = 8;
     const opp1 = sample.playerOrder[1] || 'blau';
-    const opp2 = sample.playerOrder[2] || 'gelb';
-    const opp3 = sample.playerOrder[3] || 'gruen';
+    const opp2 = sample.playerOrder[2] || 'weiss';
+    const opp3 = sample.playerOrder[3] || 'orange';
     sample.longestRoadPlayerId = 'rot';
     sample.longestRoadLength = 5;
     sample.players.rot.roadLength = 5;
@@ -1308,9 +1397,9 @@ export class GameController {
     const me = sampleState.players[meId];
     const opp1Id = sampleState.playerOrder[1] || 'blau';
     const opp1 = sampleState.players[opp1Id];
-    const opp2Id = sampleState.playerOrder[2] || 'gelb';
+    const opp2Id = sampleState.playerOrder[2] || 'weiss';
     const opp2 = sampleState.players[opp2Id];
-    const opp3Id = sampleState.playerOrder[3] || 'gruen';
+    const opp3Id = sampleState.playerOrder[3] || 'orange';
     const opp3 = sampleState.players[opp3Id];
     const thumbs = this.app.gameThumbnails;
 
@@ -1337,9 +1426,10 @@ export class GameController {
     if (feedBox) {
       const sampleGroups = [
         opp2 && {
+          pid: opp2Id,
           name: opp2.name || tColor(opp2Id),
-          hex: opp2.hex || '#eab308',
-          roundLabel: t('feedRoundTurn', { turn: 5 }),
+          hex: getPlayerDisplayHex(opp2Id, opp2.hex || '#f2f4f7'),
+          roundLabel: t('feedRoundTurn', { turn: 1 }),
           isPrev: true,
           items: [
             t('feedRolled', { sum: 9 }),
@@ -1347,9 +1437,10 @@ export class GameController {
           ],
         },
         opp3 && {
+          pid: opp3Id,
           name: opp3.name || tColor(opp3Id),
-          hex: opp3.hex || '#22c55e',
-          roundLabel: t('feedRoundTurn', { turn: 6 }),
+          hex: getPlayerDisplayHex(opp3Id, opp3.hex || '#ff941a'),
+          roundLabel: t('feedRoundTurn', { turn: 1 }),
           isPrev: true,
           items: [
             t('feedRolled', { sum: 5 }),
@@ -1357,9 +1448,10 @@ export class GameController {
           ],
         },
         opp1 && {
+          pid: opp1Id,
           name: opp1.name || tColor(opp1Id),
-          hex: opp1.hex || '#2563eb',
-          roundLabel: t('feedRoundTurn', { turn: 7 }),
+          hex: getPlayerDisplayHex(opp1Id, opp1.hex || '#247df2'),
+          roundLabel: t('feedRoundTurn', { turn: 1 }),
           isPrev: true,
           items: [
             t('feedRolled', { sum: 8 }),
@@ -1371,9 +1463,10 @@ export class GameController {
           ],
         },
         {
+          pid: meId,
           name: me?.name || tColor(meId),
-          hex: me?.hex || '#d11a1a',
-          roundLabel: t('feedRoundTurn', { turn: 8 }),
+          hex: getPlayerDisplayHex(meId, me?.hex || '#e03131'),
+          roundLabel: t('feedRoundTurn', { turn: 2 }),
           isPrev: false,
           isActiveTurn: true,
           items: [
@@ -1401,7 +1494,7 @@ export class GameController {
           return `
             <div class="tf-turn-group${grp.isPrev ? ' is-prev' : ''}">
               <div class="tf-turn-head">
-                <span class="tf-dot" style="background:${grp.hex};box-shadow:0 0 6px ${grp.hex}"></span>
+                ${wcagSwatchHtml(grp.pid, grp.hex, 'tf-dot', `box-shadow:0 0 6px ${grp.hex}`)}
                 <span class="tf-turn-name">${grp.name}</span>
                 ${grp.roundLabel ? `<span class="tf-turn-tag">${grp.roundLabel}</span>` : ''}
               </div>
@@ -1453,7 +1546,7 @@ export class GameController {
           .filter((id) => id !== meId)
           .map((oid) => {
             const p = sampleState.players[oid];
-            return `<button type="button" class="player-chip"><span class="swatch" style="background:${p.hex}"></span><span>${p.name}</span></button>`;
+            return `<button type="button" class="player-chip">${this._wcagDotHtml(oid, p.hex)}<span>${p.name}</span></button>`;
           }),
       ].join('');
       const wantHtml = RESOURCES.map((r) => {
@@ -1654,6 +1747,7 @@ export class GameController {
     this._starterBannerHold = null;
     this._visualTurnPid = null;
     this._submittedDiscardKey = null;
+    this._clearUndoStack();
     this.state = null;
     this._resetTurnFeed();
     document.getElementById('phase-banner')?.classList.add('hidden');
@@ -1745,7 +1839,7 @@ export class GameController {
       });
     }
     while (seats.length < cap) {
-      const nextColor = COLOR_ORDER.find((c) => !usedColors.has(c)) || 'weiss';
+      const nextColor = COLOR_ORDER.find((c) => !usedColors.has(c)) || 'lila';
       usedColors.add(nextColor);
       seats.push({
         id: nextColor,
@@ -1761,7 +1855,7 @@ export class GameController {
   _ensureSlotsMatchMode() {
     const pushSlot = () => {
       const used = new Set(this.setupDraft.slots.map((s) => s.id));
-      const nextColor = COLOR_ORDER.find((c) => !used.has(c)) || 'weiss';
+      const nextColor = COLOR_ORDER.find((c) => !used.has(c)) || 'lila';
       this.setupDraft.slots.push({
         id: nextColor,
         name: tColor(nextColor),
@@ -1877,6 +1971,9 @@ export class GameController {
     document.querySelectorAll('.setup-terrain-btn').forEach((b) => {
       b.classList.toggle('active', (b.dataset.balanced === 'true') === this.setupDraft.balancedTerrain);
     });
+    document.querySelectorAll('.setup-numbers-btn').forEach((b) => {
+      b.classList.toggle('active', (b.dataset.balanced === 'true') === this.setupDraft.balancedNumbers);
+    });
     document.getElementById('chk-hide-tokens').checked = this.setupDraft.hideTokensInFounding;
     document.getElementById('chk-friendly-robber').checked = this.setupDraft.friendlyRobber;
     document.getElementById('chk-hide-bank').checked = this.setupDraft.hideBankCounts;
@@ -1938,24 +2035,28 @@ export class GameController {
     list.innerHTML = '';
     const colors = this.app.assets.boardSlots?.playerColors || {};
     const FALLBACK_HEX = {
-      rot: '#c91a09',
-      blau: '#0055bf',
-      gelb: '#f2cd37',
-      gruen: '#237841',
-      schwarz: '#1b2a34',
-      weiss: '#f4f4f4',
+      rot: '#e03131',
+      blau: '#247df2',
+      weiss: '#f2f4f7',
+      orange: '#ff941a',
+      gruen: '#34ad48',
+      lila: '#a64ca0',
     };
 
     activeSlots.forEach((slot) => {
       const row = document.createElement('div');
       row.className = 'setup-slot-row';
-      const cInfo = colors[slot.id] || { hex: FALLBACK_HEX[slot.id] || '#c91a09', name: slot.id };
+      const cInfo = colors[slot.id] || { hex: FALLBACK_HEX[slot.id] || '#e03131', name: slot.id };
       const cName = tColor(slot.id);
 
       const colorBtn = document.createElement('button');
       colorBtn.type = 'button';
       colorBtn.className = 'slot-color-btn';
-      colorBtn.style.background = cInfo.hex;
+      const dispHex = getPlayerDisplayHex(slot.id, cInfo.hex);
+      colorBtn.style.background = dispHex;
+      colorBtn.style.setProperty('--wcag-ink', getContrastInk(dispHex));
+      const sym = getPlayerSymbol(slot.id);
+      if (sym) colorBtn.dataset.wcagSym = sym;
       if (isGuestLobby || (inLobby && slot.isBot) || isRecoveryHost) {
         colorBtn.disabled = true;
       } else {
@@ -1994,15 +2095,18 @@ export class GameController {
         });
       }
 
-      const nameInput = document.createElement('input');
-      nameInput.type = 'text';
-      nameInput.className = 'slot-name-input';
-      nameInput.maxLength = 18;
-      nameInput.value = slot.name;
+      let nameEl;
       if (inLobby) {
-        nameInput.readOnly = true;
+        nameEl = document.createElement('span');
+        nameEl.className = 'slot-name-text';
+        nameEl.textContent = slot.name;
       } else {
-        nameInput.addEventListener('input', (e) => {
+        nameEl = document.createElement('input');
+        nameEl.type = 'text';
+        nameEl.className = 'slot-name-input';
+        nameEl.maxLength = 18;
+        nameEl.value = slot.name;
+        nameEl.addEventListener('input', (e) => {
           slot.name = e.target.value;
         });
       }
@@ -2055,7 +2159,7 @@ export class GameController {
               clientId: this._getClientId(),
             });
           });
-          row.append(colorBtn, nameInput, claimBtn);
+          row.append(colorBtn, nameEl, claimBtn);
         } else {
           const badge = document.createElement('span');
           badge.className = `slot-role-pill${isYou ? ' is-you' : isWaiting ? ' is-waiting' : isJoinedGuest ? ' is-connected' : ''}${this.isSandboxHostLobbyPreview && !slot.isBot && !slot.isHost ? ' is-clickable' : ''}`;
@@ -2080,13 +2184,13 @@ export class GameController {
               this._renderSetupModal();
             });
           }
-          row.append(colorBtn, nameInput, badge);
+          row.append(colorBtn, nameEl, badge);
         }
       } else {
         const badge = document.createElement('span');
         badge.className = `slot-role-pill${slot.isBot ? '' : ' is-you'}`;
         badge.textContent = slot.isBot ? t('slotBot') : t('slotHuman');
-        row.append(colorBtn, nameInput, badge);
+        row.append(colorBtn, nameEl, badge);
       }
       list.appendChild(row);
     });
@@ -2112,6 +2216,7 @@ export class GameController {
     this._starterBannerHold = null;
     this._visualTurnPid = null;
     this._submittedDiscardKey = null;
+    this._clearUndoStack();
     this.isSandboxScenarioPreview = false;
     this.state = null;
     this._resetTurnFeed();
@@ -2167,6 +2272,7 @@ export class GameController {
     }
 
     this.app.avoidAdjacentSameResource = this.setupDraft.balancedTerrain;
+    this.app.avoidAdjacentExtremeTokens = this.setupDraft.balancedNumbers;
     this.isIntroAnimating = true;
     this.isGameActive = true;
     this.isRollingDice = false;
@@ -2185,11 +2291,13 @@ export class GameController {
     this._starterBannerHold = null;
     this._visualTurnPid = null;
     this._submittedDiscardKey = null;
+    this._clearUndoStack();
     this.app.cardStage?.clearAllVisuals();
 
     // Zuerst Felder + ?-Steine ins leere Gitter fliegen lassen, danach startet Würfeln!
     this.app.shuffleIsland(false, {
       avoidAdjacentSameResource: this.setupDraft.balancedTerrain,
+      avoidAdjacentExtremeTokens: this.setupDraft.balancedNumbers,
       animateIntro: true,
       hideTokens: this.setupDraft.hideTokensInFounding,
       onIntroComplete: () => {
@@ -2324,6 +2432,7 @@ export class GameController {
         capacity: seats.length,
         modeKey: this.setupDraft.modeKey,
         balancedTerrain: this.setupDraft.balancedTerrain,
+        balancedNumbers: this.setupDraft.balancedNumbers,
         winVp: this.setupDraft.winVp,
         discardLimit: this.setupDraft.discardLimit,
         turnTimerSec: this.setupDraft.turnTimerSec,
@@ -2579,6 +2688,18 @@ export class GameController {
       if (h.isHost || !h.peerId) continue;
       if (targetPeerId && h.peerId !== targetPeerId) continue;
       const colorId = this.mpPeerToColor.get(h.peerId) || h.colorId;
+      const topUndo = this._undoStack?.length ? this._undoStack[this._undoStack.length - 1] : null;
+      const canUndoForSeat = Boolean(
+        topUndo &&
+          topUndo.actorId === colorId &&
+          !this.pendingUndo &&
+          this.state.phase !== 'gameover' &&
+          this.state.phase !== 'determine_starter' &&
+          this.state.phase !== 'discard' &&
+          this.state.phase !== 'robber' &&
+          this.state.phase !== 'robber_steal' &&
+          getActivePlayerId(this.state) === colorId
+      );
       this.net.broadcastState(
         {
           kind: 'game_state',
@@ -2588,6 +2709,11 @@ export class GameController {
           state: serializeGameStateForPlayer(this.state, colorId),
           ev: personalizeEventForPlayer(ev, colorId),
           liveTrade: this._mpSnapshotLiveTrade(),
+          liveUndo: this._mpSnapshotPendingUndo(),
+          canUndo: canUndoForSeat,
+          ...(targetPeerId || extra.includeTurnFeed
+            ? { turnFeedGroups: structuredClone(this.turnFeedGroups || []) }
+            : {}),
           ...extra,
         },
         h.peerId
@@ -2702,7 +2828,7 @@ export class GameController {
         this._syncTurnTimer();
         this._renderMpDisconnectModal(false);
         const first = this.mpPendingDisconnects[0];
-        const hex = this.state?.players?.[first.colorId]?.hex || this.app?.assets?.boardSlots?.playerColors?.[first.colorId]?.hex || '#f2cd37';
+        const hex = this.state?.players?.[first.colorId]?.hex || this.app?.assets?.boardSlots?.playerColors?.[first.colorId]?.hex || '#ff941a';
         this.net?.sendFX({ fx: 'disconnect_pause', colorId: first.colorId, name: first.name, hex });
       }
     }
@@ -2716,9 +2842,17 @@ export class GameController {
       return;
     }
     const cur = this.mpPendingDisconnects[0];
-    const hex = cur.hex || this.state?.players?.[cur.colorId]?.hex || this.app?.assets?.boardSlots?.playerColors?.[cur.colorId]?.hex || '#f2cd37';
+    const hex = getPlayerDisplayHex(
+      cur.colorId,
+      cur.hex || this.state?.players?.[cur.colorId]?.hex || this.app?.assets?.boardSlots?.playerColors?.[cur.colorId]?.hex || '#ff941a'
+    );
     const dot = document.getElementById('mp-disconnect-dot');
-    if (dot) dot.style.background = hex;
+    if (dot) {
+      dot.style.background = hex;
+      dot.style.setProperty('--wcag-ink', getContrastInk(hex));
+      const sym = getPlayerSymbol(cur.colorId);
+      if (sym) dot.dataset.wcagSym = sym;
+    }
     const titleEl = document.getElementById('mp-disconnect-title');
     if (titleEl) titleEl.textContent = t('mpDisconnectTitle', { name: cur.name });
     document.getElementById('mp-disconnect-guest-wait')?.classList.toggle('hidden', !isGuestView);
@@ -2783,7 +2917,7 @@ export class GameController {
       state: serializeAuthoritativeState(this.state),
       setupDraft: structuredClone(this.setupDraft),
       seatClients: structuredClone(this.mpSeatClients),
-      turnFeedGroups: (this.turnFeedGroups || []).slice(-12),
+      turnFeedGroups: structuredClone(this.turnFeedGroups || []),
     };
 
     const hostClientId = this._getClientId();
@@ -2948,7 +3082,7 @@ export class GameController {
         return;
       }
       const used = new Set(this.mpHumans.map((h) => h.colorId));
-      const nextColor = COLOR_ORDER.find((c) => !used.has(c)) || 'weiss';
+      const nextColor = COLOR_ORDER.find((c) => !used.has(c)) || 'lila';
       this.mpHumans.push({ peerId, clientId: recClientId, name: cleanName, colorId: nextColor, isHost: false });
       this._renderSetupModal();
       this._mpBroadcastLobby();
@@ -3014,6 +3148,7 @@ export class GameController {
         this._mpBroadcastGameState(null, peerId);
         return;
       }
+      this._clearUndoStack();
       this.app.cardStage?.animateSpendToBank(actorPid, msg.plan, this.state);
       this._pushEventToTurnFeed({ kind: 'discard', pid: actorPid, plan: msg.plan });
       this._mpBroadcastGameState({ kind: 'discard', pid: actorPid, plan: msg.plan });
@@ -3047,22 +3182,49 @@ export class GameController {
       return;
     }
 
+    if (msg.act === 'undo_respond') {
+      const pu = this.pendingUndo;
+      if (!pu || pu.finished || pu.undoId !== msg.undoId || !pu.voters.includes(actorPid)) return;
+      this._respondUndoVote(actorPid, Boolean(msg.accept));
+      return;
+    }
+
+    if (msg.act === 'undo_cancel') {
+      const pu = this.pendingUndo;
+      if (pu && !pu.finished && pu.undoId === msg.undoId && pu.requesterId === actorPid) {
+        this._cancelPendingUndo();
+      }
+      return;
+    }
+
     if (this.state.phase === 'discard' || actorPid !== activeId) return;
 
     if (msg.act === 'dice_shake') {
       if (this.state.phase !== 'roll' && this.state.phase !== 'determine_starter') return;
       if (this.isRollingDice || performance.now() < this._diceHoldUntil) return;
       this._triggerDiceShakeAuthoritative();
+    } else if (msg.act === 'dice_cup_drag') {
+      if (this.state.phase !== 'roll' && this.state.phase !== 'determine_starter') return;
+      if (this.isRollingDice || performance.now() < this._diceHoldUntil) return;
+      if (this.diceEngine && msg.cupSnapshot && this.diceEngine.mode === 'interactive_cup') {
+        this.diceEngine.applyCupSnapshot(msg.cupSnapshot, 'interactive_cup', true);
+        this.net.broadcastFx({ fx: 'dice_cup_drag', rollerId: actorPid, cupSnapshot: msg.cupSnapshot });
+      }
     } else if (msg.act === 'dice_roll') {
       if (this.state.phase !== 'roll' && this.state.phase !== 'determine_starter') return;
       if (this.isRollingDice || performance.now() < this._diceHoldUntil) return;
-      this._executePhysicsRoll(msg.shakeDuration || 0.44);
+      const remoteCupMode = Boolean(msg.cupMode && msg.cupSnapshot);
+      if (remoteCupMode && this.diceEngine) {
+        this.diceEngine.applyCupSnapshot(msg.cupSnapshot, 'interactive_cup', true);
+      }
+      this._executePhysicsRoll(msg.shakeDuration || 0.44, remoteCupMode);
     } else if (msg.act === 'board') {
       this._executeAuthoritativeBoardAction(actorPid, msg.tool, msg.id);
     } else if (msg.act === 'steal') {
       if (this.state.phase !== 'robber_steal') return;
       const stealRes = performStealCard(this.state, actorPid, msg.victimId);
       if (!stealRes.ok) return;
+      this._clearUndoStack();
       if (stealRes.stolenResource) {
         this.app.cardStage?.animateStealCard(msg.victimId, actorPid, stealRes.stolenResource, this.state);
       }
@@ -3092,6 +3254,8 @@ export class GameController {
       this._startLivePlayerTradeAuthoritative(actorPid, msg.offer, msg.request, msg.recipientId || 'ALL');
     } else if (msg.act === 'end_turn') {
       this._performEndTurnAuthoritative();
+    } else if (msg.act === 'undo_request') {
+      this._startUndoRequestAuthoritative(actorPid);
     }
   }
 
@@ -3105,6 +3269,7 @@ export class GameController {
         this._cancelBot();
         this._stopTurnTimer();
         this._clearLiveTrade();
+        this._clearUndoStack();
         this.app.cardStage?.closeInspect({ skipReturnAnim: true });
         this._hideAllModals();
         this.isGameActive = false;
@@ -3118,6 +3283,12 @@ export class GameController {
       this.mpIsPublic = Boolean(msg.isPublic);
       this.mpCapacity = msg.capacity || 4;
       this.setupDraft.modeKey = msg.modeKey || '3-4';
+      if (msg.balancedTerrain !== undefined) {
+        this.setupDraft.balancedTerrain = Boolean(msg.balancedTerrain);
+      }
+      if (msg.balancedNumbers !== undefined) {
+        this.setupDraft.balancedNumbers = Boolean(msg.balancedNumbers);
+      }
       if (msg.allowRoadThroughSettlements !== undefined) {
         this.setupDraft.allowRoadThroughSettlements = Boolean(msg.allowRoadThroughSettlements);
       }
@@ -3148,6 +3319,7 @@ export class GameController {
       document.getElementById('phase-banner')?.classList.add('hidden');
       document.getElementById('robber-alert-box')?.classList.add('is-hidden');
       this._clearLiveTrade();
+      this._clearUndoStack();
       this.closeSetupModal();
       this._hideAllModals();
       this.mpView = null;
@@ -3166,6 +3338,9 @@ export class GameController {
 
       this.state = deserializeGameState(msg.state);
       this.state.modeData = this.app.getModeData();
+      if (Array.isArray(msg.turnFeedGroups)) {
+        this.turnFeedGroups = structuredClone(msg.turnFeedGroups);
+      }
       const hasExistingBoardState =
         this.state.roads.size > 0 || this.state.settlements.size > 0 || this.state.turnNumber > 1 || this.state.phase !== 'determine_starter';
 
@@ -3229,14 +3404,28 @@ export class GameController {
       }
       this.state = deserializeGameState(msg.state);
       this.state.modeData = this.app.getModeData();
+      if (Array.isArray(msg.turnFeedGroups)) {
+        this.turnFeedGroups = structuredClone(msg.turnFeedGroups);
+      }
+      this.mpCanUndo = Boolean(msg.canUndo);
+      if (Array.isArray(msg.turnFeedGroups)) {
+        this.turnFeedGroups = structuredClone(msg.turnFeedGroups);
+      }
       if (this.state.phase === 'gameover') {
         this._clearSavedGuestSession();
       } else {
         this._saveGuestSession();
       }
-      if (msg.ev) this._mpApplyRemoteEvent(msg.ev);
+      if (msg.ev?.kind === 'undo_applied') {
+        this._applyRemoteUndoReset(msg.ev);
+      } else if (msg.ev) {
+        this._mpApplyRemoteEvent(msg.ev);
+      }
       if (msg.liveTrade !== undefined) {
         this._mpApplyGuestLiveTrade(msg.liveTrade);
+      }
+      if (msg.liveUndo !== undefined) {
+        this._mpApplyGuestLiveUndo(msg.liveUndo);
       }
       this._mpSyncGuestPrompts();
       this._syncToolForPhase();
@@ -3487,19 +3676,42 @@ export class GameController {
       this._mpApplyGuestLiveTrade(fx.liveTrade);
       return;
     }
+    if (fx.fx === 'undo_sync') {
+      this._mpApplyGuestLiveUndo(fx.liveUndo);
+      return;
+    }
+    if (fx.fx === 'dice_cup_drag' && this.diceEngine) {
+      if (fx.rollerId === this.localPlayerId || this.isRollingDice || performance.now() < this._diceHoldUntil) return;
+      if (fx.cupSnapshot) {
+        this.diceEngine.applyCupSnapshot(fx.cupSnapshot, 'interactive_cup', false);
+      }
+      return;
+    }
     if (fx.fx === 'dice_shake' && this.diceEngine) {
-      if (fx.cupOpen) this.diceEngine.shakeCup(0.45, fx.seed);
-      else this.diceEngine.loadCup([false, false], false, fx.seed);
+      if (fx.cupSnapshot) {
+        this.diceEngine.applyCupSnapshot(fx.cupSnapshot, 'interactive_cup', false);
+      } else if (fx.cupOpen) {
+        this.diceEngine.shakeCup(0.45, fx.seed);
+      } else {
+        this.diceEngine.loadCup([false, false], false, fx.seed);
+      }
       this._syncDiceStage();
       return;
     }
     if (fx.fx === 'dice_roll_start' && this.diceEngine) {
+      this._guestRollSeq += 1;
+      clearTimeout(this._pendingDiceResultTimer);
+      this._pendingDiceResultTimer = null;
       this._visualTurnPid = null;
       this.isRollingDice = true;
       this._renderPhaseBanner();
       this.app.cardStage?.syncState(this.state, this.getVisualActivePlayerId());
+      this.app._applyBorderColorPreference?.();
       this._syncDiceStage();
-      if (this.diceEngine.mode === 'interactive_cup') {
+      if (fx.cupMode && fx.cupSnapshot) {
+        this.diceEngine.applyCupSnapshot(fx.cupSnapshot, 'interactive_cup', true);
+        this.diceEngine.throwCup(null, fx.seed, fx.targetValues || null);
+      } else if (this.diceEngine.mode === 'interactive_cup' && fx.cupMode !== false) {
         this.diceEngine.throwCup(null, fx.seed, fx.targetValues || null);
       } else {
         this.diceEngine.quickRoll([false, false], fx.shakeDuration || 0.44, null, fx.seed, fx.targetValues || null);
@@ -3507,75 +3719,99 @@ export class GameController {
       return;
     }
     if (fx.fx === 'dice_roll_result') {
-      this.isRollingDice = false;
-      const holdMs = fx.holdMs || 900;
-      this._diceHoldUntil = performance.now() + holdMs;
-      if (this.diceEngine && fx.snapshot) {
-        this.diceEngine.applySettledSnapshot(fx.snapshot.values, fx.snapshot.held, fx.snapshot.poses);
-      }
-      if (fx.state) {
-        this.state = deserializeGameState(fx.state);
-        this.state.modeData = this.app.getModeData();
-      }
-      this._visualTurnPid = fx.visualTurnPid || fx.rollerId || null;
-      this._starterBannerHold = fx.starterHold || null;
-      if (fx.isStarter) {
-        if (fx.sum != null) {
-          const r = fx.starterRound || 1;
-          this._pushTurnFeed(fx.rollerId, t('feedRolled', { sum: fx.sum }), {
-            turnKey: `starter:${r}:${fx.rollerId}`,
-            roundLabel: r > 1 ? t('feedRoundTie', { round: r }) : t('feedRoundStarter'),
-          });
-        }
-        if (fx.stage === 'winner') playToneChime([523, 659, 784], 0.15, 0.07);
-        else if (fx.stage === 'tiebreaker') playToneChime([440, 440], 0.12, 0.06);
-        else playToneChime([523], 0.1, 0.05);
-      } else {
-        this._pushTurnFeed(fx.rollerId, t('feedRolled', { sum: fx.sum }));
-        if (fx.sum === 7) {
-          playRobberThud();
-        } else if (fx.hasPayouts && fx.payouts) {
-          this.app.cardStage?.holdPendingPayouts(fx.payouts, this.state);
-        }
-      }
-      this.renderAll();
-
       const seq = this._matchSeq;
-      setTimeout(() => {
-        if (!this.isGameActive || !this.state || seq !== this._matchSeq) return;
-        this._diceHoldUntil = 0;
-    this._diceEnlargeWaitUntil = 0;
-    clearTimeout(this._diceEnlargeTimer);
-        this._starterBannerHold = null;
-        if (fx.isStarter) {
-          const nextActive = getActivePlayer(this.state);
-          const waitForBot = this.state.phase === 'determine_starter' && nextActive?.isBot;
-          if (!waitForBot) this._visualTurnPid = null;
-          this._syncToolForPhase();
-          this.renderAll();
-          return;
+      const rollSeq = this._guestRollSeq;
+      const arrivedAt = performance.now();
+      let finalized = false;
+
+      const finalizeResult = () => {
+        if (finalized || !this.isGameActive || !this.state || seq !== this._matchSeq || rollSeq !== this._guestRollSeq) return;
+        finalized = true;
+        clearTimeout(this._pendingDiceResultTimer);
+        this._pendingDiceResultTimer = null;
+
+        this.isRollingDice = false;
+        const holdMs = fx.holdMs || 900;
+        const remainingHold = Math.max(350, holdMs - (performance.now() - arrivedAt));
+        this._diceHoldUntil = performance.now() + remainingHold;
+        if (this.diceEngine && fx.snapshot) {
+          this.diceEngine.applySettledSnapshot(fx.snapshot.values, fx.snapshot.held, fx.snapshot.poses);
         }
-        this._visualTurnPid = null;
-        this._syncDiceStage();
-        if (fx.hasPayouts && fx.payouts) {
-          setTimeout(() => {
-            if (!this.isGameActive || !this.state || seq !== this._matchSeq) return;
-            playToneChime([523, 659, 784], 0.14, 0.07);
-            this.app.cardStage?.animatePayouts(fx.payouts, this.state, {
-              startPlayerId: fx.rollerId,
-              cardStagger: 0.085,
-              playerGap: 0.26,
-              alreadyReservedPending: true,
+        if (fx.state) {
+          this.state = deserializeGameState(fx.state);
+          this.state.modeData = this.app.getModeData();
+        }
+        this._visualTurnPid = fx.visualTurnPid || fx.rollerId || null;
+        this._starterBannerHold = fx.starterHold || null;
+        if (fx.isStarter) {
+          if (fx.sum != null) {
+            const r = fx.starterRound || 1;
+            this._pushTurnFeed(fx.rollerId, t('feedRolled', { sum: fx.sum }), {
+              turnKey: `starter:${r}:${fx.rollerId}`,
+              roundMeta: { kind: 'starter', round: r },
+              roundLabel: r > 1 ? t('feedRoundTie', { round: r }) : t('feedRoundStarter'),
+              i18n: { key: 'feedRolled', sum: fx.sum },
             });
+          }
+          if (fx.stage === 'winner') playToneChime([523, 659, 784], 0.15, 0.07);
+          else if (fx.stage === 'tiebreaker') playToneChime([440, 440], 0.12, 0.06);
+          else playToneChime([523], 0.1, 0.05);
+        } else {
+          this._pushTurnFeed(fx.rollerId, t('feedRolled', { sum: fx.sum }), {
+            i18n: { key: 'feedRolled', sum: fx.sum },
+          });
+          if (fx.sum === 7) {
+            playRobberThud();
+          } else if (fx.hasPayouts && fx.payouts) {
+            this.app.cardStage?.holdPendingPayouts(fx.payouts, this.state);
+          }
+        }
+        this.renderAll();
+
+        setTimeout(() => {
+          if (!this.isGameActive || !this.state || seq !== this._matchSeq) return;
+          this._diceHoldUntil = 0;
+          this._diceEnlargeWaitUntil = 0;
+          clearTimeout(this._diceEnlargeTimer);
+          this._starterBannerHold = null;
+          if (fx.isStarter) {
+            const nextActive = getActivePlayer(this.state);
+            const waitForBot = this.state.phase === 'determine_starter' && nextActive?.isBot;
+            if (!waitForBot) this._visualTurnPid = null;
             this._syncToolForPhase();
             this.renderAll();
-          }, 260);
-          return;
-        }
-        this._mpSyncGuestPrompts();
-        this._syncToolForPhase();
-        this.renderAll();
-      }, holdMs);
+            return;
+          }
+          this._visualTurnPid = null;
+          this._syncDiceStage();
+          if (fx.hasPayouts && fx.payouts) {
+            setTimeout(() => {
+              if (!this.isGameActive || !this.state || seq !== this._matchSeq) return;
+              playToneChime([523, 659, 784], 0.14, 0.07);
+              this.app.cardStage?.animatePayouts(fx.payouts, this.state, {
+                startPlayerId: fx.rollerId,
+                cardStagger: 0.085,
+                playerGap: 0.26,
+                alreadyReservedPending: true,
+              });
+              this._syncToolForPhase();
+              this.renderAll();
+            }, 260);
+            return;
+          }
+          this._mpSyncGuestPrompts();
+          this._syncToolForPhase();
+          this.renderAll();
+        }, remainingHold);
+      };
+
+      clearTimeout(this._pendingDiceResultTimer);
+      if (this.diceEngine && this.diceEngine.mode !== 'idle') {
+        this.diceEngine.onceRollSettled(finalizeResult);
+        this._pendingDiceResultTimer = setTimeout(finalizeResult, 600);
+      } else {
+        finalizeResult();
+      }
     }
   }
 
@@ -3598,11 +3834,27 @@ export class GameController {
     if (this.isOnline) {
       if (active.id !== this.localPlayerId) return;
       if (!this.isNetHost) {
-        this.net.sendGuestAction({ t: 'act', act: 'dice_roll', shakeDuration });
+        const cupMode = Boolean(this.diceEngine && this.diceEngine.mode === 'interactive_cup');
+        const cupSnapshot = cupMode ? this.diceEngine.getCupSnapshot() : null;
+        if (this.diceEngine) this.diceEngine.dragState = null;
+        this.net.sendGuestAction({ t: 'act', act: 'dice_roll', shakeDuration, cupMode, cupSnapshot });
         return;
       }
     }
     this._executePhysicsRoll(shakeDuration);
+  }
+
+  _onLocalCupDragSync(cupSnap) {
+    if (!this.isOnline || !this.isGameActive || !this.state || !cupSnap) return;
+    if (this.isRollingDice || performance.now() < this._diceHoldUntil) return;
+    if (this.state.phase !== 'roll' && this.state.phase !== 'determine_starter') return;
+    const active = getActivePlayer(this.state);
+    if (!active || active.isBot || active.id !== this.localPlayerId) return;
+    if (this.isNetHost) {
+      this.net.broadcastFx({ fx: 'dice_cup_drag', rollerId: active.id, cupSnapshot: cupSnap });
+    } else {
+      this.net.sendGuestAction({ t: 'act', act: 'dice_cup_drag', cupSnapshot: cupSnap });
+    }
   }
 
   onDiceShakeClick() {
@@ -3631,7 +3883,7 @@ export class GameController {
     }
     this._syncDiceStage();
     if (this.isOnline && this.isNetHost) {
-      this.net.broadcastFx({ fx: 'dice_shake', cupOpen, seed });
+      this.net.broadcastFx({ fx: 'dice_shake', cupOpen, seed, cupSnapshot: this.diceEngine.getCupSnapshot() });
     }
   }
 
@@ -3656,18 +3908,23 @@ export class GameController {
     return Math.floor(Math.random() * 6) + 1;
   }
 
-  _executePhysicsRoll(shakeDuration = 0.44) {
+  _executePhysicsRoll(shakeDuration = 0.44, forceCupMode = null) {
     if (!this.diceEngine || this.isRollingDice) return;
     const seq = this._matchSeq;
     const seed = (Math.random() * 0xffffffff) >>> 0;
     const targetValues = [this._rollDieFace(), this._rollDieFace()];
     const rollerId = getActivePlayerId(this.state);
     const isStarterStart = this.state.phase === 'determine_starter';
+    const cupMode =
+      forceCupMode !== null ? Boolean(forceCupMode) : Boolean(this.diceEngine.mode === 'interactive_cup');
+    const cupSnapshot = cupMode ? this.diceEngine.getCupSnapshot() : null;
 
+    this._clearUndoStack();
     this._visualTurnPid = null;
     this.isRollingDice = true;
     this._renderPhaseBanner();
     this.app.cardStage?.syncState(this.state, this.getVisualActivePlayerId());
+    this.app._applyBorderColorPreference?.();
     this._syncDiceStage();
 
     if (this.isOnline && this.isNetHost) {
@@ -3678,6 +3935,8 @@ export class GameController {
         targetValues,
         isStarter: isStarterStart,
         rollerId,
+        cupMode,
+        cupSnapshot,
       });
     }
 
@@ -3711,7 +3970,9 @@ export class GameController {
         this._visualTurnPid = curRollerId;
         this._pushTurnFeed(curRollerId, t('feedRolled', { sum: sr.sum }), {
           turnKey: `starter:${prevRound}:${curRollerId}`,
+          roundMeta: { kind: 'starter', round: prevRound },
           roundLabel: prevRound > 1 ? t('feedRoundTie', { round: prevRound }) : t('feedRoundStarter'),
+          i18n: { key: 'feedRolled', sum: sr.sum },
         });
         if (sr.stage === 'winner') {
           playToneChime([523, 659, 784], 0.15, 0.07);
@@ -3754,7 +4015,9 @@ export class GameController {
 
       if (this.state.phase !== 'roll') return;
       const res = applyDiceRoll(this.state, d1, d2);
-      this._pushTurnFeed(curRollerId, t('feedRolled', { sum: res.sum }));
+      this._pushTurnFeed(curRollerId, t('feedRolled', { sum: res.sum }), {
+        i18n: { key: 'feedRolled', sum: res.sum },
+      });
       const hasPayouts = res.sum !== 7 && Object.keys(res.payouts || {}).length > 0;
       if (res.sum === 7) {
         this._visualTurnPid = curRollerId;
@@ -3818,7 +4081,7 @@ export class GameController {
       }, holdMs);
     };
 
-    if (this.diceEngine.mode === 'interactive_cup') {
+    if (cupMode) {
       this.diceEngine.throwCup(handleSettled, seed, targetValues);
     } else {
       this.diceEngine.quickRoll([false, false], shakeDuration, handleSettled, seed, targetValues);
@@ -3831,9 +4094,17 @@ export class GameController {
     const rollBtn = document.getElementById('btn-dice-roll');
     const shakeBtn = document.getElementById('btn-dice-shake');
     const miniSumEl = document.getElementById('dice-mini-sum');
+    const sizeToggleBtn = document.getElementById('btn-dice-size-toggle');
     if (!panel || !actionsEl || !rollBtn || !shakeBtn) return;
 
     const active = this.state ? getActivePlayer(this.state) : null;
+    const visualRollerPid = this.getVisualActivePlayerId?.() || active?.id;
+    const visualRoller = (visualRollerPid && this.state?.players?.[visualRollerPid]) || active;
+    const isSelfDiceTurn = Boolean(
+      visualRoller &&
+        !visualRoller.isBot &&
+        (!this.isOnline || visualRoller.id === this.localPlayerId)
+    );
     const isRollStage =
       this.isGameActive &&
       this.state &&
@@ -3842,15 +4113,26 @@ export class GameController {
       (this.state.phase === 'determine_starter' || this.state.phase === 'roll');
     const holdingResult = performance.now() < this._diceHoldUntil;
     const waitingToEnlarge = performance.now() < (this._diceEnlargeWaitUntil || 0);
-    const expanded = Boolean((isRollStage && !waitingToEnlarge) || this.isRollingDice || holdingResult);
+    const rawWantExpanded = Boolean((isRollStage && !waitingToEnlarge) || this.isRollingDice || holdingResult);
+    const compactOthers = Boolean(this.userPrefs?.compactOtherDice);
+    const expanded = Boolean(rawWantExpanded && (!compactOthers || isSelfDiceTurn));
 
     panel.classList.toggle('expanded', expanded);
 
     this._syncStarterStatusBar(expanded);
 
+    if (sizeToggleBtn) {
+      const showSizeToggle = Boolean(this.isGameActive && (!expanded || !isSelfDiceTurn));
+      sizeToggleBtn.classList.toggle('hidden', !showSizeToggle);
+      sizeToggleBtn.textContent = !expanded && compactOthers ? '+' : '−';
+      const tipKey = !expanded && compactOthers ? 'diceSizeExpandTitle' : 'diceSizeCollapseTitle';
+      sizeToggleBtn.title = t(tipKey);
+      sizeToggleBtn.setAttribute('aria-label', t(tipKey));
+    }
+
     if (miniSumEl) {
       const lastSum = this.state?.lastDice?.sum;
-      const showMiniSum = Boolean(this.isGameActive && !expanded && lastSum != null);
+      const showMiniSum = Boolean(this.isGameActive && !expanded && lastSum != null && !this.isRollingDice);
       miniSumEl.textContent = showMiniSum ? String(lastSum) : '';
       miniSumEl.classList.toggle('hidden', !showMiniSum);
     }
@@ -3915,8 +4197,10 @@ export class GameController {
 
     if (hold?.stage === 'winner' && hold.winnerId && this.state.players[hold.winnerId]) {
       const w = this.state.players[hold.winnerId];
+      const wHex = getPlayerDisplayHex(hold.winnerId, w.hex);
+      const wSym = getPlayerSymbol(hold.winnerId);
       statusEl.classList.add('is-win');
-      statusEl.innerHTML = `<span class="dss-player is-top"><i style="background:${w.hex}"></i><strong>${t('starterWinner', { name: w.name, val: hold.maxSum })}</strong></span>`;
+      statusEl.innerHTML = `<span class="dss-player is-top"><i${wSym ? ` data-wcag-sym="${wSym}"` : ''} style="background:${wHex};--wcag-ink:${getContrastInk(wHex)}"></i><strong>${t('starterWinner', { name: w.name, val: hold.maxSum })}</strong></span>`;
       return;
     }
 
@@ -3926,7 +4210,11 @@ export class GameController {
         const chips = contenders
           .map((pid) => this.state.players[pid])
           .filter(Boolean)
-          .map((p) => `<span class="dss-player"><i style="background:${p.hex}"></i>${p.name}</span>`)
+          .map((p) => {
+            const pHex = getPlayerDisplayHex(p.id, p.hex);
+            const pSym = getPlayerSymbol(p.id);
+            return `<span class="dss-player"><i${pSym ? ` data-wcag-sym="${pSym}"` : ''} style="background:${pHex};--wcag-ink:${getContrastInk(pHex)}"></i>${p.name}</span>`;
+          })
           .join('');
         statusEl.innerHTML = `<span class="dss-label">${t('starterTiebreakerPrompt')}</span>${chips}`;
       } else {
@@ -3941,15 +4229,18 @@ export class GameController {
     if (leaders.length >= 2) {
       statusEl.classList.add('is-tie');
       const leaderChips = leaders
-        .map(
-          (l) =>
-            `<span class="dss-player is-top"><i style="background:${l.player.hex}"></i><strong>${l.player.name}</strong><span class="dss-score">${l.sum}</span></span>`
-        )
+        .map((l) => {
+          const lHex = getPlayerDisplayHex(l.pid, l.player.hex);
+          const lSym = getPlayerSymbol(l.pid);
+          return `<span class="dss-player is-top"><i${lSym ? ` data-wcag-sym="${lSym}"` : ''} style="background:${lHex};--wcag-ink:${getContrastInk(lHex)}"></i><strong>${l.player.name}</strong><span class="dss-score">${l.sum}</span></span>`;
+        })
         .join('');
       statusEl.innerHTML = `<span class="dss-label">${t('starterTie')}</span>${leaderChips}`;
     } else {
       const top = leaders[0];
-      statusEl.innerHTML = `<span class="dss-label">${t('starterHighest')}</span><span class="dss-player is-top"><i style="background:${top.player.hex}"></i><strong>${top.player.name}</strong><span class="dss-score">${top.sum}</span></span>`;
+      const topHex = getPlayerDisplayHex(top.pid, top.player.hex);
+      const topSym = getPlayerSymbol(top.pid);
+      statusEl.innerHTML = `<span class="dss-label">${t('starterHighest')}</span><span class="dss-player is-top"><i${topSym ? ` data-wcag-sym="${topSym}"` : ''} style="background:${topHex};--wcag-ink:${getContrastInk(topHex)}"></i><strong>${top.player.name}</strong><span class="dss-score">${top.sum}</span></span>`;
     }
   }
 
@@ -4033,7 +4324,11 @@ export class GameController {
 
     const titleEl = document.getElementById('discard-title');
     if (titleEl) {
-      titleEl.innerHTML = t('discardTitleHtml', { hex: p.hex, name: p.name, required: tCountWord(required) });
+      titleEl.innerHTML = t('discardTitleHtml', {
+        hex: getPlayerDisplayHex(playerId, p.hex),
+        name: p.name,
+        required: tCountWord(required),
+      });
     }
     const progEl = document.getElementById('discard-progress');
     if (progEl) progEl.textContent = `${sum} / ${required}`;
@@ -4083,7 +4378,7 @@ export class GameController {
       row.className = 'steal-row';
       row.innerHTML = `
         <span style="display:inline-flex;align-items:center;gap:8px;">
-          <span class="swatch" style="background:${opp.hex}"></span>
+          ${this._wcagDotHtml(pid, opp.hex)}
           <strong>${opp.name}</strong>
           <small style="color:var(--muted)">${t('stealCardsCount', { n: totalCards(opp.resources) })}</small>
         </span>
@@ -4102,6 +4397,7 @@ export class GameController {
           this.app.cardStage?.animateStealCard(pid, thiefId, stealRes.stolenResource, this.state);
         }
         if (stealRes.ok) {
+          this._clearUndoStack();
           this._pushEventToTurnFeed({
             kind: 'steal_card',
             victimId: pid,
@@ -4132,8 +4428,8 @@ export class GameController {
 
   _canQuickTradeFromHand() {
     if (!this.isGameActive || !this.state || this.state.phase !== 'main') return false;
-    if (!this._isLocalHumanTurn() || this.liveTrade || this._isCardAnimBusy()) return false;
-    const blockingIds = ['modal-discard', 'modal-steal', 'modal-dev', 'modal-dev-pick', 'modal-setup', 'modal-settings', 'modal-gameover', 'trade-proposal-popup'];
+    if (!this._isLocalHumanTurn() || this.liveTrade || this.pendingUndo || this._isCardAnimBusy()) return false;
+    const blockingIds = ['modal-discard', 'modal-steal', 'modal-dev', 'modal-dev-pick', 'modal-setup', 'modal-settings', 'modal-gameover', 'trade-proposal-popup', 'undo-proposal-popup'];
     for (const id of blockingIds) {
       const el = document.getElementById(id);
       if (el && !el.classList.contains('hidden')) return false;
@@ -4251,7 +4547,7 @@ export class GameController {
       const chip = document.createElement('button');
       chip.type = 'button';
       chip.className = `player-chip${this.tradeRecipientId === oid ? ' active' : ''}`;
-      chip.innerHTML = `<span class="swatch" style="background:${opp.hex}"></span><span>${opp.name}</span>`;
+      chip.innerHTML = `${this._wcagDotHtml(oid, opp.hex)}<span>${opp.name}</span>`;
       chip.addEventListener('click', () => {
         this.tradeRecipientId = oid;
         this._renderTradeModal();
@@ -4505,6 +4801,7 @@ export class GameController {
       this.net.sendGuestAction({ t: 'act', act: 'trade_respond', tradeId: lt.tradeId, accept: true });
       return;
     }
+    const undoPreSnap = this._captureUndoPreState(lt.proposerId);
     const res = performPlayerTrade(this.state, lt.proposerId, responderId, lt.offer, lt.request);
     if (!res.ok) {
       lt.responses[responderId] = 'rejected';
@@ -4520,6 +4817,11 @@ export class GameController {
     }
 
     this.app.cardStage?.holdPendingPlayerTrade(lt.proposerId, responderId, lt.offer, lt.request);
+    if (this.state.phase === 'gameover') {
+      this._clearUndoStack();
+    } else {
+      this._pushUndoSnapshot(lt.proposerId, 'undoActionPlayerTrade', [responderId], undoPreSnap);
+    }
     lt.responses[responderId] = 'accepted';
     lt.acceptedBy = responderId;
     const partner = this.state.players[responderId];
@@ -4628,8 +4930,9 @@ export class GameController {
     const thumbs = this.app.gameThumbnails?.cards || {};
 
     const titleEl = document.getElementById('trade-popup-title-el');
+    const proposerHex = getPlayerDisplayHex(proposer.id, proposer.hex);
     if (titleEl) {
-      titleEl.innerHTML = t('tradePopupFromHtml', { hex: proposer.hex, name: proposer.name });
+      titleEl.innerHTML = t('tradePopupFromHtml', { hex: proposerHex, name: proposer.name });
     }
 
     const singleTarget = lt.recipients.length === 1 ? this.state.players[lt.recipients[0]] : null;
@@ -4638,30 +4941,30 @@ export class GameController {
 
     if (!proposer.isBot && !firstHumanTarget) {
       // Proposer's own view (all targets are bots): Left = "You give", Right = "<Target> gives"
-      document.getElementById('pvs-left-label').innerHTML = t('tradeYouGive', { hex: proposer.hex });
+      document.getElementById('pvs-left-label').innerHTML = t('tradeYouGive', { hex: proposerHex });
       const partnerDisplay = acceptedPartner || singleTarget;
       document.getElementById('pvs-right-label').innerHTML = partnerDisplay
-        ? t('tradeOtherGives', { hex: partnerDisplay.hex, name: partnerDisplay.name })
+        ? t('tradeOtherGives', { hex: getPlayerDisplayHex(partnerDisplay.id, partnerDisplay.hex), name: partnerDisplay.name })
         : t('tradeSomeoneGives');
     } else if (proposer.isBot && !firstHumanTarget) {
       // Bot-to-bot offer observer view
       document.getElementById('pvs-left-label').innerHTML = t('tradeOtherGives', {
-        hex: proposer.hex,
+        hex: proposerHex,
         name: proposer.name,
       });
       const partnerDisplay = acceptedPartner || singleTarget;
       document.getElementById('pvs-right-label').innerHTML = partnerDisplay
-        ? t('tradeOtherGives', { hex: partnerDisplay.hex, name: partnerDisplay.name })
+        ? t('tradeOtherGives', { hex: getPlayerDisplayHex(partnerDisplay.id, partnerDisplay.hex), name: partnerDisplay.name })
         : t('tradeSomeoneGives');
     } else {
       // Responder/hotseat view: Left = "<Proposer> gives", Right = "You give"
       const rightColorPlayer = acceptedPartner || singleTarget || firstHumanTarget;
       document.getElementById('pvs-left-label').innerHTML = t('tradeOtherGives', {
-        hex: proposer.hex,
+        hex: proposerHex,
         name: proposer.name,
       });
       document.getElementById('pvs-right-label').innerHTML = rightColorPlayer
-        ? t('tradeYouGive', { hex: rightColorPlayer.hex })
+        ? t('tradeYouGive', { hex: getPlayerDisplayHex(rightColorPlayer.id, rightColorPlayer.hex) })
         : t('tradePlainYouGive');
     }
     this._renderTradeFan(document.getElementById('pvs-left-cards'), lt.offer, thumbs);
@@ -4755,7 +5058,8 @@ export class GameController {
         list.appendChild(row);
       }
 
-      const left = `<span style="display:inline-flex;align-items:center;gap:8px;"><span class="swatch" style="background:${opp.hex}"></span><strong style="color:${opp.hex}">${opp.name}</strong></span>`;
+      const oppHex = getPlayerDisplayHex(rid, opp.hex);
+      const left = `<span style="display:inline-flex;align-items:center;gap:8px;">${this._wcagDotHtml(rid, opp.hex)}<strong style="color:${oppHex}">${opp.name}</strong></span>`;
       const isSelfResponder = !opp.isBot && (!this.isOnline || rid === this.localPlayerId);
       if (isSelfResponder && st === 'pending' && !lt.finished) {
         const canAccept = canAfford(opp.resources, lt.request);
@@ -4842,6 +5146,7 @@ export class GameController {
     }
     const res = performBuyDevCard(this.state, pid);
     if (!res.ok) return;
+    this._clearUndoStack();
     playToneChime([523, 698], 0.14, 0.06);
     this.app.cardStage?.animateBuyDevCard(pid, res.card, BUILD_COSTS.devCard, this.state);
     this._pushEventToTurnFeed({ kind: 'buy_dev', pid, card: res.card });
@@ -4864,8 +5169,14 @@ export class GameController {
     const card = p?.devCards?.find((c) => c.id === cardId);
     if (!card) return;
     if (card.type === 'yearOfPlenty' || card.type === 'monopoly') {
+      const undoPreSnap = card.type === 'yearOfPlenty' ? this._captureUndoPreState(pid) : null;
       const res = performPlayDevCard(this.state, pid, card.id);
       if (!res.ok) return;
+      if (card.type === 'monopoly' || this.state.phase === 'gameover') {
+        this._clearUndoStack();
+      } else if (undoPreSnap) {
+        this._pushUndoSnapshot(pid, 'undoActionYearOfPlenty', null, undoPreSnap);
+      }
       this.app.cardStage?.holdDevDeckReturn();
       this._pushEventToTurnFeed({ kind: 'play_dev', pid, devType: card.type });
       this.renderAll();
@@ -4897,11 +5208,15 @@ export class GameController {
 
     const prevRoad = this.state.longestRoadPlayerId;
     const prevArmy = this.state.largestArmyPlayerId;
+    const undoPreSnap = card.type === 'roadBuilding' ? this._captureUndoPreState(pid) : null;
     const res = performPlayDevCard(this.state, pid, card.id);
     if (!res.ok) return;
     if (card.type === 'knight') {
+      this._clearUndoStack();
       this.app.cardStage?.holdPlayedKnight(pid);
     } else if (card.type === 'roadBuilding') {
+      if (this.state.phase === 'gameover') this._clearUndoStack();
+      else if (undoPreSnap) this._pushUndoSnapshot(pid, 'undoActionRoadBuilding', null, undoPreSnap);
       this.app.cardStage?.holdDevDeckReturn();
     }
     const awards = this._checkAwardChanges(prevRoad, prevArmy, { skipAnim: true });
@@ -4937,8 +5252,11 @@ export class GameController {
     }
     let ev = null;
     if (mode === 'yearOfPlenty') {
+      const undoPreSnap = this._captureUndoPreState(pid);
       const yRes = resolveYearOfPlenty(this.state, pid, chosen);
       if (!yRes.ok) return;
+      if (this.state.phase === 'gameover') this._clearUndoStack();
+      else this._pushUndoSnapshot(pid, 'undoActionYearOfPlenty', null, undoPreSnap);
       const gm = {};
       for (const g of yRes.gainedKeys || []) gm[g] = (gm[g] || 0) + 1;
       if (yRes.gainedKeys?.length) cs?.animatePayouts({ [pid]: gm }, this.state);
@@ -4947,6 +5265,7 @@ export class GameController {
       const resKey = chosen[0];
       const mRes = resolveMonopoly(this.state, pid, resKey);
       if (!mRes.ok) return;
+      this._clearUndoStack();
       if (mRes.totalTaken > 0) cs?.animateMonopolyTransfer(pid, resKey, mRes.takenByVictim, this.state);
       ev = { kind: 'monopoly', pid, resKey, totalTaken: mRes.totalTaken, takenByVictim: mRes.takenByVictim };
     }
@@ -4963,8 +5282,14 @@ export class GameController {
 
   _performBankTradeAuthoritative(pid, offer, req) {
     if (!this.state) return;
+    const undoPreSnap = this._captureUndoPreState(pid);
     const res = performBankTradeSelection(this.state, pid, offer, req);
     if (!res.ok) return;
+    if (this.state.phase === 'gameover') {
+      this._clearUndoStack();
+    } else {
+      this._pushUndoSnapshot(pid, 'undoActionBankTrade', null, undoPreSnap);
+    }
     this._closeTradeUI();
     this.app.cardStage?.animateSpendToBank(pid, offer, this.state);
     this.app.cardStage?.animatePayouts({ [pid]: req }, this.state);
@@ -4989,6 +5314,7 @@ export class GameController {
 
   _performEndTurnAuthoritative() {
     if (!this.state) return;
+    this._clearUndoStack();
     this.app.cardStage?.closeInspect();
     this._closeTradeUI();
     endTurn(this.state);
@@ -5004,6 +5330,455 @@ export class GameController {
     this._maybeRunBotTurn();
   }
 
+  _captureUndoPreState(actorId) {
+    if (!this.state || !actorId) return null;
+    if (this.isOnline && !this.isNetHost) return null;
+    if (this.state.players?.[actorId]?.isBot) return null;
+    return {
+      stateSnapshot: serializeAuthoritativeState(this.state),
+      turnFeedSnapshot: structuredClone(this.turnFeedGroups || []),
+    };
+  }
+
+  _pushUndoSnapshot(actorId, actionKey, voters = null, preSnap = null) {
+    if (!preSnap || !actorId || !this.state) return;
+    if (this.isOnline && !this.isNetHost) return;
+    if (this.state.players?.[actorId]?.isBot) return;
+    this._undoStack.push({
+      actorId,
+      actionKey,
+      voters: Array.isArray(voters) ? [...voters] : null,
+      stateSnapshot: preSnap.stateSnapshot,
+      turnFeedSnapshot: preSnap.turnFeedSnapshot,
+    });
+  }
+
+  _closePendingUndoUI() {
+    if (this.pendingUndo?.intervalId) clearInterval(this.pendingUndo.intervalId);
+    if (this.pendingUndo?.closeTimer) clearTimeout(this.pendingUndo.closeTimer);
+    if (Array.isArray(this.pendingUndo?.sandboxTimeouts)) {
+      for (const tid of this.pendingUndo.sandboxTimeouts) clearTimeout(tid);
+    }
+    this.pendingUndo = null;
+    document.getElementById('undo-proposal-popup')?.classList.add('hidden');
+  }
+
+  _clearUndoStack(closePending = true) {
+    this._undoStack = [];
+    this.mpCanUndo = false;
+    if (closePending && this.pendingUndo) {
+      this._closePendingUndoUI();
+      if (this.isOnline && this.isNetHost) {
+        this.net?.broadcastFx({ fx: 'undo_sync', liveUndo: null });
+      }
+    }
+  }
+
+  _canLocalPlayerUndo() {
+    if (!this.isGameActive || !this.state || this.isRevealingTokens || this.isIntroAnimating || this.isRollingDice) {
+      return false;
+    }
+    if (performance.now() < this._diceHoldUntil || this.pendingUndo || this.liveTrade || this._isCardAnimBusy()) {
+      return false;
+    }
+    const disallowedPhases = [
+      'gameover',
+      'determine_starter',
+      'discard',
+      'robber',
+      'robber_move',
+      'robber_steal',
+      'monopoly',
+    ];
+    if (disallowedPhases.includes(this.state.phase)) return false;
+    const localId = this.isOnline ? this.localPlayerId : getActivePlayerId(this.state);
+    if (!localId || getActivePlayerId(this.state) !== localId) return false;
+    if (this.state.players?.[localId]?.isBot) return false;
+    if (this.isOnline && !this.isNetHost) {
+      return Boolean(this.mpCanUndo);
+    }
+    const top = this._undoStack?.length ? this._undoStack[this._undoStack.length - 1] : null;
+    return Boolean(top && top.actorId === localId);
+  }
+
+  onUndoClick() {
+    if (!this._canLocalPlayerUndo()) return;
+    const actorId = this.isOnline ? this.localPlayerId : getActivePlayerId(this.state);
+    this.app.cardStage?.setHoverCostHighlight(null, false);
+    if (this.isOnline && !this.isNetHost) {
+      this.net?.sendGuestAction({ t: 'act', act: 'undo_request' });
+      return;
+    }
+    this._startUndoRequestAuthoritative(actorId);
+  }
+
+  _mpSnapshotPendingUndo() {
+    const pu = this.pendingUndo;
+    if (!pu) return null;
+    return {
+      undoId: pu.undoId,
+      requesterId: pu.requesterId,
+      actionKey: pu.actionKey,
+      voters: [...pu.voters],
+      responses: { ...pu.responses },
+      remMs: pu.finished ? 0 : Math.max(0, pu.deadline - performance.now()),
+      finished: Boolean(pu.finished),
+      resultText: pu.resultText || '',
+    };
+  }
+
+  _mpApplyGuestLiveUndo(snap) {
+    if (!snap) {
+      if (this.pendingUndo) {
+        this._closePendingUndoUI();
+        this._syncTurnTimer();
+        this.renderAll();
+      }
+      return;
+    }
+    if (this.pendingUndo?.intervalId) clearInterval(this.pendingUndo.intervalId);
+    if (this.pendingUndo?.closeTimer) clearTimeout(this.pendingUndo.closeTimer);
+    this.pendingUndo = {
+      undoId: snap.undoId,
+      requesterId: snap.requesterId,
+      actionKey: snap.actionKey,
+      voters: [...(snap.voters || [])],
+      responses: { ...(snap.responses || {}) },
+      durationMs: 15000,
+      deadline: performance.now() + Math.max(0, snap.remMs || 0),
+      finished: Boolean(snap.finished),
+      resultText: snap.resultText || '',
+      intervalId: null,
+      closeTimer: null,
+    };
+    const pu = this.pendingUndo;
+    if (!pu.finished) {
+      pu.intervalId = setInterval(() => {
+        if (!this.pendingUndo || this.pendingUndo !== pu || pu.finished) return;
+        this._updateUndoTimerOnly();
+      }, 80);
+    }
+    this._syncTurnTimer();
+    this._renderUndoProposalView();
+  }
+
+  _startUndoRequestAuthoritative(actorPid, opts = {}) {
+    if (!this.state || this.pendingUndo || this.liveTrade || this.isRollingDice) return;
+    const isSbPreview = Boolean(opts.isSandboxPreview);
+    const top = this._undoStack?.length ? this._undoStack[this._undoStack.length - 1] : null;
+    if (!top || top.actorId !== actorPid) return;
+    if (!isSbPreview && getActivePlayerId(this.state) !== actorPid) return;
+    const voters = Array.isArray(opts.forceVoters)
+      ? [...opts.forceVoters]
+      : Array.isArray(top.voters)
+      ? top.voters.filter((id) => id !== actorPid && this.state.players?.[id] && !this.state.players[id].isBot)
+      : (this.state.playerOrder || []).filter(
+          (id) => id !== actorPid && this.state.players?.[id] && !this.state.players[id].isBot
+        );
+    if (voters.length === 0) {
+      this._executeUndoAuthoritative();
+      return;
+    }
+    this.app.clearGhost();
+    this._closeTradeUI();
+    document.getElementById('modal-dev')?.classList.add('hidden');
+    const pu = {
+      undoId: ++this._undoSeq,
+      requesterId: actorPid,
+      actionKey: top.actionKey,
+      voters,
+      responses: Object.fromEntries(voters.map((id) => [id, 'pending'])),
+      durationMs: 15000,
+      deadline: performance.now() + 15000,
+      finished: false,
+      resultText: '',
+      intervalId: null,
+      closeTimer: null,
+      sandboxTimeouts: [],
+      isSandboxPreview: isSbPreview,
+    };
+    pu.intervalId = setInterval(() => {
+      if (!this.pendingUndo || this.pendingUndo !== pu || pu.finished) return;
+      this._updateUndoTimerOnly();
+      if (performance.now() >= pu.deadline) {
+        this._finishPendingUndo(false, t('undoExpiredMsg'));
+      }
+    }, 80);
+    this.pendingUndo = pu;
+    this._syncTurnTimer();
+    this._renderUndoProposalView();
+    this.renderAll();
+    if (this.isOnline && this.isNetHost) {
+      this.net?.broadcastFx({ fx: 'undo_sync', liveUndo: this._mpSnapshotPendingUndo() });
+    }
+  }
+
+  _respondUndoVote(voterId, accept) {
+    const pu = this.pendingUndo;
+    if (!pu || pu.finished || !pu.voters.includes(voterId)) return;
+    pu.responses[voterId] = accept ? 'yes' : 'no';
+    if (!accept) {
+      const vName = this.state?.players?.[voterId]?.name || tColor(voterId);
+      this._finishPendingUndo(false, t('undoRejectedMsg', { player: vName }));
+      return;
+    }
+    if (pu.voters.every((id) => pu.responses[id] === 'yes')) {
+      this._finishPendingUndo(true, t('undoApprovedMsg', { action: t(pu.actionKey) }));
+      return;
+    }
+    this._renderUndoProposalView();
+    if (this.isOnline && this.isNetHost) {
+      this.net?.broadcastFx({ fx: 'undo_sync', liveUndo: this._mpSnapshotPendingUndo() });
+    }
+  }
+
+  _cancelPendingUndo() {
+    if (!this.pendingUndo) return;
+    this._closePendingUndoUI();
+    this._syncTurnTimer();
+    if (this.isOnline && this.isNetHost) {
+      this.net?.broadcastFx({ fx: 'undo_sync', liveUndo: null });
+    }
+    this.renderAll();
+  }
+
+  _finishPendingUndo(approved, message = '') {
+    const pu = this.pendingUndo;
+    if (!pu || pu.finished) return;
+    pu.finished = true;
+    if (pu.intervalId) {
+      clearInterval(pu.intervalId);
+      pu.intervalId = null;
+    }
+    pu.resultText = message;
+    if (approved) {
+      this._closePendingUndoUI();
+      if (this.isOnline && this.isNetHost) {
+        this.net?.broadcastFx({ fx: 'undo_sync', liveUndo: null });
+      }
+      this._executeUndoAuthoritative();
+      return;
+    }
+    this._renderUndoProposalView();
+    if (this.isOnline && this.isNetHost) {
+      this.net?.broadcastFx({ fx: 'undo_sync', liveUndo: this._mpSnapshotPendingUndo() });
+    }
+    const seq = this._matchSeq;
+    pu.closeTimer = setTimeout(() => {
+      if (this.pendingUndo === pu && seq === this._matchSeq) {
+        this._closePendingUndoUI();
+        this._syncTurnTimer();
+        if (this.isOnline && this.isNetHost) {
+          this.net?.broadcastFx({ fx: 'undo_sync', liveUndo: null });
+        }
+        this.renderAll();
+      }
+    }, 1450);
+  }
+
+  _updateUndoTimerOnly() {
+    const pu = this.pendingUndo;
+    if (!pu) return;
+    const total = pu.durationMs || 15000;
+    const remMs = pu.finished ? 0 : Math.max(0, pu.deadline - performance.now());
+    const badge = document.getElementById('undo-timer-text');
+    const fill = document.getElementById('undo-timer-fill');
+    if (badge) badge.textContent = `${(remMs / 1000).toFixed(1)}s`;
+    if (fill) {
+      const pct = Math.max(0, Math.min(100, (remMs / total) * 100));
+      fill.style.width = `${pct}%`;
+      fill.style.background = 'var(--ok)';
+    }
+  }
+
+  _renderUndoProposalView() {
+    const pu = this.pendingUndo;
+    const popupEl = document.getElementById('undo-proposal-popup');
+    if (!pu || !popupEl || !this.state) return;
+
+    const reqPlayer = this.state.players?.[pu.requesterId];
+    const reqName = reqPlayer?.name || tColor(pu.requesterId);
+    const qEl = document.getElementById('undo-proposal-question');
+    if (qEl) {
+      const playerHtml = `<span class="undo-q-dot-wrap">${this._wcagDotHtml(pu.requesterId, reqPlayer?.hex)}</span><strong style="color:var(--ink)">${reqName}</strong>`;
+      const actionHtml = `<strong style="color:var(--brass)">${t(pu.actionKey)}</strong>`;
+      qEl.innerHTML = t('undoQuestion', { player: playerHtml, action: actionHtml });
+    }
+
+    const resBanner = document.getElementById('undo-live-summary');
+    if (resBanner) {
+      if (pu.finished && pu.resultText) {
+        resBanner.textContent = pu.resultText;
+        resBanner.classList.add('rejected');
+        resBanner.classList.remove('hidden');
+      } else {
+        resBanner.classList.add('hidden');
+        resBanner.classList.remove('rejected');
+      }
+    }
+
+    const localId = this.isOnline || this.isSandboxScenarioPreview ? this.localPlayerId : null;
+    const isRequester = Boolean(localId && pu.requesterId === localId);
+    const btnCancel = document.getElementById('btn-undo-cancel');
+    if (btnCancel) {
+      btnCancel.classList.toggle('hidden', pu.finished || !isRequester);
+      btnCancel.disabled = pu.finished || !isRequester;
+    }
+
+    const respList = document.getElementById('undo-responses');
+    const undoKey = String(pu.undoId || pu.deadline || 'undo');
+    if (respList) {
+      if (pu.finished) {
+        respList.innerHTML = '';
+        delete respList.dataset.undoId;
+        respList.classList.add('hidden');
+      } else {
+        respList.classList.remove('hidden');
+        if (respList.dataset.undoId !== undoKey) {
+          respList.innerHTML = '';
+          respList.dataset.undoId = undoKey;
+        }
+        const orderedVoters = [...pu.voters].sort((a, b) => {
+          const aSelf = a === localId ? 1 : 0;
+          const bSelf = b === localId ? 1 : 0;
+          return aSelf - bSelf;
+        });
+
+        const handleVoteClick = (vid, accept) => {
+          if (this.isOnline && !this.isNetHost) {
+            respList.querySelectorAll('button').forEach((b) => {
+              b.disabled = true;
+            });
+            this.net?.sendGuestAction({ t: 'act', act: 'undo_respond', undoId: pu.undoId, accept });
+            return;
+          }
+          this._respondUndoVote(vid, accept);
+        };
+
+        for (const vid of orderedVoters) {
+          const vp = this.state.players?.[vid];
+          if (!vp) continue;
+          const st = pu.responses[vid] || 'pending';
+          let row = respList.querySelector(`[data-undo-vid="${vid}"]`);
+          const isNewRow = !row;
+          if (!row) {
+            row = document.createElement('div');
+            row.dataset.undoVid = vid;
+            respList.appendChild(row);
+          }
+
+          const left = `<span style="display:inline-flex;align-items:center;gap:8px;">${this._wcagDotHtml(vid, vp.hex)}<strong style="color:var(--ink)">${vp.name}</strong></span>`;
+          const isSelfVoter = Boolean(localId && vid === localId);
+          if (isSelfVoter && st === 'pending' && !pu.finished) {
+            if (isNewRow || !row.classList.contains('is-self-actions')) {
+              row.className = 'ptrade-resp-row is-self-actions';
+              row.innerHTML = `
+                <div class="ptrade-resp-actions-wide">
+                  <button type="button" class="btn btn-primary" data-undo-yes="${vid}">${t('undoYes')}</button>
+                  <button type="button" class="btn btn-ghost" data-undo-no="${vid}">${t('undoNo')}</button>
+                </div>
+              `;
+              row.querySelector(`[data-undo-yes="${vid}"]`)?.addEventListener('click', () => handleVoteClick(vid, true));
+              row.querySelector(`[data-undo-no="${vid}"]`)?.addEventListener('click', () => handleVoteClick(vid, false));
+            }
+          } else {
+            let rightHtml = '';
+            if (st === 'yes') {
+              rightHtml = `<span style="color:#4ade80;font-weight:700;">${t('undoRespYes')}</span>`;
+            } else if (st === 'no') {
+              rightHtml = `<span style="color:#f87171;">${t('undoRespNo')}</span>`;
+            } else {
+              rightHtml = `<span style="color:var(--muted);">${t('undoRespPending')}</span>`;
+            }
+            row.className = 'ptrade-resp-row';
+            const nextHtml = `${left}${rightHtml}`;
+            if (row.innerHTML !== nextHtml) {
+              row.innerHTML = nextHtml;
+            }
+          }
+        }
+      }
+    }
+
+    this._updateUndoTimerOnly();
+    popupEl.classList.remove('hidden');
+    this._syncActionBoxCenter('undo-proposal-popup', {
+      lockKey: 'undo_live',
+      resetKey: undoKey,
+    });
+  }
+
+  _executeUndoAuthoritative() {
+    if (!this.state || !this._undoStack?.length) return false;
+    const entry = this._undoStack.pop();
+    this._closePendingUndoUI();
+    this._closeTradeUI();
+    this.app.clearGhost();
+    this.app.cardStage?.closeInspect({ skipReturnAnim: true });
+    this.app.cardStage?.cancelPendingVisualFlights();
+    document.getElementById('modal-dev')?.classList.add('hidden');
+    document.getElementById('modal-steal')?.classList.add('hidden');
+    document.getElementById('modal-discard')?.classList.add('hidden');
+
+    this.state = deserializeAuthoritativeState(entry.stateSnapshot, this.app.boardConfig, this.app.getModeData());
+    if (this.isSandboxScenarioPreview && !this.isGameActive && this.app?.boardState) {
+      this.app.boardState.roads = new Map(this.state.roads || []);
+      this.app.boardState.settlements = new Map(this.state.settlements || []);
+    }
+    this.turnFeedGroups = structuredClone(entry.turnFeedSnapshot || []);
+    this._rebuildBoardPiecesFromState(this.state);
+    this.app.cardStage?.syncState(this.state, this.getVisualActivePlayerId());
+
+    if (this.state.phase === 'year_of_plenty') {
+      const pid = getTurnOwnerId(this.state);
+      if (!this.isOnline || pid === this.localPlayerId) {
+        this.devPickMode = 'yearOfPlenty';
+        this.devPickActorId = pid;
+        this.devPickIsOther = false;
+        this.devPickChosen = [];
+        this._renderDevPickModal();
+        document.getElementById('modal-dev-pick')?.classList.remove('hidden');
+        this._syncActionBoxCenter('modal-dev-pick');
+      } else {
+        document.getElementById('modal-dev-pick')?.classList.add('hidden');
+      }
+    } else {
+      document.getElementById('modal-dev-pick')?.classList.add('hidden');
+    }
+
+    playToneChime([440, 349], 0.12, 0.05);
+    if (this.isGameActive) {
+      this._syncToolForPhase();
+      this._syncQuitButtonUI();
+      this.renderAll();
+    }
+    if (this.isOnline && this.isNetHost) {
+      this._mpBroadcastGameState({
+        kind: 'undo_applied',
+        actorId: entry.actorId,
+        actionKey: entry.actionKey,
+        turnFeedGroups: structuredClone(this.turnFeedGroups || []),
+      });
+    }
+    return true;
+  }
+
+  _applyRemoteUndoReset(ev) {
+    if (!this.state) return;
+    this._closePendingUndoUI();
+    this._closeTradeUI();
+    this.app.clearGhost();
+    this.app.cardStage?.closeInspect({ skipReturnAnim: true });
+    this.app.cardStage?.cancelPendingVisualFlights();
+    document.getElementById('modal-dev')?.classList.add('hidden');
+    if (Array.isArray(ev?.turnFeedGroups)) {
+      this.turnFeedGroups = structuredClone(ev.turnFeedGroups);
+    }
+    this._rebuildBoardPiecesFromState(this.state);
+    this.app.cardStage?.syncState(this.state, this.getVisualActivePlayerId());
+    playToneChime([440, 349], 0.12, 0.05);
+  }
+
   _renderDevPickModal() {
     const isYoP = this.devPickMode === 'yearOfPlenty';
     const maxPick = isYoP ? 2 : 1;
@@ -5013,12 +5788,12 @@ export class GameController {
     const locDev = tDev(this.devPickMode || 'monopoly');
     const actorBar = document.getElementById('dev-pick-actor-bar');
     if (actorBar) {
-      const hex = actor?.hex || '#d11a1a';
+      const hex = getPlayerDisplayHex(actorId, actor?.hex || '#d11a1a');
       const isMe = !this.devPickIsOther && (!actor?.isBot || this.isSandboxScenarioPreview);
       const line = isMe
         ? t('devPickYouActivate', { card: locDev.label })
         : t('devActivatesLine', { name: actor?.name || tColor(actorId), card: locDev.label });
-      actorBar.innerHTML = `<span class="tf-dot" style="background:${hex};box-shadow:0 0 8px ${hex}"></span><span>${line}</span>`;
+      actorBar.innerHTML = `${wcagSwatchHtml(actorId, hex, 'tf-dot', `box-shadow:0 0 8px ${hex}`)}<span>${line}</span>`;
       actorBar.classList.remove('hidden');
     }
 
@@ -5505,7 +6280,7 @@ export class GameController {
       this._stopTurnTimer();
       return;
     }
-    if (this.state.phase === 'discard' || this.mpPendingDisconnects?.length > 0) {
+    if (this.state.phase === 'discard' || this.mpPendingDisconnects?.length > 0 || this.pendingUndo) {
       if (this._turnTimerDeadline > 0) {
         this._turnTimerPausedMsLeft = Math.max(0, this._turnTimerDeadline - performance.now());
         this._turnTimerPausedKey = this._turnTimerKey;
@@ -5570,6 +6345,7 @@ export class GameController {
     this._turnTimerKey = '';
     this._turnTimerDeadline = 0;
     this._turnTimerSecondsLeft = 0;
+    this._clearUndoStack();
 
     if (phase === 'determine_starter' || phase === 'roll') {
       this._executePhysicsRoll(0.28);
@@ -5769,7 +6545,7 @@ export class GameController {
     }
 
     banner.classList.remove('hidden');
-    banner.style.setProperty('--banner-hex', active.hex || '#fbbf24');
+    banner.style.setProperty('--banner-hex', getPlayerDisplayHex(active.id, active.hex || '#fbbf24'));
     banner.innerHTML = `<span class="turn-timer-pill urgent">${activeHint}</span>`;
   }
 
@@ -5790,21 +6566,31 @@ export class GameController {
     return parts.join(', ');
   }
 
+  _getRoundNumber(turnNumber = this.state?.turnNumber) {
+    const nPlayers = Math.max(1, this.state?.playerOrder?.length || 4);
+    const safeTurn = Math.max(1, Number(turnNumber) || 1);
+    return Math.floor((safeTurn - 1) / nPlayers) + 1;
+  }
+
   _getCurrentTurnFeedMeta(pidOverride = null) {
-    if (!this.state) return { turnKey: null, roundLabel: '' };
+    if (!this.state) return { turnKey: null, roundLabel: '', roundMeta: null };
     const pid = pidOverride || getActivePlayerId(this.state);
     const phase = this.state.phase;
     if (this._starterBannerHold) {
       const r = this._starterBannerHold.round || 1;
+      const roundMeta = { kind: 'starter', round: r };
       return {
         turnKey: `starter:${r}:${pid}`,
+        roundMeta,
         roundLabel: r > 1 ? t('feedRoundTie', { round: r }) : t('feedRoundStarter'),
       };
     }
     if (phase === 'determine_starter') {
       const r = this.state.starterRoll?.round || 1;
+      const roundMeta = { kind: 'starter', round: r };
       return {
         turnKey: `starter:${r}:${pid}`,
+        roundMeta,
         roundLabel: r > 1 ? t('feedRoundTie', { round: r }) : t('feedRoundStarter'),
       };
     }
@@ -5812,20 +6598,25 @@ export class GameController {
       const step = this.state.founding?.index ?? 0;
       const nPlayers = this.state.playerOrder?.length || 4;
       const round = step >= nPlayers ? 2 : 1;
+      const roundMeta = { kind: 'founding', round };
       return {
         turnKey: `founding:${step}:${pid}`,
+        roundMeta,
         roundLabel: t('feedRoundFounding', { round }),
       };
     }
     if (phase === 'special_build') {
       return {
         turnKey: `sb:${this.state.turnNumber}:${pid}`,
+        roundMeta: { kind: 'special_build' },
         roundLabel: t('phaseSpecialBuild'),
       };
     }
+    const round = this._getRoundNumber(this.state.turnNumber);
     return {
       turnKey: `t${this.state.turnNumber}:${pid}`,
-      roundLabel: t('feedRoundTurn', { turn: this.state.turnNumber }),
+      roundMeta: { kind: 'turn', round },
+      roundLabel: t('feedRoundTurn', { turn: round }),
     };
   }
 
@@ -5835,30 +6626,116 @@ export class GameController {
     const round = safeStep >= nPlayers ? 2 : 1;
     return {
       turnKey: `founding:${safeStep}:${pid}`,
+      roundMeta: { kind: 'founding', round },
       roundLabel: t('feedRoundFounding', { round }),
     };
   }
 
-  _pushTurnFeed(pid, text, { turnKey = null, roundLabel = null, target = null } = {}) {
+  _getFeedPlayerName(pid, fallback = '') {
+    return (pid && this.state?.players?.[pid]?.name) || fallback || (pid ? tColor(pid) : '');
+  }
+
+  _formatFeedGroupLabel(grp) {
+    const m = grp?.roundMeta;
+    if (m?.kind === 'starter') {
+      return (m.round || 1) > 1 ? t('feedRoundTie', { round: m.round }) : t('feedRoundStarter');
+    }
+    if (m?.kind === 'founding') {
+      return t('feedRoundFounding', { round: m.round || 1 });
+    }
+    if (m?.kind === 'special_build') {
+      return t('phaseSpecialBuild');
+    }
+    if (m?.kind === 'turn') {
+      return t('feedRoundTurn', { turn: m.round || 1 });
+    }
+    return grp?.roundLabel || '';
+  }
+
+  _formatFeedEntryText(entry) {
+    if (typeof entry === 'string') return entry;
+    const d = entry?.i18n;
+    if (!d?.key) return entry?.text || '';
+    switch (d.key) {
+      case 'feedRolled':
+        return t('feedRolled', { sum: d.sum });
+      case 'feedBuiltRoad':
+        return t('feedBuiltRoad');
+      case 'feedBuiltSettle':
+        return t('feedBuiltSettle');
+      case 'feedBuiltCity':
+        return t('feedBuiltCity');
+      case 'feedBoughtDev':
+        return t('feedBoughtDev');
+      case 'feedPlayedDev':
+        return t('feedPlayedDev', { card: tDev(d.devType).label || d.devType });
+      case 'feedYoPGained': {
+        const items = this._formatResMap(d.gainedMap);
+        return items
+          ? t('feedYoPGained', { items })
+          : t('feedPlayedDev', { card: tDev('yearOfPlenty').label });
+      }
+      case 'feedMonoTaken':
+        return t('feedMonoTaken', { res: tRes(d.resKey).label, n: d.totalTaken || 0 });
+      case 'feedRobberMoved':
+        return t('feedRobberMoved');
+      case 'feedStoleCard':
+        return t('feedStoleCard', { name: this._getFeedPlayerName(d.victimId, d.victimName) });
+      case 'feedDiscarded':
+        return t('feedDiscarded', { n: d.n || 0 });
+      case 'feedBankTrade':
+        return t('feedBankTrade', {
+          give: this._formatResMap(d.offer),
+          get: this._formatResMap(d.req),
+        });
+      case 'feedPlayerTrade':
+        return t('feedPlayerTrade', {
+          name: this._getFeedPlayerName(d.toId, d.toName),
+          give: this._formatResMap(d.offer),
+          get: this._formatResMap(d.req),
+        });
+      default:
+        return entry?.text || '';
+    }
+  }
+
+  _pushTurnFeed(
+    pid,
+    text,
+    { turnKey = null, roundLabel = null, roundMeta = null, target = null, i18n = null, isSubEvent = false } = {}
+  ) {
     if (!this.state || !pid || !text) return;
     const player = this.state.players?.[pid];
     if (!player) return;
     const meta = this._getCurrentTurnFeedMeta(pid);
     const resolvedKey = turnKey || meta.turnKey;
+    const resolvedMeta = roundMeta || meta.roundMeta || null;
     const resolvedLabel = roundLabel ?? meta.roundLabel;
 
     let grp = this.turnFeedGroups.find((g) => g.pid === pid && g.turnKey === resolvedKey);
     if (!grp) {
-      // Ohne komplette Historie nur den jeweils letzten Zug pro Spieler behalten
+      // Ohne komplette Historie nur reguläre alte Züge desselben Spielers ersetzen (Discard löscht den letzten Zug nicht)
       if (!this.state.fullTurnHistory) {
-        this.turnFeedGroups = this.turnFeedGroups.filter((g) => g.pid !== pid);
+        this.turnFeedGroups = isSubEvent
+          ? this.turnFeedGroups.filter((g) => !(g.pid === pid && g.isSubEvent))
+          : this.turnFeedGroups.filter((g) => g.pid !== pid);
       }
-      grp = { turnKey: resolvedKey, roundLabel: resolvedLabel, pid, name: player.name, hex: player.hex, items: [] };
+      grp = {
+        turnKey: resolvedKey,
+        roundMeta: resolvedMeta,
+        roundLabel: resolvedLabel,
+        pid,
+        name: player.name,
+        hex: player.hex,
+        isSubEvent: Boolean(isSubEvent),
+        items: [],
+      };
       this.turnFeedGroups.push(grp);
-    } else if (resolvedLabel && !grp.roundLabel) {
-      grp.roundLabel = resolvedLabel;
+    } else {
+      if (resolvedMeta && !grp.roundMeta) grp.roundMeta = resolvedMeta;
+      if (resolvedLabel && !grp.roundLabel) grp.roundLabel = resolvedLabel;
     }
-    grp.items.push({ text, target });
+    grp.items.push({ text, i18n: i18n ? structuredClone(i18n) : null, target });
     this._renderTurnFeed();
   }
 
@@ -5869,41 +6746,77 @@ export class GameController {
         ? this._getFoundingStepFeedMeta(ev.pid, (this.state.founding?.index ?? 1) - 1)
         : {};
       if (ev.id != null) opts.target = { kind: 'road', id: ev.id };
+      opts.i18n = { key: 'feedBuiltRoad' };
       this._pushTurnFeed(ev.pid, t('feedBuiltRoad'), opts);
     } else if (ev.kind === 'place_settlement') {
       const opts = ev.isFounding ? this._getFoundingStepFeedMeta(ev.pid, this.state.founding?.index ?? 0) : {};
       if (ev.id != null) opts.target = { kind: 'settlement', id: ev.id };
+      opts.i18n = { key: 'feedBuiltSettle' };
       this._pushTurnFeed(ev.pid, t('feedBuiltSettle'), opts);
     } else if (ev.kind === 'upgrade_city') {
       this._pushTurnFeed(ev.pid, t('feedBuiltCity'), {
         target: ev.id != null ? { kind: 'city', id: ev.id } : null,
+        i18n: { key: 'feedBuiltCity' },
       });
     } else if (ev.kind === 'buy_dev') {
-      this._pushTurnFeed(ev.pid, t('feedBoughtDev'));
+      this._pushTurnFeed(ev.pid, t('feedBoughtDev'), {
+        i18n: { key: 'feedBoughtDev' },
+      });
     } else if (ev.kind === 'play_dev' && ev.devType) {
-      this._pushTurnFeed(ev.pid, t('feedPlayedDev', { card: tDev(ev.devType).label || ev.devType }));
+      this._pushTurnFeed(ev.pid, t('feedPlayedDev', { card: tDev(ev.devType).label || ev.devType }), {
+        i18n: { key: 'feedPlayedDev', devType: ev.devType },
+      });
     } else if (ev.kind === 'year_of_plenty') {
       const items = this._formatResMap(ev.gainedMap);
-      this._pushTurnFeed(ev.pid, items ? t('feedYoPGained', { items }) : t('feedPlayedDev', { card: tDev('yearOfPlenty').label }));
+      this._pushTurnFeed(
+        ev.pid,
+        items ? t('feedYoPGained', { items }) : t('feedPlayedDev', { card: tDev('yearOfPlenty').label }),
+        {
+          i18n: { key: 'feedYoPGained', gainedMap: ev.gainedMap || null },
+        }
+      );
     } else if (ev.kind === 'monopoly') {
-      this._pushTurnFeed(ev.pid, t('feedMonoTaken', { res: tRes(ev.resKey).label, n: ev.totalTaken || 0 }));
+      this._pushTurnFeed(ev.pid, t('feedMonoTaken', { res: tRes(ev.resKey).label, n: ev.totalTaken || 0 }), {
+        i18n: { key: 'feedMonoTaken', resKey: ev.resKey, totalTaken: ev.totalTaken || 0 },
+      });
     } else if (ev.kind === 'move_robber') {
       this._pushTurnFeed(ev.pid, t('feedRobberMoved'), {
         target: ev.hexId != null ? { kind: 'robber', id: ev.hexId, fromId: ev.fromHexId ?? null } : null,
+        i18n: { key: 'feedRobberMoved' },
       });
       if (ev.autoStolen?.victimId) {
-        const vName = this.state.players?.[ev.autoStolen.victimId]?.name || '';
-        this._pushTurnFeed(ev.pid, t('feedStoleCard', { name: vName }));
+        const vName = this._getFeedPlayerName(ev.autoStolen.victimId);
+        this._pushTurnFeed(ev.pid, t('feedStoleCard', { name: vName }), {
+          i18n: { key: 'feedStoleCard', victimId: ev.autoStolen.victimId, victimName: vName },
+        });
       }
     } else if (ev.kind === 'steal_card' && ev.victimId && ev.thiefId) {
-      const vName = this.state.players?.[ev.victimId]?.name || '';
-      this._pushTurnFeed(ev.thiefId, t('feedStoleCard', { name: vName }));
+      const vName = this._getFeedPlayerName(ev.victimId);
+      this._pushTurnFeed(ev.thiefId, t('feedStoleCard', { name: vName }), {
+        i18n: { key: 'feedStoleCard', victimId: ev.victimId, victimName: vName },
+      });
     } else if (ev.kind === 'discard' && ev.pid) {
-      this._pushTurnFeed(ev.pid, t('feedDiscarded', { n: totalCards(ev.plan || {}) }));
+      const n = totalCards(ev.plan || {});
+      const round = this._getRoundNumber(this.state.turnNumber);
+      this._pushTurnFeed(ev.pid, t('feedDiscarded', { n }), {
+        isSubEvent: true,
+        turnKey: `discard:${this.state.turnNumber || 1}:${ev.pid}`,
+        roundMeta: { kind: 'turn', round },
+        roundLabel: t('feedRoundTurn', { turn: round }),
+        i18n: { key: 'feedDiscarded', n },
+      });
     } else if (ev.kind === 'discard_batch') {
+      const round = this._getRoundNumber(this.state.turnNumber);
       for (const item of ev.items || []) {
         if (item?.pid) {
-          this._pushTurnFeed(item.pid, t('feedDiscarded', { n: totalCards(item.plan || {}) }));
+          const n = totalCards(item.plan || {});
+          this._pushTurnFeed(item.pid, t('feedDiscarded', { n }), {
+            isSubEvent: true,
+            turnKey: `discard:${this.state.turnNumber || 1}:${item.pid}`,
+            roundMeta: { kind: 'turn', round },
+            roundLabel: t('feedRoundTurn', { turn: round }),
+            i18n: { key: 'feedDiscarded', n },
+          });
         }
       }
     } else if (ev.kind === 'bank_trade') {
@@ -5912,17 +6825,23 @@ export class GameController {
         t('feedBankTrade', {
           give: this._formatResMap(ev.offer),
           get: this._formatResMap(ev.req),
-        })
+        }),
+        {
+          i18n: { key: 'feedBankTrade', offer: ev.offer, req: ev.req },
+        }
       );
     } else if (ev.kind === 'player_trade') {
-      const pTo = this.state.players?.[ev.toId]?.name || '';
+      const pTo = this._getFeedPlayerName(ev.toId);
       this._pushTurnFeed(
         ev.fromId,
         t('feedPlayerTrade', {
           name: pTo,
           give: this._formatResMap(ev.offer),
           get: this._formatResMap(ev.req),
-        })
+        }),
+        {
+          i18n: { key: 'feedPlayerTrade', toId: ev.toId, toName: pTo, offer: ev.offer, req: ev.req },
+        }
       );
     }
   }
@@ -5948,36 +6867,39 @@ export class GameController {
     if (roomHeadEl) {
       roomHeadEl.classList.toggle('hidden', !showRoomHead);
       if (showRoomHead && roomLabelEl) {
-        roomLabelEl.textContent = t('mpFeedRoomHeading', { code: this.mpRoomCode });
+        const copiedActive = performance.now() < (this._roomCopiedUntil || 0);
+        roomHeadEl.classList.toggle('is-copied', copiedActive);
+        roomLabelEl.textContent = copiedActive ? t('mpCopied') : t('mpFeedRoomHeading', { code: this.mpRoomCode });
       }
     }
 
     const scrollHost = listEl || panel;
     const fullHistory = showFeedItems && Boolean(this.state?.fullTurnHistory);
+    const prevScrollTop = scrollHost.scrollTop;
     const wasAtBottom = scrollHost.scrollHeight - scrollHost.scrollTop - scrollHost.clientHeight <= 16;
     panel.classList.toggle('has-history', fullHistory);
 
     let groups = [];
     const activePid = showFeedItems && this.state.phase !== 'gameover' ? this.getVisualActivePlayerId() : null;
     if (showFeedItems) {
-      const activeMeta = activePid ? this._getCurrentTurnFeedMeta(activePid) : { turnKey: null, roundLabel: '' };
+      const activeMeta = activePid ? this._getCurrentTurnFeedMeta(activePid) : { turnKey: null, roundLabel: '', roundMeta: null };
       const currentTurnKey = activeMeta.turnKey;
 
       groups = this.turnFeedGroups.map((g) => ({ ...g, isActiveTurn: false }));
-      if (activePid && this.state.players?.[activePid]) {
+      if (activePid && this.state.players?.[activePid] && this.state.phase !== 'discard') {
         const p = this.state.players[activePid];
         const existingIdx = groups.findIndex((g) => g.pid === activePid && g.turnKey === currentTurnKey);
         if (existingIdx >= 0) {
-          const [activeGrp] = groups.splice(existingIdx, 1);
-          activeGrp.isActiveTurn = true;
-          if (!activeGrp.roundLabel && activeMeta.roundLabel) activeGrp.roundLabel = activeMeta.roundLabel;
-          groups.push(activeGrp);
+          groups[existingIdx].isActiveTurn = true;
+          if (!groups[existingIdx].roundMeta && activeMeta.roundMeta) groups[existingIdx].roundMeta = activeMeta.roundMeta;
+          if (!groups[existingIdx].roundLabel && activeMeta.roundLabel) groups[existingIdx].roundLabel = activeMeta.roundLabel;
         } else {
           if (!fullHistory) {
             groups = groups.filter((g) => g.pid !== activePid);
           }
           groups.push({
             turnKey: currentTurnKey,
+            roundMeta: activeMeta.roundMeta,
             roundLabel: activeMeta.roundLabel,
             pid: activePid,
             name: p.name,
@@ -6006,7 +6928,7 @@ export class GameController {
         const isPrev = activePid ? !grp.isActiveTurn : idx < len - 1;
         const visibleItems = fullHistory ? grp.items : grp.items.slice(-5);
         const itemLines = visibleItems.map((entry) => {
-          const line = typeof entry === 'string' ? entry : entry?.text || '';
+          const line = this._formatFeedEntryText(entry);
           const tgt = typeof entry === 'string' ? null : entry?.target || null;
           const isHover = Boolean(
             tgt &&
@@ -6026,12 +6948,15 @@ export class GameController {
         if (grp.isActiveTurn) {
           itemLines.push(`<div class="tf-item-line tf-thinking">${t('feedThinking')}</div>`);
         }
+        const dispHex = getPlayerDisplayHex(grp.pid, grp.hex);
+        const dispName = this._getFeedPlayerName(grp.pid, grp.name);
+        const dispRoundLabel = this._formatFeedGroupLabel(grp);
         return `
           <div class="tf-turn-group${isPrev ? ' is-prev' : ''}">
             <div class="tf-turn-head">
-              <span class="tf-dot" style="background:${grp.hex};box-shadow:0 0 6px ${grp.hex}"></span>
-              <span class="tf-turn-name">${grp.name}</span>
-              ${grp.roundLabel ? `<span class="tf-turn-tag">${grp.roundLabel}</span>` : ''}
+              ${wcagSwatchHtml(grp.pid, dispHex, 'tf-dot', `box-shadow:0 0 6px ${dispHex}`)}
+              <span class="tf-turn-name">${dispName}</span>
+              ${dispRoundLabel ? `<span class="tf-turn-tag">${dispRoundLabel}</span>` : ''}
             </div>
             <div class="tf-turn-items">${itemLines.join('')}</div>
           </div>
@@ -6051,6 +6976,8 @@ export class GameController {
     if (wasAtBottom || !this._turnFeedInitialScrollDone) {
       scrollHost.scrollTop = scrollHost.scrollHeight;
       this._turnFeedInitialScrollDone = true;
+    } else {
+      scrollHost.scrollTop = prevScrollTop;
     }
   }
 
@@ -6074,6 +7001,25 @@ export class GameController {
     }
   }
 
+  _getSandboxScaffoldPresets() {
+    return [
+      { id: 'normal', label: 'Normal (Standard)', chain: null },
+      { id: 'basis_34', label: 'Basis 3–4 (3,4,5,4,3)', chain: ['A3', '34', '45', '54', '43', '3E'] },
+      { id: 'basis_56', label: 'Basis 5–6 (3..6..3)', chain: ['A3', '34', '45', '56', '65', '54', '43', '3E'] },
+      { id: 'sf_34_s', label: 'Seefahrer S (4..7..4)', chain: ['A4', '45', '56', '67', '76', '65', '54', '4E'] },
+      { id: 'sf_34_m', label: 'Seefahrer M (4..7,7..4)', chain: ['A4', '45', '56', '67', '77', '76', '65', '54', '4E'] },
+      { id: 'sf_34_l', label: 'Seefahrer L (4..7,7,7..4)', chain: ['A4', '45', '56', '67', '77', '77', '76', '65', '54', '4E'] },
+      { id: 'sf_56_s', label: 'Seefahrer 5–6 S (4..8..4)', chain: ['A4', '45', '56', '67', '78', '87', '76', '65', '54', '4E'] },
+      { id: 'sf_56_m', label: 'Seefahrer 5–6 M (4..8,8..4)', chain: ['A4', '45', '56', '67', '78', '88', '87', '76', '65', '54', '4E'] },
+      { id: 'sf_56_l', label: 'Seefahrer 5–6 L (4..8,8,8..4)', chain: ['A4', '45', '56', '67', '78', '88', '88', '87', '76', '65', '54', '4E'] },
+      { id: 'sf_56_5', label: 'Seefahrer 5–6 (5..8,8..5)', chain: ['A5', '56', '67', '78', '88', '87', '76', '65', '5E'] },
+      { id: 'ep_34_3', label: 'E&P 3–4 (3..7×5..3)', chain: ['A3', '34', '45', '56', '67', '77', '77', '77', '77', '76', '65', '54', '43', '3E'] },
+      { id: 'ep_34_4', label: 'E&P 3–4 (4..7×5..4)', chain: ['A4', '45', '56', '67', '77', '77', '77', '77', '76', '65', '54', '4E'] },
+      { id: 'ep_56_s', label: 'E&P 5–6 (5..9×3..5)', chain: ['A5', '56', '67', '78', '89', '99', '99', '98', '87', '76', '65', '5E'] },
+      { id: 'ep_56_l', label: 'E&P 5–6 Lang (5..9×5..5)', chain: ['A5', '56', '67', '78', '89', '99', '99', '99', '99', '98', '87', '76', '65', '5E'] },
+    ];
+  }
+
   _renderSandboxScenarios() {
     const box = document.getElementById('sandbox-scenarios');
     if (!box) return;
@@ -6082,6 +7028,8 @@ export class GameController {
       persp === 'you'
         ? [
             ['self_trade', 'sbScenTradeSelf'],
+            ['self_undo', 'sbScenUndoSelf'],
+            ['self_undo_trade', 'sbScenUndoTradeSelf'],
             ['self_discard', 'sbScenDiscard'],
             ['self_steal', 'sbScenSteal'],
             ['self_dev_hand', 'sbScenDevHand'],
@@ -6095,6 +7043,8 @@ export class GameController {
           ]
         : [
             ['trade_offer', 'sbScenTradeOffer'],
+            ['opp_undo', 'sbScenUndoOpp'],
+            ['opp_undo_trade', 'sbScenUndoTradeOpp'],
             ['opp_discard', 'sbScenOppDiscard'],
             ['knight', 'sbScenKnight'],
             ['roadBuilding', 'sbScenRoads'],
@@ -6104,6 +7054,9 @@ export class GameController {
             ['award_army_opp', 'sbScenAwardArmy'],
           ];
     const winScenario = persp === 'you' ? ['i_won', 'sbScenIWon'] : ['opp_won', 'sbScenOppWon'];
+    const scaffoldPresets = this._getSandboxScaffoldPresets();
+    const activeScaffoldId = this.app.activeScaffoldPresetId || 'normal';
+    const customDefault = this._lastCustomScaffoldChain || 'A4,45,56,67,77,77f,76,65,54,4E';
     box.innerHTML = `
       <div class="sb-scenarios-head">
         <span class="sb-scenarios-title">${t('sbScenariosTitle')}</span>
@@ -6131,6 +7084,24 @@ export class GameController {
         <button type="button" class="sb-scenario-btn" data-sb-scenario="disconnect_prompt">${t('sbScenDisconnect')}</button>
         <button type="button" class="sb-scenario-btn" data-sb-scenario="guest_disconnect">${t('sbScenGuestDisconnect')}</button>
       </div>
+      <div class="sb-scaffold-sec">
+        <div class="sb-scenarios-head">
+          <span class="sb-scenarios-title">Gerüst-Layouts (Rand &amp; Häfen)</span>
+        </div>
+        <div class="sb-scaffold-grid">
+          ${scaffoldPresets
+            .map(
+              (p) =>
+                `<button type="button" class="sb-scenario-btn${activeScaffoldId === p.id ? ' active' : ''}" data-sb-scaffold="${p.id}">${p.label}</button>`
+            )
+            .join('')}
+        </div>
+        <div class="sb-scaffold-custom">
+          <input type="text" id="inp-sb-scaffold-chain" class="sb-scaffold-input" value="${customDefault}" placeholder="A4,45,56,67,77,77f,76,65,54,4E" />
+          <button type="button" id="btn-sb-scaffold-custom" class="sb-scenario-btn">Laden</button>
+          <button type="button" id="btn-sb-scaffold-harbors" class="sb-scenario-btn"${activeScaffoldId ? '' : ' disabled'}>Häfen mischen</button>
+        </div>
+      </div>
     `;
     box.querySelectorAll('[data-sb-persp]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -6141,13 +7112,42 @@ export class GameController {
     box.querySelectorAll('[data-sb-scenario]').forEach((btn) => {
       btn.addEventListener('click', () => this._triggerSandboxScenario(btn.dataset.sbScenario));
     });
+    box.querySelectorAll('[data-sb-scaffold]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const pid = btn.dataset.sbScaffold;
+        const preset = scaffoldPresets.find((x) => x.id === pid);
+        if (!preset || !preset.chain) {
+          this.app.clearScaffoldPreview(true);
+        } else {
+          await this.app.showScaffoldChain(preset.id, preset.chain, preset.label);
+        }
+        this._renderSandboxScenarios();
+      });
+    });
+    const customInp = document.getElementById('inp-sb-scaffold-chain');
+    const applyCustom = async () => {
+      const raw = (customInp?.value || '').trim();
+      if (!raw) return;
+      this._lastCustomScaffoldChain = raw;
+      const keys = raw.split(/[\s,;→>-]+/).filter(Boolean);
+      if (!keys.length) return;
+      await this.app.showScaffoldChain('custom', keys, 'Custom');
+      this._renderSandboxScenarios();
+    };
+    document.getElementById('btn-sb-scaffold-custom')?.addEventListener('click', applyCustom);
+    document.getElementById('btn-sb-scaffold-harbors')?.addEventListener('click', async () => {
+      await this.app.shuffleScaffoldHarbors();
+    });
+    customInp?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') applyCustom();
+    });
   }
 
   _ensureSandboxPreviewState() {
     if (this.isGameActive && this.state) return this.state;
     const modeKey = this.app.modeKey || '3-4';
     const colors = this.app.assets.boardSlots?.playerColors || {};
-    const slotIds = modeKey === '5-6' ? ['rot', 'blau', 'gelb', 'gruen', 'schwarz', 'weiss'] : ['rot', 'blau', 'gelb', 'gruen'];
+    const slotIds = modeKey === '5-6' ? ['rot', 'blau', 'weiss', 'orange', 'gruen', 'lila'] : ['rot', 'blau', 'weiss', 'orange'];
     const humanId = this.app.activePlayerId && slotIds.includes(this.app.activePlayerId) ? this.app.activePlayerId : 'rot';
     if (!this.state || this.state.modeKey !== modeKey || !this.isSandboxScenarioPreview) {
       const setupPlayers = slotIds.map((id) => ({
@@ -6199,8 +7199,8 @@ export class GameController {
     this.mpRecoverySeats = [
       { id: 'rot', name: hostName, wasBot: false, isHost: true, peerId: 'sb_host' },
       { id: 'blau', name: 'Max', wasBot: false, isHost: false, peerId: 'sb_p2' },
-      { id: 'gelb', name: 'Anna', wasBot: false, isHost: false, peerId: null },
-      { id: 'gruen', name: 'Tim (Bot)', wasBot: true, isHost: false, peerId: null },
+      { id: 'orange', name: 'Anna', wasBot: false, isHost: false, peerId: null },
+      { id: 'weiss', name: 'Tim (Bot)', wasBot: true, isHost: false, peerId: null },
     ];
     this.mpHumans = [
       { peerId: 'sb_host', name: hostName, colorId: 'rot', isHost: true },
@@ -6232,11 +7232,12 @@ export class GameController {
       modeKey: '3-4',
       winVp: 10,
       balancedTerrain: true,
+      balancedNumbers: true,
       seats: [
         { id: 'rot', name: 'Lewin', isBot: false, isHost: true, peerId: 'sb_host', waiting: false },
         { id: 'blau', name: 'Max', isBot: false, isHost: false, peerId: null, waiting: true },
-        { id: 'gelb', name: 'Anna', isBot: false, isHost: false, peerId: null, waiting: true },
-        { id: 'gruen', name: 'Tim (Bot)', isBot: true, isHost: false, peerId: null, waiting: false },
+        { id: 'orange', name: 'Anna', isBot: false, isHost: false, peerId: null, waiting: true },
+        { id: 'weiss', name: 'Tim (Bot)', isBot: true, isHost: false, peerId: null, waiting: false },
       ],
     };
     this._renderSetupModal();
@@ -6264,11 +7265,92 @@ export class GameController {
   _triggerSandboxDisconnectPreview(isGuestView = false) {
     this._hideAllModals();
     this.isSandboxDisconnectPreview = true;
-    this.mpPendingDisconnects = [{ colorId: 'gelb', name: 'Anna', hex: '#f2cd37' }];
+    this.mpPendingDisconnects = [{ colorId: 'orange', name: 'Anna', hex: '#ff941a' }];
     this._renderMpDisconnectModal(isGuestView);
   }
 
+  _triggerSandboxUndoPreview(kind) {
+    const state = this._ensureSandboxPreviewState();
+    const cs = this.app.cardStage;
+    const meId = this.localPlayerId || 'rot';
+    const oppId = state.playerOrder.find((id) => id !== meId) || 'blau';
+    const isTrade = kind === 'self_undo_trade' || kind === 'opp_undo_trade';
+    const isSelf = kind === 'self_undo' || kind === 'self_undo_trade';
+    const actorId = isSelf ? meId : oppId;
+    const partnerId = isSelf ? oppId : meId;
+
+    this._hideAllModals();
+    cs?.closeInspect({ skipReturnAnim: true });
+    this._clearUndoStack();
+
+    const preSnap = {
+      stateSnapshot: serializeAuthoritativeState(state),
+      turnFeedSnapshot: structuredClone(this.turnFeedGroups || []),
+    };
+
+    let actionKey = 'undoActionRoad';
+    let voters = state.playerOrder.filter((id) => id !== actorId);
+
+    if (isTrade) {
+      actionKey = 'undoActionPlayerTrade';
+      voters = [partnerId];
+      const actorP = state.players[actorId];
+      const partnerP = state.players[partnerId];
+      if (actorP?.resources && partnerP?.resources) {
+        if ((actorP.resources.holz || 0) < 1) actorP.resources.holz = 1;
+        if ((partnerP.resources.schaf || 0) < 1) partnerP.resources.schaf = 1;
+        preSnap.stateSnapshot = serializeAuthoritativeState(state);
+        actorP.resources.holz -= 1;
+        actorP.resources.schaf = (actorP.resources.schaf || 0) + 1;
+        partnerP.resources.schaf -= 1;
+        partnerP.resources.holz = (partnerP.resources.holz || 0) + 1;
+        cs?.syncState(state, meId);
+      }
+    } else {
+      const mode = this.app.getModeData();
+      const bState = this.app.boardState;
+      const freeEdgeKey = Object.keys(mode.edges || {}).find(
+        (eid) => !bState?.roads?.has(eid) && !bState?.roads?.has(Number(eid))
+      );
+      if (freeEdgeKey !== undefined) {
+        bState?.roads?.set(freeEdgeKey, { playerId: actorId });
+        state.roads?.set(freeEdgeKey, { playerId: actorId });
+        this.app.animatePlaceRoad(actorId, freeEdgeKey, true);
+        playToneChime([440], 0.1, 0.05);
+      }
+    }
+
+    this._undoStack.push({
+      actorId,
+      actionKey,
+      voters: isTrade ? [partnerId] : null,
+      stateSnapshot: preSnap.stateSnapshot,
+      turnFeedSnapshot: preSnap.turnFeedSnapshot,
+    });
+
+    this._startUndoRequestAuthoritative(actorId, {
+      forceVoters: voters,
+      isSandboxPreview: true,
+    });
+
+    const pu = this.pendingUndo;
+    if (!pu) return;
+    const simOpps = voters.filter((id) => id !== meId);
+    simOpps.forEach((vid, idx) => {
+      const delay = 950 + idx * 750;
+      const tid = setTimeout(() => {
+        if (!this.pendingUndo || this.pendingUndo !== pu || pu.finished) return;
+        this._respondUndoVote(vid, true);
+      }, delay);
+      pu.sandboxTimeouts.push(tid);
+    });
+  }
+
   _triggerSandboxScenario(kind) {
+    if (kind === 'self_undo' || kind === 'self_undo_trade' || kind === 'opp_undo' || kind === 'opp_undo_trade') {
+      this._triggerSandboxUndoPreview(kind);
+      return;
+    }
     if (kind === 'host_lobby') {
       this._triggerSandboxHostLobbyPreview();
       return;
@@ -6659,7 +7741,7 @@ export class GameController {
     const totalVp = getPlayerScore(state, playerId, true);
     const visibleVp = getPlayerScore(state, playerId, false);
     const secretVp = Math.max(0, totalVp - visibleVp);
-    el.style.setProperty('--self-hex', p.hex || '#c91a09');
+    el.style.setProperty('--self-hex', getPlayerDisplayHex(playerId, p.hex || '#e03131'));
     const pillEl = el.querySelector('.hsv-pill');
     if (pillEl) pillEl.textContent = t('winVpShort', { vp: totalVp });
     el.title = secretVp > 0 ? t('hudSelfVpTooltip', { visible: visibleVp, secret: secretVp }) : '';
@@ -6683,6 +7765,7 @@ export class GameController {
 
     // 1. Sync 3D Tabletop Card Trays, Opponent Floating Stations, Bottom Hand & Colored Station Badges
     this.app.cardStage?.syncState(state, this.getVisualActivePlayerId());
+    this.app._applyBorderColorPreference?.();
 
     // 2. Contextual robber hint / timer sync
     this._renderPhaseBanner();
@@ -6742,6 +7825,11 @@ export class GameController {
       state.devDeck.length > 0 &&
       canAfford(active.resources, BUILD_COSTS.devCard)
     );
+
+    const undoBtn = document.getElementById('btn-undo-action');
+    if (undoBtn) {
+      undoBtn.disabled = !this._canLocalPlayerUndo();
+    }
 
     // Sync colored 3D piece icons for road/settlement/city + (!) dev card icon
     const thumbs = this.app.gameThumbnails;
@@ -7034,7 +8122,7 @@ export class GameController {
           boardConfig: serializeBoardConfig(this.app.boardConfig),
           state: serializeAuthoritativeState(this.state),
           setupDraft: structuredClone(this.setupDraft),
-          turnFeedGroups: (this.turnFeedGroups || []).slice(-12),
+          turnFeedGroups: structuredClone(this.turnFeedGroups || []),
         },
         'saveId'
       );
@@ -7075,7 +8163,7 @@ export class GameController {
           state: serializeAuthoritativeState(this.state),
           setupDraft: structuredClone(this.setupDraft),
           seatClients,
-          turnFeedGroups: (this.turnFeedGroups || []).slice(-12),
+          turnFeedGroups: structuredClone(this.turnFeedGroups || []),
         },
         'roomCode'
       );
@@ -7102,6 +8190,12 @@ export class GameController {
       hideTokens: !state.tokensRevealed,
     });
 
+    this._rebuildBoardPiecesFromState(state);
+  }
+
+  _rebuildBoardPiecesFromState(state) {
+    if (!state) return;
+    this.app.clearPlacedPieces(false);
     if (state.roads instanceof Map) {
       for (const [edgeId, road] of state.roads.entries()) {
         if (road?.playerId) {
@@ -7283,6 +8377,7 @@ export class GameController {
     this._starterBannerHold = null;
     this._visualTurnPid = null;
     this._submittedDiscardKey = null;
+    this._clearUndoStack();
 
     this.app.cardStage?.clearAllVisuals();
     this._hydrateBoardFromState(saved.boardConfig, this.state);
@@ -7443,7 +8538,7 @@ export class GameController {
       state: serializeAuthoritativeState(this.state),
       setupDraft: structuredClone(this.setupDraft),
       seatClients: structuredClone(this.mpSeatClients),
-      turnFeedGroups: (this.turnFeedGroups || []).slice(-12),
+      turnFeedGroups: structuredClone(this.turnFeedGroups || []),
       localPlayerId: this.localPlayerId || this.state.playerOrder[0],
     });
     const txt = document.getElementById('txt-settings-export-save');
@@ -7540,6 +8635,7 @@ export class GameController {
     this._starterBannerHold = null;
     this._visualTurnPid = null;
     this._submittedDiscardKey = null;
+    this._clearUndoStack();
 
     this._mpSyncDirectory();
     this._hydrateBoardFromState(saved.boardConfig, this.state);
@@ -7564,6 +8660,7 @@ export class GameController {
           seatColorId: h.colorId,
           matchSeq: this._matchSeq,
           state: serializeGameStateForPlayer(this.state, h.colorId),
+          turnFeedGroups: structuredClone(this.turnFeedGroups || []),
         },
         h.peerId
       );
@@ -7611,7 +8708,7 @@ export class GameController {
       this.net?.sendFX({ fx: 'disconnect_resume' });
     } else {
       const next = this.mpPendingDisconnects[0];
-      const nHex = this.state?.players?.[next.colorId]?.hex || '#f2cd37';
+      const nHex = this.state?.players?.[next.colorId]?.hex || '#ff941a';
       this._renderMpDisconnectModal(false);
       this.net?.sendFX({ fx: 'disconnect_pause', colorId: next.colorId, name: next.name, hex: nHex });
     }
@@ -7810,7 +8907,7 @@ export class GameController {
             : getPlayerScore(state, pid, true);
           return `
             <button type="button" class="go-vp-legend-item" data-vp-legend="${pid}">
-              <span class="swatch" style="background:${p.hex}"></span>
+              ${this._wcagDotHtml(pid, p.hex)}
               <span>${p.name}</span>
               <span class="go-vp-legend-val">${finalVp}</span>
             </button>
@@ -7929,25 +9026,28 @@ export class GameController {
     const linesSvg = drawOrder
       .map((pid) => {
         const p = state.players[pid];
+        const dispHex = getPlayerDisplayHex(pid, p.hex);
+        const dash = getPlayerLineDash(pid);
+        const dashAttr = dash ? ` stroke-dasharray="${dash}"` : '';
         const pts = seriesCoords[pid] || [];
         const pointsAttr = pts.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' ');
         const lastPt = pts[pts.length - 1];
         const isWinner = pid === state.winnerId;
         const singleDots =
           pts.length === 1 && lastPt
-            ? `<circle cx="${lastPt.x.toFixed(1)}" cy="${lastPt.y.toFixed(1)}" r="5" fill="${p.hex}" stroke="rgba(10,16,26,0.9)" stroke-width="1.5" />`
+            ? `<circle cx="${lastPt.x.toFixed(1)}" cy="${lastPt.y.toFixed(1)}" r="5" fill="${dispHex}" stroke="rgba(10,16,26,0.9)" stroke-width="1.5" />`
             : '';
         return `
           <g class="go-vp-line-group" data-vp-pid="${pid}">
             ${
               pts.length > 1
-                ? `<polyline points="${pointsAttr}" fill="none" stroke="rgba(10, 16, 26, 0.85)" stroke-width="5.2" stroke-linejoin="round" stroke-linecap="round" />
-                   <polyline points="${pointsAttr}" fill="none" stroke="${p.hex}" stroke-width="${isWinner ? '3.1' : '2.6'}" stroke-linejoin="round" stroke-linecap="round" />`
+                ? `<polyline points="${pointsAttr}" fill="none" stroke="rgba(10, 16, 26, 0.85)" stroke-width="5.2" stroke-linejoin="round" stroke-linecap="round"${dashAttr} />
+                   <polyline points="${pointsAttr}" fill="none" stroke="${dispHex}" stroke-width="${isWinner ? '3.1' : '2.6'}" stroke-linejoin="round" stroke-linecap="round"${dashAttr} />`
                 : singleDots
             }
             ${
               lastPt
-                ? `<circle cx="${lastPt.x.toFixed(1)}" cy="${lastPt.y.toFixed(1)}" r="${isWinner ? '5.2' : '4'}" fill="${p.hex}" stroke="${isWinner ? '#fbbf24' : 'rgba(10,16,26,0.92)'}" stroke-width="${isWinner ? '2' : '1.4'}" />`
+                ? `<circle cx="${lastPt.x.toFixed(1)}" cy="${lastPt.y.toFixed(1)}" r="${isWinner ? '5.2' : '4'}" fill="${dispHex}" stroke="${isWinner ? '#fbbf24' : 'rgba(10,16,26,0.92)'}" stroke-width="${isWinner ? '2' : '1.4'}" />`
                 : ''
             }
           </g>
@@ -8013,7 +9113,7 @@ export class GameController {
             const p = state.players[pid];
             return `
               <div class="go-vp-tip-row">
-                <span class="go-vp-tip-name"><span class="swatch" style="background:${p.hex}"></span>${p.name}</span>
+                <span class="go-vp-tip-name">${this._wcagDotHtml(pid, p.hex)}${p.name}</span>
                 <strong>${Number(pt.scores?.[pid] ?? 0)}</strong>
               </div>
             `;
@@ -8022,15 +9122,23 @@ export class GameController {
         tooltip.innerHTML = `<div class="go-vp-tip-title">${t('statTimelineTurn', { n: pt.turn })}</div>${rows}`;
         tooltip.classList.remove('hidden');
 
-        // Legende läuft mit der vertikalen Linie mit: links vom Cursor -> rechts der Linie, rechts -> links der Linie
+        // Legende läuft mit der vertikalen Linie mit (CSS-zoom-korrigiert für UI-Skalierung)
         const chartRect = chartEl.getBoundingClientRect();
-        const lineXInChart = rect.left - chartRect.left + (cx / W) * rect.width;
+        const zoomX = chartEl.clientWidth && chartRect.width ? chartEl.clientWidth / chartRect.width : 1;
+        const zoomY = chartEl.clientHeight && chartRect.height ? chartEl.clientHeight / chartRect.height : 1;
+        const chartWLocal = chartEl.clientWidth || chartRect.width;
+        const lineXLocal = (rect.left - chartRect.left + (cx / W) * rect.width) * zoomX;
         const tipW = tooltip.offsetWidth || 136;
         const tipGap = 10;
-        const onLeftHalf = svgX <= padL + plotW * 0.5;
-        let tipLeft = onLeftHalf ? lineXInChart + tipGap : lineXInChart - tipW - tipGap;
-        tipLeft = Math.max(6, Math.min(Math.max(6, chartRect.width - tipW - 6), tipLeft));
-        const tipTop = Math.max(6, rect.top - chartRect.top + (padT / H) * rect.height);
+        const onLeftHalf = cx <= padL + plotW * 0.5;
+        let tipLeft = onLeftHalf ? lineXLocal + tipGap : lineXLocal - tipW - tipGap;
+        if (tipLeft + tipW > chartWLocal - 6) {
+          tipLeft = lineXLocal - tipW - tipGap;
+        } else if (tipLeft < 6) {
+          tipLeft = lineXLocal + tipGap;
+        }
+        tipLeft = Math.max(6, Math.min(Math.max(6, chartWLocal - tipW - 6), tipLeft));
+        const tipTop = Math.max(6, (rect.top - chartRect.top + (padT / H) * rect.height) * zoomY);
         tooltip.style.left = `${Math.round(tipLeft)}px`;
         tooltip.style.top = `${Math.round(tipTop)}px`;
       };
@@ -8108,9 +9216,10 @@ export class GameController {
     document.getElementById('victory-hero-badge')?.classList.toggle('hidden', !isSelfWin);
     document.getElementById('gameover-win-badge')?.classList.toggle('hidden', !isSelfWin);
     const heroTitleEl = document.getElementById('victory-hero-title');
+    const winHex = getPlayerDisplayHex(state.winnerId, winner.hex);
     if (heroTitleEl) {
       const label = isSelfWin ? t('winYouWon') : t('winOtherWon', { name: winner.name });
-      heroTitleEl.innerHTML = `<span class="victory-hero-dot" style="background:${winner.hex};box-shadow:0 0 14px ${winner.hex}"></span><span>${label}</span>`;
+      heroTitleEl.innerHTML = `${wcagSwatchHtml(state.winnerId, winHex, 'victory-hero-dot', `box-shadow:0 0 14px ${winHex}`)}<span>${label}</span>`;
     }
     const heroPlaceEl = document.getElementById('victory-hero-place');
     if (heroPlaceEl) {
@@ -8124,7 +9233,7 @@ export class GameController {
     const goTitleEl = document.getElementById('gameover-winner-title');
     if (goTitleEl) {
       const winLabel = isSelfWin ? t('winYouWon') : t('winOtherWon', { name: winner.name });
-      goTitleEl.innerHTML = `<span class="gameover-winner-dot" style="background:${winner.hex};box-shadow:0 0 10px ${winner.hex}"></span><span>${winLabel}</span>`;
+      goTitleEl.innerHTML = `${wcagSwatchHtml(state.winnerId, winHex, 'gameover-winner-dot', `box-shadow:0 0 10px ${winHex}`)}<span>${winLabel}</span>`;
     }
     const goPlaceEl = document.getElementById('gameover-player-place');
     if (goPlaceEl) {
@@ -8176,7 +9285,7 @@ export class GameController {
         return `
           <div class="go-stat-row is-6col${isSelfRow ? ' is-winner' : ''}">
             <span class="go-stat-player">
-              <span class="swatch" style="background:${p.hex}"></span>
+              ${this._wcagDotHtml(pid, p.hex)}
               <strong>${p.name}</strong>
             </span>
             <span class="go-stat-vp">${vp}</span>
@@ -8215,7 +9324,7 @@ export class GameController {
             return `
               <div class="go-stat-row is-7col is-selectable${isSelected ? ' is-selected' : ''}" data-go-res-pid="${pid}" role="button" tabindex="0">
                 <span class="go-stat-player">
-                  <span class="swatch" style="background:${p.hex}"></span>
+                  ${this._wcagDotHtml(pid, p.hex)}
                   <strong>${p.name}</strong>
                 </span>
                 <span class="go-stat-num">${eco.dice}</span>
@@ -8320,7 +9429,7 @@ export class GameController {
           return `
             <div class="go-stat-row is-7col${isSelfRow ? ' is-winner' : ''}">
               <span class="go-stat-player">
-                <span class="swatch" style="background:${p.hex}"></span>
+                ${this._wcagDotHtml(pid, p.hex)}
                 <strong>${p.name}</strong>
               </span>
               <span class="go-stat-num">${st.settlementsBuilt || 0}</span>
@@ -8386,7 +9495,7 @@ export class GameController {
   }
 
   _hideAllModals() {
-    ['modal-discard', 'modal-steal', 'modal-mp-disconnect', 'modal-trade', 'trade-proposal-popup', 'modal-dev', 'modal-dev-pick', 'modal-gameover'].forEach((id) => {
+    ['modal-discard', 'modal-steal', 'modal-mp-disconnect', 'modal-trade', 'trade-proposal-popup', 'undo-proposal-popup', 'modal-dev', 'modal-dev-pick', 'modal-gameover'].forEach((id) => {
       document.getElementById(id)?.classList.add('hidden');
     });
     this.app.cardStage?.setDiscardSelection(emptyHand(), false);
@@ -8465,15 +9574,34 @@ export class GameController {
         this._mpJoinByCode();
       }
     });
-    document.getElementById('btn-mp-copy-code')?.addEventListener('click', async () => {
+    const handleLobbyCodeCopy = async () => {
       if (!(await this._copyRoomCodeToClipboard())) return;
       const btn = document.getElementById('btn-mp-copy-code');
       if (btn) {
         btn.textContent = t('mpCopied');
-        setTimeout(() => {
+        clearTimeout(this._lobbyCopyTimer);
+        this._lobbyCopyTimer = setTimeout(() => {
           btn.textContent = t('mpCopy');
         }, 1600);
       }
+    };
+    document.getElementById('btn-mp-copy-code')?.addEventListener('click', handleLobbyCodeCopy);
+    document.getElementById('mp-lobby-code')?.addEventListener('click', handleLobbyCodeCopy);
+    document.getElementById('mp-lobby-code')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        handleLobbyCodeCopy();
+      }
+    });
+    document.getElementById('tf-room-head')?.addEventListener('click', async () => {
+      if (!(await this._copyRoomCodeToClipboard())) return;
+      this._roomCopiedUntil = performance.now() + 1600;
+      this._renderTurnFeed();
+      clearTimeout(this._roomCopiedTimer);
+      this._roomCopiedTimer = setTimeout(() => {
+        this._roomCopiedUntil = 0;
+        this._renderTurnFeed();
+      }, 1600);
     });
     document.querySelectorAll('.mp-vis-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -8518,7 +9646,24 @@ export class GameController {
         if (this.mpView === 'lobby' && !this.isNetHost) return;
         this.setupDraft.balancedTerrain = btn.dataset.balanced === 'true';
         this.app.avoidAdjacentSameResource = this.setupDraft.balancedTerrain;
-        this.app.shuffleIsland(true, { avoidAdjacentSameResource: this.setupDraft.balancedTerrain });
+        this.app.shuffleIsland(true, {
+          avoidAdjacentSameResource: this.setupDraft.balancedTerrain,
+          avoidAdjacentExtremeTokens: this.setupDraft.balancedNumbers,
+        });
+        this._renderSetupModal();
+        if (this.mpView === 'lobby' && this.isNetHost) this._mpBroadcastLobby();
+      });
+    });
+
+    document.querySelectorAll('.setup-numbers-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (this.mpView === 'lobby' && !this.isNetHost) return;
+        this.setupDraft.balancedNumbers = btn.dataset.balanced === 'true';
+        this.app.avoidAdjacentExtremeTokens = this.setupDraft.balancedNumbers;
+        this.app.shuffleIsland(true, {
+          avoidAdjacentSameResource: this.setupDraft.balancedTerrain,
+          avoidAdjacentExtremeTokens: this.setupDraft.balancedNumbers,
+        });
         this._renderSetupModal();
         if (this.mpView === 'lobby' && this.isNetHost) this._mpBroadcastLobby();
       });
@@ -8665,15 +9810,62 @@ export class GameController {
       this._saveUserPrefs();
       this.app.setShowHexTooltips?.(this.userPrefs.showHexTooltips);
     });
-    document.getElementById('chk-pref-harbor-labels')?.addEventListener('change', (e) => {
-      this.userPrefs.showHarborLabels = e.target.checked;
+    document.getElementById('chk-pref-piece-tooltips')?.addEventListener('change', (e) => {
+      this.userPrefs.showPieceTooltips = e.target.checked;
       this._saveUserPrefs();
-      this.app.setShowHarborLabels?.(this.userPrefs.showHarborLabels);
+      this.app.setShowPieceTooltips?.(this.userPrefs.showPieceTooltips);
     });
-    document.getElementById('chk-pref-distinct-border')?.addEventListener('change', (e) => {
-      this.userPrefs.distinctBorderColor = e.target.checked;
+    document.getElementById('chk-pref-secret-vp-hint')?.addEventListener('change', (e) => {
+      this.userPrefs.showSecretVpHint = e.target.checked;
       this._saveUserPrefs();
-      this.app.setDistinctBorderColor?.(this.userPrefs.distinctBorderColor);
+      this.app.cardStage?.setShowSecretVpHint?.(this.userPrefs.showSecretVpHint);
+      if (this.state && (this.isGameActive || this.isSandboxScenarioPreview)) {
+        this.app.cardStage?.syncState(this.state, this.getVisualActivePlayerId());
+      }
+    });
+    document.getElementById('chk-pref-harbor-labels')?.addEventListener('change', (e) => {
+      const val = e.target.checked ? 'billboard' : 'off';
+      this.userPrefs.harborLabelMode = val;
+      this._saveUserPrefs();
+      this.app.setShowHarborLabels?.(val);
+    });
+    document.getElementById('sel-pref-sea-color')?.addEventListener('change', (e) => {
+      const val = ['default', 'distinct', 'active_player'].includes(e.target.value) ? e.target.value : 'default';
+      this.userPrefs.borderColorMode = val;
+      this._saveUserPrefs();
+      this.app.setBorderColorMode?.(val);
+    });
+    document.getElementById('sel-pref-graphics-mode')?.addEventListener('change', (e) => {
+      const val = ['balanced', 'power_saver', 'high'].includes(e.target.value) ? e.target.value : 'balanced';
+      this.userPrefs.graphicsMode = val;
+      this._saveUserPrefs();
+      this.app.setGraphicsMode?.(val);
+    });
+    document.getElementById('sel-pref-color-mode')?.addEventListener('change', (e) => {
+      this.userPrefs.colorMode = normalizeColorMode(e.target.value);
+      this._saveUserPrefs();
+      this.app.setColorMode?.(this.userPrefs.colorMode);
+      this._renderSetupModal();
+      this._renderTurnFeed();
+      if (this.isUiScalePreview && this._previewSampleState) {
+        this._populateScalePreviewUI(this._previewSampleState);
+      }
+      if (!document.getElementById('modal-trade')?.classList.contains('hidden')) {
+        this._renderTradeModal();
+      }
+      if (!document.getElementById('trade-proposal-popup')?.classList.contains('hidden')) {
+        this._renderLiveTradeView();
+      }
+      if (!document.getElementById('modal-discard')?.classList.contains('hidden')) {
+        const dEntry = this._getLocalDiscardEntry?.();
+        if (dEntry) this._renderDiscardRows(dEntry.playerId, dEntry.required);
+      }
+      if (this.isGameActive && this.state) {
+        this.renderAll();
+        if (!document.getElementById('modal-gameover')?.classList.contains('hidden')) {
+          this._showGameOverModal(false);
+        }
+      }
     });
 
     document.getElementById('range-win-vp').addEventListener('input', (e) => {
@@ -8729,7 +9921,7 @@ export class GameController {
       }
       if (this.setupDraft.slots.length >= 6) return;
       const used = new Set(this.setupDraft.slots.map((s) => s.id));
-      const nextColor = COLOR_ORDER.find((c) => !used.has(c)) || 'weiss';
+      const nextColor = COLOR_ORDER.find((c) => !used.has(c)) || 'lila';
       this.setupDraft.slots.push({
         id: nextColor,
         name: tColor(nextColor),
@@ -8799,6 +9991,12 @@ export class GameController {
     // Dice panel buttons
     document.getElementById('btn-dice-roll').addEventListener('click', () => this.onDiceRollClick(0.44));
     document.getElementById('btn-dice-shake').addEventListener('click', () => this.onDiceShakeClick());
+    document.getElementById('btn-dice-size-toggle')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.userPrefs.compactOtherDice = !this.userPrefs.compactOtherDice;
+      this._saveUserPrefs();
+      this._syncDiceStage();
+    });
 
     // Bottom Game Toolbar (zweiter Klick auf aktives Feld wählt ab! + Hover hebt benötigte Handkarten hervor)
     document.querySelectorAll('[data-game-tool]').forEach((btn) => {
@@ -8922,6 +10120,7 @@ export class GameController {
       }
       const res = performDiscard(this.state, entry.playerId, plan);
       if (!res.ok) return;
+      this._clearUndoStack();
       this.app.cardStage?.setDiscardSelection(emptyHand(), false);
       this.app.cardStage?.animateSpendToBank(entry.playerId, plan, this.state);
       this.app.cardStage?.syncState(this.state, this.getVisualActivePlayerId());
@@ -8942,6 +10141,20 @@ export class GameController {
         return;
       }
       this._performEndTurnAuthoritative();
+    });
+
+    document.getElementById('btn-undo-action')?.addEventListener('click', () => {
+      this.onUndoClick();
+    });
+    document.getElementById('btn-undo-cancel')?.addEventListener('click', () => {
+      const pu = this.pendingUndo;
+      const localId = this.isOnline || this.isSandboxScenarioPreview ? this.localPlayerId : null;
+      if (!pu || pu.finished || !localId || pu.requesterId !== localId) return;
+      if (this.isOnline && !this.isNetHost) {
+        this.net?.sendGuestAction({ t: 'act', act: 'undo_cancel', undoId: pu.undoId });
+        return;
+      }
+      this._cancelPendingUndo();
     });
 
     window.addEventListener('keydown', (e) => this._handleGlobalKeyDown(e));
@@ -8966,9 +10179,25 @@ export class GameController {
   async _copyRoomCodeToClipboard() {
     if (!this.mpRoomCode) return false;
     try {
-      await navigator.clipboard?.writeText(this.mpRoomCode);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(this.mpRoomCode);
+        return true;
+      }
     } catch (_) {}
-    return true;
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = this.mpRoomCode;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   _getTopVisibleModal() {
@@ -8981,6 +10210,7 @@ export class GameController {
       'modal-discard',
       'modal-dev',
       'trade-proposal-popup',
+      'undo-proposal-popup',
       'modal-trade',
       'modal-setup',
     ];
@@ -9059,6 +10289,18 @@ export class GameController {
     }
     if (isOpen('modal-dev')) {
       document.getElementById('modal-dev')?.classList.add('hidden');
+      return true;
+    }
+    if (isOpen('undo-proposal-popup')) {
+      const pu = this.pendingUndo;
+      const localId = this.isOnline || this.isSandboxScenarioPreview ? this.localPlayerId : null;
+      if (pu && !pu.finished && localId && pu.requesterId === localId) {
+        if (this.isOnline && !this.isNetHost) {
+          this.net?.sendGuestAction({ t: 'act', act: 'undo_cancel', undoId: pu.undoId });
+        } else {
+          this._cancelPendingUndo();
+        }
+      }
       return true;
     }
     if (isOpen('trade-proposal-popup')) {

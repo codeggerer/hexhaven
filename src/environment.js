@@ -19,7 +19,7 @@ function createSunGlowTexture() {
   return tex;
 }
 
-export function createIslandEnvironment(scene, sunPosition) {
+export function createIslandEnvironment(scene, sunPosition, onAssetLoad = null) {
   const envGroup = new THREE.Group();
   const texLoader = new THREE.TextureLoader();
 
@@ -30,7 +30,7 @@ export function createIslandEnvironment(scene, sunPosition) {
   const sunDir = sunPosition.clone().normalize();
 
   // 1. Upper Hemisphere Sky Dome (pure painterly island sky & clouds, seamless 360°)
-  const skyTex = texLoader.load('./assets/env/sky_dome.jpg');
+  const skyTex = texLoader.load('./assets/env/sky_dome.jpg', () => onAssetLoad?.());
   skyTex.colorSpace = THREE.SRGBColorSpace;
   skyTex.wrapS = THREE.RepeatWrapping;
   skyTex.wrapT = THREE.ClampToEdgeWrapping;
@@ -76,9 +76,15 @@ export function createIslandEnvironment(scene, sunPosition) {
     oceanMat.color.set('#ffffff');
     oceanMat.map = tex;
     oceanMat.needsUpdate = true;
+    onAssetLoad?.();
   });
 
+  const oceanUniforms = {
+    uOceanSimple: { value: 0.0 },
+  };
+
   oceanMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uOceanSimple = oceanUniforms.uOceanSimple;
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -95,21 +101,27 @@ export function createIslandEnvironment(scene, sunPosition) {
       .replace(
         '#include <common>',
         `#include <common>
+         uniform float uOceanSimple;
          varying vec3 vOceanWorldPos;`
       )
       .replace(
         '#include <map_fragment>',
         `#ifdef USE_MAP
            vec2 wp = vOceanWorldPos.xz;
-           vec2 uvA = wp * 0.042;
-           vec2 uvB = mat2(0.7986, -0.6018, 0.6018, 0.7986) * (wp * 0.029) + vec2(17.3, 9.1);
-           vec2 uvC = mat2(0.6018, 0.7986, -0.7986, 0.6018) * (wp * 0.019) + vec2(4.7, 31.4);
-           float n1 = 0.5 + 0.5 * sin(wp.x * 0.045 + cos(wp.y * 0.038) * 1.6);
-           float n2 = 0.5 + 0.5 * cos(wp.y * 0.033 - sin(wp.x * 0.041) * 1.4);
-           vec3 cA = texture2D(map, uvA).rgb;
-           vec3 cB = texture2D(map, uvB).rgb;
-           vec3 cC = texture2D(map, uvC).rgb;
-           vec3 seaCol = mix(mix(cA, cB, n1), cC, n2 * 0.42);
+           vec3 seaCol;
+           if (uOceanSimple > 0.5) {
+             seaCol = texture2D(map, wp * 0.032).rgb;
+           } else {
+             vec2 uvA = wp * 0.042;
+             vec2 uvB = mat2(0.7986, -0.6018, 0.6018, 0.7986) * (wp * 0.029) + vec2(17.3, 9.1);
+             vec2 uvC = mat2(0.6018, 0.7986, -0.7986, 0.6018) * (wp * 0.019) + vec2(4.7, 31.4);
+             float n1 = 0.5 + 0.5 * sin(wp.x * 0.045 + cos(wp.y * 0.038) * 1.6);
+             float n2 = 0.5 + 0.5 * cos(wp.y * 0.033 - sin(wp.x * 0.041) * 1.4);
+             vec3 cA = texture2D(map, uvA).rgb;
+             vec3 cB = texture2D(map, uvB).rgb;
+             vec3 cC = texture2D(map, uvC).rgb;
+             seaCol = mix(mix(cA, cB, n1), cC, n2 * 0.42);
+           }
            // Keep rich deep ocean texture intact across visible water; soften only right at dome boundary
            float distR = length(wp);
            float mistF = smoothstep(195.0, 244.0, distR);
@@ -126,7 +138,7 @@ export function createIslandEnvironment(scene, sunPosition) {
 
   // 4. Distant, small-scale horizon islands placed gently around the 360° sea
   const islandTextures = [0, 1, 2].map((i) => {
-    const t = texLoader.load(`./assets/env/island_${i}.png`);
+    const t = texLoader.load(`./assets/env/island_${i}.png`, () => onAssetLoad?.());
     t.colorSpace = THREE.SRGBColorSpace;
     t.wrapS = THREE.ClampToEdgeWrapping;
     t.wrapT = THREE.ClampToEdgeWrapping;
@@ -183,6 +195,9 @@ export function createIslandEnvironment(scene, sunPosition) {
   return {
     update() {
       // Static calm water as requested
+    },
+    setOceanSimple(simple) {
+      oceanUniforms.uOceanSimple.value = simple ? 1.0 : 0.0;
     },
   };
 }

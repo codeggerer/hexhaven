@@ -35,12 +35,12 @@ LDRAW_SEARCH_DIRS = [
 ]
 
 PLAYER_COLORS = {
-    "rot": {"name": "Rot", "hex": "#C91A09", "ldraw": 4},
-    "blau": {"name": "Blau", "hex": "#0055BF", "ldraw": 1},
-    "gelb": {"name": "Gelb", "hex": "#F2CD37", "ldraw": 14},
-    "gruen": {"name": "Grün", "hex": "#257A3E", "ldraw": 2},
-    "schwarz": {"name": "Schwarz", "hex": "#1B222A", "ldraw": 0},
+    "rot": {"name": "Rot", "hex": "#E03131", "ldraw": 4},
+    "blau": {"name": "Blau", "hex": "#247DF2", "ldraw": 1},
     "weiss": {"name": "Weiß", "hex": "#F2F4F7", "ldraw": 15},
+    "orange": {"name": "Orange", "hex": "#FF941A", "ldraw": 25},
+    "gruen": {"name": "Grün", "hex": "#34AD48", "ldraw": 2},
+    "lila": {"name": "Lila", "hex": "#A64CA0", "ldraw": 22},
 }
 
 

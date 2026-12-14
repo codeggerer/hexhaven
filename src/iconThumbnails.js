@@ -42,11 +42,11 @@ function cropCanvasToAlpha(glCanvas, pad = 4) {
  * Generates crisp transparent PNG thumbnails once at startup from the actual
  * 3D brick GLB models (player-colored horizontal top-down Road, Settlement, City + cards).
  */
-export function generateGameThumbnails(assets) {
+export function generateGameThumbnails(assets, { piecesOnly = false, existing = null } = {}) {
   const result = {
     pieces: {}, // playerId -> { road, settlement, city }
-    cards: {}, // holz, lehm, schaf, weizen, erz, ereigniskarte
-    devCard: '',
+    cards: existing?.cards ? { ...existing.cards } : {}, // holz, lehm, schaf, weizen, erz, ereigniskarte
+    devCard: existing?.devCard || '',
   };
 
   let renderer;
@@ -150,25 +150,27 @@ export function generateGameThumbnails(assets) {
       };
     }
 
-    // Match bottom hand cards lighting (_setupHandLights + main.js exposure) for natural bright brick colors
-    renderer.toneMappingExposure = 0.95;
-    hemi.color.set('#fffdf8');
-    hemi.groundColor.set('#527d9e');
-    hemi.intensity = 1.32;
-    key.color.set('#fff6e5');
-    key.intensity = 1.55;
-    key.position.set(14, 24, 22);
-    rim.color.set('#cce6ff');
-    rim.intensity = 0.5;
-    rim.position.set(-18, 12, -10);
+    if (!piecesOnly) {
+      // Match bottom hand cards lighting (_setupHandLights + main.js exposure) for natural bright brick colors
+      renderer.toneMappingExposure = 0.95;
+      hemi.color.set('#fffdf8');
+      hemi.groundColor.set('#527d9e');
+      hemi.intensity = 1.32;
+      key.color.set('#fff6e5');
+      key.intensity = 1.55;
+      key.position.set(14, 24, 22);
+      rim.color.set('#cce6ff');
+      rim.intensity = 0.5;
+      rim.position.set(-18, 12, -10);
 
-    for (const keyName of ['holz', 'lehm', 'schaf', 'weizen', 'erz', 'ereigniskarte']) {
-      const tmpl = assets.getResourceCardTemplate(keyName, false);
-      if (tmpl) {
-        result.cards[keyName] = snapCard(tmpl);
+      for (const keyName of ['holz', 'lehm', 'schaf', 'weizen', 'erz', 'ereigniskarte']) {
+        const tmpl = assets.getResourceCardTemplate(keyName, false);
+        if (tmpl) {
+          result.cards[keyName] = snapCard(tmpl);
+        }
       }
+      result.devCard = result.cards.ereigniskarte || '';
     }
-    result.devCard = result.cards.ereigniskarte || '';
   } finally {
     holder.clear();
     renderer.dispose();

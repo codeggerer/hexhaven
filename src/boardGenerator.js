@@ -76,16 +76,157 @@ function buildHexAdjacency(hexSlots) {
   return adj;
 }
 
-function hasAdjacentRedTokens(hexSlots, adj, tokensByHexId) {
+function buildHexTriangles(hexSlots, adj) {
+  const triangles = [];
+  const adjSets = new Map();
   for (const h of hexSlots) {
-    const t = tokensByHexId.get(h.id);
-    if (t !== 6 && t !== 8) continue;
-    for (const nid of adj.get(h.id) || []) {
-      const nt = tokensByHexId.get(nid);
-      if (nt === 6 || nt === 8) return true;
+    adjSets.set(h.id, new Set(adj.get(h.id) || []));
+  }
+  for (const h of hexSlots) {
+    const a = h.id;
+    const nbrs = adj.get(a) || [];
+    for (const b of nbrs) {
+      if (b <= a) continue;
+      for (const c of nbrs) {
+        if (c <= b) continue;
+        if (adjSets.get(b)?.has(c)) {
+          triangles.push([a, b, c]);
+        }
+      }
     }
   }
-  return false;
+  return triangles;
+}
+
+function buildHexPairs(hexSlots, adj) {
+  const pairs = [];
+  for (const h of hexSlots) {
+    const a = h.id;
+    for (const b of adj.get(a) || []) {
+      if (b > a) pairs.push([a, b]);
+    }
+  }
+  return pairs;
+}
+
+function scoreTokenAssignment(nonDesertIds, tokensByHexId, pairs, triangles, resourcesByHexId) {
+  let score = 0;
+  for (const [a, b] of pairs) {
+    const ta = tokensByHexId.get(a);
+    const tb = tokensByHexId.get(b);
+    if (!ta || !tb) continue;
+    const aRed = ta === 6 || ta === 8;
+    const bRed = tb === 6 || tb === 8;
+    if (aRed && bRed) score += 10000;
+    const aLow = ta === 2 || ta === 12;
+    const bLow = tb === 2 || tb === 12;
+    if (aLow && bLow) score += 5000;
+    if (ta === tb) score += 800;
+  }
+
+  // Vermeide Häufung mehrerer 6/8-Chips auf demselben Rohstoff
+  const redPerRes = new Map();
+  for (const hid of nonDesertIds) {
+    const t = tokensByHexId.get(hid);
+    if (t === 6 || t === 8) {
+      const r = resourcesByHexId.get(hid);
+      const prev = redPerRes.get(r) || 0;
+      if (prev >= 1) score += 220 * prev;
+      redPerRes.set(r, prev + 1);
+    }
+  }
+
+  // Balanciere Pip-Summen an 3er-Kreuzungen (keine 14+ Über-Spots oder 3er Totzonen)
+  for (const [a, b, c] of triangles) {
+    const ta = tokensByHexId.get(a);
+    const tb = tokensByHexId.get(b);
+    const tc = tokensByHexId.get(c);
+    if (!ta || !tb || !tc) continue; // Wüsten-Ecke hat natürlich weniger Pips
+    const pipSum = getTokenPips(ta) + getTokenPips(tb) + getTokenPips(tc);
+    if (pipSum > 12) score += (pipSum - 12) * (pipSum - 12) * 30;
+    else if (pipSum < 6) score += (6 - pipSum) * (6 - pipSum) * 20;
+  }
+
+  return score;
+}
+
+function generateBalancedTokens(deckTokens, nonDesertIds, pairs, triangles, resourcesByHexId) {
+  const buildMap = (arr) => {
+    const map = new Map();
+    for (let i = 0; i < nonDesertIds.length; i++) {
+      map.set(nonDesertIds[i], arr[i]);
+    }
+    return map;
+  };
+
+  let bestArr = shuffleArray(deckTokens);
+  let bestScore = scoreTokenAssignment(nonDesertIds, buildMap(bestArr), pairs, triangles, resourcesByHexId);
+  if (bestScore === 0) return buildMap(bestArr);
+
+  // Swap-Repair über bis zu 6 Neustarts -> löst 6/8, 2/12, Zahl-Dopplungen & Pip-Spitzen zuverlässig in wenigen ms
+  for (let restart = 0; restart < 6; restart++) {
+    const cur = shuffleArray(deckTokens);
+    const map = buildMap(cur);
+    let curScore = scoreTokenAssignment(nonDesertIds, map, pairs, triangles, resourcesByHexId);
+
+    for (let step = 0; step < 120 && curScore > 30; step++) {
+      // Bevorzuge Felder mit Konflikten für gezielten Swap
+      const hot = [];
+      for (let i = 0; i < nonDesertIds.length; i++) {
+        const hid = nonDesertIds[i];
+        const t = map.get(hid);
+        if (t === 6 || t === 8 || t === 2 || t === 12) {
+          hot.push(i);
+        }
+      }
+      const u = hot.length > 0 && Math.random() < 0.7
+        ? hot[Math.floor(Math.random() * hot.length)]
+        : Math.floor(Math.random() * cur.length);
+
+      let bestV = -1;
+      let bestCandidateScore = curScore;
+      const uId = nonDesertIds[u];
+
+      for (let v = 0; v < cur.length; v++) {
+        if (v === u || cur[u] === cur[v]) continue;
+        const vId = nonDesertIds[v];
+        [cur[u], cur[v]] = [cur[v], cur[u]];
+        map.set(uId, cur[u]);
+        map.set(vId, cur[v]);
+        const nextScore = scoreTokenAssignment(nonDesertIds, map, pairs, triangles, resourcesByHexId);
+        if (nextScore < bestCandidateScore || (nextScore === bestCandidateScore && Math.random() < 0.15)) {
+          bestCandidateScore = nextScore;
+          bestV = v;
+        }
+        [cur[u], cur[v]] = [cur[v], cur[u]];
+        map.set(uId, cur[u]);
+        map.set(vId, cur[v]);
+      }
+
+      if (bestV >= 0) {
+        const vId = nonDesertIds[bestV];
+        [cur[u], cur[bestV]] = [cur[bestV], cur[u]];
+        map.set(uId, cur[u]);
+        map.set(vId, cur[bestV]);
+        curScore = bestCandidateScore;
+      } else {
+        const rv = Math.floor(Math.random() * cur.length);
+        const rvId = nonDesertIds[rv];
+        [cur[u], cur[rv]] = [cur[rv], cur[u]];
+        map.set(uId, cur[u]);
+        map.set(rvId, cur[rv]);
+        curScore = scoreTokenAssignment(nonDesertIds, map, pairs, triangles, resourcesByHexId);
+      }
+    }
+
+    if (curScore < bestScore) {
+      bestScore = curScore;
+      bestArr = [...cur];
+    }
+    if (bestScore <= 30) break;
+  }
+
+  return buildMap(bestArr);
 }
 
 function countSameResourceConflicts(hexSlots, adj, resByIndex) {
@@ -155,7 +296,11 @@ function generateBalancedResources(deckResources, hexSlots, adj) {
   return bestOverall;
 }
 
-export function generateShuffledBoard(modeKey, hexSlots, { avoidAdjacentSameResource = true } = {}) {
+export function generateShuffledBoard(
+  modeKey,
+  hexSlots,
+  { avoidAdjacentSameResource = true, avoidAdjacentExtremeTokens = true } = {}
+) {
   const deck = DECKS[modeKey];
   const adj = buildHexAdjacency(hexSlots);
   const resources = avoidAdjacentSameResource
@@ -163,8 +308,10 @@ export function generateShuffledBoard(modeKey, hexSlots, { avoidAdjacentSameReso
     : shuffleArray(deck.resources);
 
   const nonDesertIds = [];
+  const resourcesByHexId = new Map();
   let desertHexId = null;
   hexSlots.forEach((slot, idx) => {
+    resourcesByHexId.set(slot.id, resources[idx]);
     if (resources[idx] === 'wueste') {
       if (desertHexId === null) desertHexId = slot.id;
     } else {
@@ -172,19 +319,15 @@ export function generateShuffledBoard(modeKey, hexSlots, { avoidAdjacentSameReso
     }
   });
 
-  // Try up to 400 shuffles so no two 6/8 red tokens touch
-  let bestTokens = null;
-  for (let attempt = 0; attempt < 400; attempt++) {
+  let bestTokens;
+  if (avoidAdjacentExtremeTokens) {
+    const pairs = buildHexPairs(hexSlots, adj);
+    const triangles = buildHexTriangles(hexSlots, adj);
+    bestTokens = generateBalancedTokens(deck.tokens, nonDesertIds, pairs, triangles, resourcesByHexId);
+  } else {
     const candidate = shuffleArray(deck.tokens);
-    const map = new Map();
-    nonDesertIds.forEach((hid, idx) => map.set(hid, candidate[idx]));
-    if (!hasAdjacentRedTokens(hexSlots, adj, map)) {
-      bestTokens = map;
-      break;
-    }
-    if (attempt === 399) {
-      bestTokens = map;
-    }
+    bestTokens = new Map();
+    nonDesertIds.forEach((hid, idx) => bestTokens.set(hid, candidate[idx]));
   }
 
   return {

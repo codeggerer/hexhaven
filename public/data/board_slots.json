@@ -3,33 +3,33 @@
   "playerColors": {
     "rot": {
       "name": "Rot",
-      "hex": "#C91A09",
+      "hex": "#E03131",
       "ldraw": 4
     },
     "blau": {
       "name": "Blau",
-      "hex": "#0055BF",
+      "hex": "#247DF2",
       "ldraw": 1
-    },
-    "gelb": {
-      "name": "Gelb",
-      "hex": "#F2CD37",
-      "ldraw": 14
-    },
-    "gruen": {
-      "name": "Gr\u00fcn",
-      "hex": "#257A3E",
-      "ldraw": 2
-    },
-    "schwarz": {
-      "name": "Schwarz",
-      "hex": "#1B222A",
-      "ldraw": 0
     },
     "weiss": {
       "name": "Wei\u00df",
       "hex": "#F2F4F7",
       "ldraw": 15
+    },
+    "orange": {
+      "name": "Orange",
+      "hex": "#FF941A",
+      "ldraw": 25
+    },
+    "gruen": {
+      "name": "Gr\u00fcn",
+      "hex": "#34AD48",
+      "ldraw": 2
+    },
+    "lila": {
+      "name": "Lila",
+      "hex": "#A64CA0",
+      "ldraw": 22
     }
   },
   "tokenAnchors": {
