@@ -898,7 +898,7 @@ class InselbauerApp {
     const sandBot = document.getElementById('hud-sandbox-bottom');
     const sandCtrl = document.getElementById('sandbox-controls');
     const sandPlayers = document.getElementById('sandbox-players-panel');
-    const showSandbox = import.meta.env.DEV && !inGame && Boolean(this.isSandboxMode);
+    const showSandbox = !inGame && Boolean(this.isSandboxMode);
     const isBarRight =
       this.actionBarPos === 'right' &&
       (previewStage ? true : gameBot && !gameBot.classList.contains('hidden'));
@@ -1252,7 +1252,7 @@ class InselbauerApp {
     this.boardRevealAnim = null;
     this.boardGroup.position.set(0, 0, 0);
     this.boardGroup.scale.setScalar(1);
-    const showSandbox = import.meta.env.DEV && !active && Boolean(this.isSandboxMode);
+    const showSandbox = !active && Boolean(this.isSandboxMode);
     document.getElementById('hud-brand')?.classList.toggle('hidden', !showSandbox);
     // Floating station badges replace the old turn indicator banner
     document.getElementById('phase-banner')?.classList.add('hidden');
