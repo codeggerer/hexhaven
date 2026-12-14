@@ -86,6 +86,24 @@ export const BOT_DIFFICULTY_PROFILES = {
     devInitiative: 1.0,
     secondSettleSynergy: 1.0,
   },
+  grandmaster: {
+    id: 'grandmaster',
+    memoryAccuracy: 1.0,
+    diceWeight: 0.0, // Pure theoretical pip probabilities (no gambler's fallacy)
+    robberAccuracy: 1.0,
+    tradeProposeChance: 1.0,
+    tradeMinScore: 0.62,
+    protectLeader: true,
+    planDepth: 4,
+    smartDiscard: true,
+    noise: 0.0, // Deterministic argmax
+    saveTolerance: 1.0,
+    devInitiative: 1.0,
+    secondSettleSynergy: 1.0,
+    exactWinSearch: true,
+    draftLookahead: true,
+    velocityThreat: true,
+  },
 };
 
 function getProfile(state) {
@@ -234,7 +252,28 @@ function buildStrategyContext(state, playerId, profile) {
     let threat = oppVp * 1.15 + proximity * 3.8 + (opp.knightsPlayed || 0) * 0.45 + (opp.roadLength || 0) * 0.25;
     if (state.longestRoadPlayerId === oppId) threat += 1.8;
     if (state.largestArmyPlayerId === oppId) threat += 1.8;
-    if (!opp.isBot && profile.id === 'pro') threat += 1.2; // Profi fokussiert gefährliche Menschen leicht mit
+    if (!opp.isBot && (profile.id === 'pro' || profile.id === 'grandmaster')) threat += 1.2;
+    if (profile.velocityThreat) {
+      let oppTotalPips = 0;
+      const oppResPips = { holz: 0, lehm: 0, schaf: 0, weizen: 0, erz: 0 };
+      for (const [vid, st] of state.settlements.entries()) {
+        if (st.playerId !== oppId) continue;
+        const v = state.modeData.vertices[vid];
+        if (!v) continue;
+        const mult = st.kind === 'city' ? 2 : 1;
+        for (const hid of v.hexIds) {
+          const tile = state.tileByHex.get(hid);
+          if (!tile || tile.resource === 'wueste') continue;
+          const p = effectiveTilePips(state, tile, profile) * mult;
+          oppTotalPips += p;
+          oppResPips[tile.resource] += p;
+        }
+      }
+      const owsEngine = Math.min(oppResPips.erz, oppResPips.weizen, oppResPips.schaf);
+      const wbEngine = Math.min(oppResPips.holz, oppResPips.lehm);
+      const hiddenDevThreat = (opp.devCards?.length || 0) * 0.55;
+      threat += oppTotalPips * 0.14 + owsEngine * 0.35 + wbEngine * 0.2 + hiddenDevThreat;
+    }
     threats[oppId] = threat;
   }
 
@@ -550,6 +589,143 @@ export function chooseBotFoundingSettlement(state, playerId) {
   const maxBP = Math.max(1, ...Object.values(boardPips));
   const resWeight = {};
   for (const r of RESOURCES) resWeight[r] = 0.85 + 0.45 * (1 - boardPips[r] / maxBP);
+
+  // Grandmaster: Snake-Draft Lookahead + 2-Siedlungs-Synergie (OWS / WB Engine, Zahlenvielfalt, Häfen)
+  if (profile.draftLookahead) {
+    const scorePair = (v1Id, v2Id) => {
+      const v1 = state.modeData.vertices[v1Id];
+      const v2 = state.modeData.vertices[v2Id];
+      if (!v1 || !v2) return -Infinity;
+
+      const resPips = { holz: 0, lehm: 0, schaf: 0, weizen: 0, erz: 0 };
+      const tokens = new Set();
+      const harbors = new Set();
+      let totalWeightedPips = 0;
+      let startCards = 0;
+
+      for (const [idx, v] of [v1, v2].entries()) {
+        if (v.harbor) harbors.add(v.harbor);
+        for (const hid of v.hexIds) {
+          const tile = state.tileByHex.get(hid);
+          if (!tile || tile.resource === 'wueste') continue;
+          const p = effectiveTilePips(state, tile, profile);
+          resPips[tile.resource] += p;
+          totalWeightedPips += p * (resWeight[tile.resource] || 1);
+          if (tile.token) tokens.add(tile.token);
+          if (idx === 1) startCards += 1;
+        }
+      }
+
+      const distinctRes = RESOURCES.filter((r) => resPips[r] > 0).length;
+      const diversityBonus =
+        distinctRes >= 5 ? 7.5 : distinctRes === 4 ? 5.2 : distinctRes === 3 ? 2.4 : -2.5;
+      const tokenDiversityBonus = tokens.size * 0.95;
+
+      // Zwei Haupt-Archetypen: OWS (Stadt/Entwicklung) & WB (Expansion/Straße)
+      const owsScore = Math.min(resPips.erz, resPips.weizen) * 0.85 + Math.min(resPips.erz, resPips.weizen, resPips.schaf) * 0.9;
+      const wbScore = Math.min(resPips.holz, resPips.lehm) * 0.9;
+      const archetypeBonus = Math.max(owsScore, wbScore) + 0.35 * Math.min(owsScore, wbScore);
+      const wheatBonus = resPips.weizen > 0 ? 1.4 : -2.2;
+
+      let harborBonus = 0;
+      for (const h of harbors) {
+        if (h === '3:1') harborBonus += 2.8;
+        else harborBonus += resPips[h] >= 4 ? 5.2 + resPips[h] * 0.35 : resPips[h] > 0 ? 2.4 : 0.8;
+      }
+
+      const openNeighbors =
+        v1.adjacentVertexIds.filter((av) => !state.settlements.has(av)).length +
+        v2.adjacentVertexIds.filter((av) => !state.settlements.has(av)).length;
+
+      return (
+        totalWeightedPips * 1.15 +
+        diversityBonus +
+        tokenDiversityBonus +
+        archetypeBonus +
+        wheatBonus +
+        harborBonus +
+        startCards * 1.1 +
+        openNeighbors * 0.35
+      );
+    };
+
+    if (isSecondPick) {
+      let firstVid = null;
+      for (const [vid, st] of state.settlements.entries()) {
+        if (st.playerId === playerId) {
+          firstVid = vid;
+          break;
+        }
+      }
+      if (firstVid != null) {
+        let bestVid = candidates[0];
+        let bestScore = -Infinity;
+        for (const vid of candidates) {
+          const s = scorePair(firstVid, vid);
+          if (s > bestScore) {
+            bestScore = s;
+            bestVid = vid;
+          }
+        }
+        return bestVid;
+      }
+    } else {
+      const baseScored = candidates
+        .map((vid) => ({ vid, s: scoreVertexInternal(state, playerId, vid, resWeight, profile) }))
+        .sort((a, b) => b.s - a.s);
+
+      const order = state.founding?.order || [];
+      const curIdx = state.founding?.index ?? 0;
+      let oppPicksBetween = 0;
+      for (let i = curIdx + 1; i < order.length; i++) {
+        if (order[i] === playerId) break;
+        oppPicksBetween++;
+      }
+
+      const topK = baseScored.slice(0, 10);
+      let bestVid = topK[0].vid;
+      let bestPairScore = -Infinity;
+
+      for (const cand of topK) {
+        const blocked = new Set();
+        const blockVertex = (vId) => {
+          blocked.add(vId);
+          const vObj = state.modeData.vertices[vId];
+          if (vObj) {
+            for (const av of vObj.adjacentVertexIds) blocked.add(av);
+          }
+        };
+        for (const vid of state.settlements.keys()) blockVertex(vid);
+        blockVertex(cand.vid);
+
+        // Simuliere gegnerische Picks im Snake-Draft bis zu unserem 2. Zug
+        for (let step = 0; step < oppPicksBetween; step++) {
+          let oppPick = null;
+          for (const b of baseScored) {
+            if (!blocked.has(b.vid)) {
+              oppPick = b.vid;
+              break;
+            }
+          }
+          if (oppPick == null) break;
+          blockVertex(oppPick);
+        }
+
+        // Finde besten verbleibenden 2. Platz passend zu cand.vid
+        let bestSecondScore = cand.s;
+        for (const b of baseScored) {
+          if (blocked.has(b.vid)) continue;
+          const ps = scorePair(cand.vid, b.vid);
+          if (ps > bestSecondScore) bestSecondScore = ps;
+        }
+        if (bestSecondScore > bestPairScore) {
+          bestPairScore = bestSecondScore;
+          bestVid = cand.vid;
+        }
+      }
+      return bestVid;
+    }
+  }
 
   const scored = candidates.map((vid) => {
     let s = scoreVertexInternal(state, playerId, vid, resWeight, profile);
@@ -1024,6 +1200,248 @@ function findBotTradeProposal(state, playerId, ctx, profile) {
   };
 }
 
+// --- Exact Win-This-Turn Solver (Grandmaster) -------------------------------
+
+function findImmediateWinAction(state, playerId, ctx, isSpecial) {
+  const winVp = state.winVp || 10;
+  const startVp = ctx.myVp;
+  if (startVp >= winVp || startVp < winVp - 4) return null;
+
+  const player = state.players[playerId];
+  const rates = getPlayerTradeRates(state, playerId);
+  const playable = isSpecial ? [] : getPlayableDevCards(state, playerId);
+  const knightCard = playable.find((c) => c.type === 'knight') || null;
+  const yopCard = playable.find((c) => c.type === 'yearOfPlenty') || null;
+  const rbCard = playable.find((c) => c.type === 'roadBuilding') || null;
+
+  const currentArmyCount = state.largestArmyPlayerId
+    ? state.players[state.largestArmyPlayerId]?.knightsPlayed || 0
+    : 0;
+  const canWinArmyWithKnight =
+    Boolean(knightCard) &&
+    state.largestArmyPlayerId !== playerId &&
+    (player.knightsPlayed || 0) + 1 >= 3 &&
+    (player.knightsPlayed || 0) + 1 > currentArmyCount;
+
+  // Prüfe, ob eine einzelne Straße (oder Road Building) sofort Longest Road (+2 VP) bringt
+  let roadWinEdge = null;
+  if (state.longestRoadPlayerId !== playerId && player.availableRoads > 0) {
+    const targetLen = Math.max(5, (state.longestRoadLength || 0) + 1);
+    const roadCandidates = getValidRoadEdges(state, playerId, { isFree: true });
+    for (const eid of roadCandidates) {
+      const simRoads = new Map(state.roads);
+      simRoads.set(eid, { playerId });
+      const newLen = computePlayerLongestRoad({ ...state, roads: simRoads }, playerId);
+      if (newLen >= targetLen) {
+        roadWinEdge = eid;
+        break;
+      }
+    }
+  }
+
+  let rbWinsRoad = false;
+  if (rbCard && state.longestRoadPlayerId !== playerId && player.availableRoads >= 1) {
+    if (roadWinEdge != null) {
+      rbWinsRoad = true;
+    } else if (player.availableRoads >= 2) {
+      const targetLen = Math.max(5, (state.longestRoadLength || 0) + 1);
+      const firstEdges = getValidRoadEdges(state, playerId, { isFree: true }).slice(0, 8);
+      outer: for (const e1 of firstEdges) {
+        const simRoads1 = new Map(state.roads);
+        simRoads1.set(e1, { playerId });
+        const simState1 = { ...state, roads: simRoads1 };
+        const secondEdges = getValidRoadEdges(simState1, playerId, { isFree: true }).slice(0, 8);
+        for (const e2 of secondEdges) {
+          const simRoads2 = new Map(simRoads1);
+          simRoads2.set(e2, { playerId });
+          if (computePlayerLongestRoad({ ...state, roads: simRoads2 }, playerId) >= targetLen) {
+            rbWinsRoad = true;
+            break outer;
+          }
+        }
+      }
+    }
+  }
+
+  const subCost = (hand, cost) => {
+    const next = { ...hand };
+    for (const [r, amt] of Object.entries(cost)) next[r] = (next[r] || 0) - amt;
+    return next;
+  };
+  const addBank = (bank, cost) => {
+    const next = { ...bank };
+    for (const [r, amt] of Object.entries(cost)) next[r] = (next[r] || 0) + amt;
+    return next;
+  };
+
+  let visited = 0;
+  const MAX_NODES = 180;
+
+  function dfs(sim, depth) {
+    if (sim.vp >= winVp) return [];
+    if (depth <= 0 || visited >= MAX_NODES) return null;
+    visited++;
+
+    // 1. Ritter für Größte Rittermacht (+2 VP)
+    if (!sim.playedDev && !sim.hasArmy && canWinArmyWithKnight) {
+      const res = dfs({ ...sim, vp: sim.vp + 2, playedDev: true, hasArmy: true }, depth - 1);
+      if (res) return [{ type: 'playDev', cardId: knightCard.id }, ...res];
+    }
+
+    // 2. Stadt bauen (+1 VP)
+    if (sim.citiesLeft > 0 && sim.citySpots.length > 0 && canAfford(sim.hand, BUILD_COSTS.city)) {
+      const vid = sim.citySpots[0];
+      const res = dfs(
+        {
+          ...sim,
+          hand: subCost(sim.hand, BUILD_COSTS.city),
+          bank: addBank(sim.bank, BUILD_COSTS.city),
+          vp: sim.vp + 1,
+          citiesLeft: sim.citiesLeft - 1,
+          citySpots: sim.citySpots.slice(1),
+        },
+        depth - 1
+      );
+      if (res) return [{ type: 'buildCity', vertexId: vid }, ...res];
+    }
+
+    // 3. Siedlung bauen (+1 VP)
+    if (sim.settlesLeft > 0 && sim.settleSpots.length > 0 && canAfford(sim.hand, BUILD_COSTS.settlement)) {
+      const vid = sim.settleSpots[0];
+      const res = dfs(
+        {
+          ...sim,
+          hand: subCost(sim.hand, BUILD_COSTS.settlement),
+          bank: addBank(sim.bank, BUILD_COSTS.settlement),
+          vp: sim.vp + 1,
+          settlesLeft: sim.settlesLeft - 1,
+          settleSpots: sim.settleSpots.slice(1),
+        },
+        depth - 1
+      );
+      if (res) return [{ type: 'buildSettlement', vertexId: vid }, ...res];
+    }
+
+    // 4. Straßenbau-Karte für Längste Handelsstraße (+2 VP)
+    if (!sim.playedDev && !sim.hasRoad && rbWinsRoad) {
+      const res = dfs({ ...sim, vp: sim.vp + 2, playedDev: true, hasRoad: true }, depth - 1);
+      if (res) return [{ type: 'playDev', cardId: rbCard.id }, ...res];
+    }
+
+    // 5. Einzelne Straße für Längste Handelsstraße (+2 VP)
+    if (!sim.hasRoad && roadWinEdge != null && sim.roadsLeft > 0 && canAfford(sim.hand, BUILD_COSTS.road)) {
+      const res = dfs(
+        {
+          ...sim,
+          hand: subCost(sim.hand, BUILD_COSTS.road),
+          bank: addBank(sim.bank, BUILD_COSTS.road),
+          vp: sim.vp + 2,
+          roadsLeft: sim.roadsLeft - 1,
+          hasRoad: true,
+        },
+        depth - 1
+      );
+      if (res) return [{ type: 'buildRoad', edgeId: roadWinEdge }, ...res];
+    }
+
+    // 6. Erfindung (Year of Plenty): 2 fehlende Rohstoffe für Stadt/Siedlung/Straße holen
+    if (!sim.playedDev && yopCard) {
+      const goalCosts = [];
+      if (sim.citiesLeft > 0 && sim.citySpots.length > 0) goalCosts.push(BUILD_COSTS.city);
+      if (sim.settlesLeft > 0 && sim.settleSpots.length > 0) goalCosts.push(BUILD_COSTS.settlement);
+      if (!sim.hasRoad && roadWinEdge != null && sim.roadsLeft > 0) goalCosts.push(BUILD_COSTS.road);
+
+      const triedPairs = new Set();
+      for (const cost of goalCosts) {
+        const missing = [];
+        for (const [r, amt] of Object.entries(cost)) {
+          const diff = Math.max(0, amt - (sim.hand[r] || 0));
+          for (let i = 0; i < diff; i++) missing.push(r);
+        }
+        if (missing.length === 0 || missing.length > 2) continue;
+        const r1 = missing[0];
+        const r2 = missing[1] || r1;
+        const pairKey = [r1, r2].sort().join(',');
+        if (triedPairs.has(pairKey)) continue;
+        triedPairs.add(pairKey);
+
+        const needSame = r1 === r2 ? 2 : 1;
+        if ((sim.bank[r1] || 0) < needSame || (r1 !== r2 && (sim.bank[r2] || 0) < 1)) continue;
+
+        const nextHand = { ...sim.hand, [r1]: (sim.hand[r1] || 0) + 1 };
+        nextHand[r2] = (nextHand[r2] || 0) + 1;
+        const nextBank = { ...sim.bank, [r1]: (sim.bank[r1] || 0) - 1 };
+        nextBank[r2] = (nextBank[r2] || 0) - 1;
+
+        const res = dfs({ ...sim, hand: nextHand, bank: nextBank, playedDev: true }, depth - 1);
+        if (res) return [{ type: 'playDev', cardId: yopCard.id, params: { resources: [r1, r2] } }, ...res];
+      }
+    }
+
+    // 7. Bank-/Hafenhandel für fehlende Rohstoffe eines Siegziels
+    if (depth >= 2) {
+      const wantedSet = new Set();
+      if (sim.citiesLeft > 0 && sim.citySpots.length > 0) {
+        for (const [r, amt] of Object.entries(BUILD_COSTS.city)) {
+          if ((sim.hand[r] || 0) < amt) wantedSet.add(r);
+        }
+      }
+      if (sim.settlesLeft > 0 && sim.settleSpots.length > 0) {
+        for (const [r, amt] of Object.entries(BUILD_COSTS.settlement)) {
+          if ((sim.hand[r] || 0) < amt) wantedSet.add(r);
+        }
+      }
+      if (!sim.hasRoad && roadWinEdge != null && sim.roadsLeft > 0) {
+        for (const [r, amt] of Object.entries(BUILD_COSTS.road)) {
+          if ((sim.hand[r] || 0) < amt) wantedSet.add(r);
+        }
+      }
+
+      for (const getRes of wantedSet) {
+        if ((sim.bank[getRes] || 0) < 1) continue;
+        for (const giveRes of RESOURCES) {
+          if (giveRes === getRes) continue;
+          const rate = rates[giveRes] || 4;
+          if ((sim.hand[giveRes] || 0) < rate) continue;
+          const nextHand = {
+            ...sim.hand,
+            [giveRes]: (sim.hand[giveRes] || 0) - rate,
+            [getRes]: (sim.hand[getRes] || 0) + 1,
+          };
+          const nextBank = {
+            ...sim.bank,
+            [giveRes]: (sim.bank[giveRes] || 0) + rate,
+            [getRes]: (sim.bank[getRes] || 0) - 1,
+          };
+          const res = dfs({ ...sim, hand: nextHand, bank: nextBank }, depth - 1);
+          if (res) return [{ type: 'bankTrade', giveRes, getRes }, ...res];
+        }
+      }
+    }
+
+    return null;
+  }
+
+  const seq = dfs(
+    {
+      hand: { ...player.resources },
+      bank: { ...state.bank },
+      vp: startVp,
+      citiesLeft: player.availableCityVariants.length,
+      settlesLeft: player.availableSettlementVariants.length,
+      roadsLeft: player.availableRoads,
+      citySpots: [...ctx.citySpots],
+      settleSpots: [...ctx.settleSpots],
+      playedDev: Boolean(state.playedDevThisTurn),
+      hasArmy: state.largestArmyPlayerId === playerId,
+      hasRoad: state.longestRoadPlayerId === playerId,
+    },
+    4
+  );
+
+  return seq && seq.length > 0 ? seq[0] : null;
+}
+
 // --- Hauptentscheidung (Utility-Bewertung statt starrer if-else-Liste) -----
 
 export function decideBotNextAction(state, playerId) {
@@ -1039,6 +1457,12 @@ export function decideBotNextAction(state, playerId) {
 
   if (state.phase !== 'main' && state.phase !== 'special_build') {
     return { type: 'endTurn' };
+  }
+
+  // Grandmaster: Prüfe zuerst, ob ein exakter Sieg in diesem Zug möglich ist
+  if (profile.exactWinSearch) {
+    const winAction = findImmediateWinAction(state, playerId, ctx, isSpecial);
+    if (winAction) return winAction;
   }
 
   const hand = player.resources;
@@ -1321,10 +1745,11 @@ export function evaluateBotTradeOffer(state, botId, offerFromProposer, requestFr
     delta += 2.0 * profile.saveTolerance;
   }
 
-  // In Schwer/Profi: Führenden nicht leichtfertig zum Sieg verhelfen
+  // In Schwer/Profi/Grandmaster: Führenden nicht leichtfertig zum Sieg verhelfen
   if (profile.protectLeader && proposerId && state.players[proposerId]) {
     const propVp = getPlayerScore(state, proposerId, false);
     if (propVp >= state.winVp - 1) return false;
+    if (profile.id === 'grandmaster' && propVp >= state.winVp - 2) return false;
     if (propVp >= state.winVp - 2) delta -= 1.6;
   } else if (profile.protectLeader && ctx.maxOppVp >= state.winVp - 1) {
     delta -= 1.2;

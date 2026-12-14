@@ -171,7 +171,7 @@ export class GameController {
     this._renderSandboxScenarios();
 
     // Setup Draft
-    const savedDiff = ['easy', 'medium', 'hard', 'pro'].includes(this.userPrefs.botDifficulty)
+    const savedDiff = ['easy', 'medium', 'hard', 'pro', 'grandmaster'].includes(this.userPrefs.botDifficulty)
       ? this.userPrefs.botDifficulty
       : 'medium';
     this.setupDraft = {
@@ -2000,7 +2000,7 @@ export class GameController {
     document.getElementById('setup-timer-label').textContent =
       this.setupDraft.turnTimerSec > 0 ? t('timerSeconds', { sec: this.setupDraft.turnTimerSec }) : t('timerOff');
 
-    const diffKey = ['easy', 'medium', 'hard', 'pro'].includes(this.setupDraft.botDifficulty)
+    const diffKey = ['easy', 'medium', 'hard', 'pro', 'grandmaster'].includes(this.setupDraft.botDifficulty)
       ? this.setupDraft.botDifficulty
       : 'medium';
     document.querySelectorAll('.botdiff-btn').forEach((b) => {
@@ -9898,7 +9898,7 @@ export class GameController {
       btn.addEventListener('click', () => {
         if (this.mpView === 'lobby' && !this.isNetHost) return;
         const diff = btn.dataset.botDiff;
-        if (!['easy', 'medium', 'hard', 'pro'].includes(diff)) return;
+        if (!['easy', 'medium', 'hard', 'pro', 'grandmaster'].includes(diff)) return;
         this.setupDraft.botDifficulty = diff;
         this.userPrefs.botDifficulty = diff;
         this._saveUserPrefs();

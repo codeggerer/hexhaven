@@ -1755,7 +1755,7 @@ body:has(#modal-setup:not(.hidden)) #btn-reset-cam {
 .botdiff-seg {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
 .gameover-tabs {
@@ -1765,7 +1765,7 @@ body:has(#modal-setup:not(.hidden)) #btn-reset-cam {
 }
 
 .botdiff-seg::before {
-  width: calc((100% - 6px) / 4);
+  width: calc((100% - 6px) / 5);
 }
 
 .gameover-tabs::before {

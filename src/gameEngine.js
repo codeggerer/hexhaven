@@ -108,7 +108,7 @@ function takeFromBank(player, bank, res, amt = 1) {
   return give;
 }
 
-export const BOT_DIFFICULTY_LEVELS = ['easy', 'medium', 'hard', 'pro'];
+export const BOT_DIFFICULTY_LEVELS = ['easy', 'medium', 'hard', 'pro', 'grandmaster'];
 
 export function normalizeBotDifficulty(raw) {
   return BOT_DIFFICULTY_LEVELS.includes(raw) ? raw : 'medium';
