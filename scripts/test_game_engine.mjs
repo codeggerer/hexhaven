@@ -46,7 +46,10 @@ import {
 } from '../src/mpSync.js';
 import {
   IslandNet,
+  NET_TRANSPORT_MODES,
+  normalizeNetTransportMode,
   NOSTR_RELAYS,
+  TRYSTERO_STRATEGY_URLS,
   TRYSTERO_URLS,
   PEERJS_URLS,
   buildTrysteroRoomConfig,
@@ -1031,9 +1034,20 @@ function deterministicRng(seed = 42) {
   assert.ok(cfg.rtcConfig.iceServers.some((s) => String(s.urls).startsWith('turn:')));
   assert.ok(TRYSTERO_URLS.some((u) => u.includes('@trystero-p2p/nostr@0.27.0')));
   assert.ok(TRYSTERO_URLS.some((u) => u.includes('@trystero-p2p/mqtt@0.27.0')));
+  assert.ok(TRYSTERO_STRATEGY_URLS.torrent.some((u) => u.includes('@trystero-p2p/torrent@0.27.0')));
   assert.ok(PEERJS_URLS.some((u) => u.includes('peerjs@1.5.4')));
   assert.equal(formatPeerJsHostId('123456'), 'hexhaven-room-123456');
   assert.deepEqual(buildPeerJsConfig().config, cfg.rtcConfig);
+  assert.equal(normalizeNetTransportMode('peerjs'), 'peerjs');
+  assert.equal(normalizeNetTransportMode('trystero_torrent'), 'trystero_torrent');
+  assert.equal(normalizeNetTransportMode('invalid_mode'), 'auto');
+  assert.ok(NET_TRANSPORT_MODES.includes('trystero_mqtt') && NET_TRANSPORT_MODES.includes('trystero_torrent'));
+  const mqttCfg = buildTrysteroRoomConfig('mqtt');
+  assert.equal(mqttCfg.relayUrls, undefined);
+  assert.equal(mqttCfg.relayConfig?.urls, undefined);
+  const torrentCfg = buildTrysteroRoomConfig('torrent');
+  assert.equal(torrentCfg.relayUrls, undefined);
+  assert.equal(torrentCfg.relayConfig?.urls, undefined);
 }
 
 // Test 17: Längste Handelsstraße über Eck-Sechsecke, Gleichstandserhalt & Siedlungs-Unterbrechung
@@ -1238,8 +1252,48 @@ function deterministicRng(seed = 42) {
   assert.equal(guestFx.length, 1);
   assert.equal(guestFx[0].fx, 'dice_shake');
 
+  const hostDbg = hostNet.getDebugInfo();
+  assert.equal(hostDbg.activeTransport, 'peerjs');
+  assert.equal(hostDbg.role, 'host');
+  assert.equal(hostDbg.roomCode, '654321');
+  assert.equal(hostDbg.peerJsPeers, 1);
+
+  const guestDbg = guestNet.getDebugInfo();
+  assert.equal(guestDbg.activeTransport, 'peerjs');
+  assert.equal(guestDbg.role, 'guest');
+  assert.equal(guestDbg.peerJsPeers, 1);
+
   guestNet.leaveAll();
   hostNet.leaveAll();
+  assert.equal(hostNet.getDebugInfo().activeTransport, 'idle');
+
+  // Forced peerjs mode: must never invoke Trystero joinRoom
+  let trysteroCalled = false;
+  const forcedHost = new IslandNet(
+    {},
+    {
+      transportMode: 'peerjs',
+      providerLoader: async (mode) => {
+        assert.equal(mode, 'peerjs');
+        return {
+          kind: 'online',
+          transport: 'peerjs',
+          peerJsOnly: true,
+          selfId: 'pjs-host-self',
+          joinRoom() {
+            trysteroCalled = true;
+            throw new Error('should_not_call_trystero');
+          },
+        };
+      },
+      peerJsLoader: async () => MockPeer,
+    }
+  );
+  await forcedHost.hostRoom('777888', { open: false });
+  assert.equal(trysteroCalled, false);
+  assert.equal(forcedHost.getDebugInfo().requestedMode, 'peerjs');
+  assert.equal(forcedHost.getDebugInfo().activeTransport, 'peerjs');
+  forcedHost.leaveAll();
 }
 
 console.log('ALL GAME ENGINE TESTS PASSED!');

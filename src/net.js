@@ -2,6 +2,7 @@
    Hexhaven — Serverless Peer-to-Peer Multiplayer Transport
    - Default (HTTPS & localhost): Trystero WebRTC over curated Nostr relays (wss://:443)
      with MQTT backup and PeerJS (0.peerjs.com) fallback for direct room-code joins
+   - Optional forced modes via Settings: Trystero (Nostr / MQTT / BitTorrent), PeerJS, Local
    - Offline fallback (?net=local or offline): Same-origin BroadcastChannel bus
    ============================================================================ */
 
@@ -10,12 +11,39 @@ const PUBLIC_DIR_ROOM = 'islebuilder-public-directory-v1';
 const PEERJS_ROOM_PREFIX = 'hexhaven-room-';
 const PEERJS_PEER_PREFIX = 'pjs:';
 
+export const NET_TRANSPORT_MODES = [
+  'auto',
+  'trystero_nostr',
+  'trystero_mqtt',
+  'trystero_torrent',
+  'peerjs',
+  'local',
+];
+
+export function normalizeNetTransportMode(mode) {
+  return NET_TRANSPORT_MODES.includes(mode) ? mode : 'auto';
+}
+
+export const TRYSTERO_STRATEGY_URLS = {
+  nostr: [
+    'https://esm.run/@trystero-p2p/nostr@0.27.0',
+    'https://cdn.jsdelivr.net/npm/@trystero-p2p/nostr@0.27.0/+esm',
+  ],
+  mqtt: [
+    'https://esm.run/@trystero-p2p/mqtt@0.27.0',
+    'https://cdn.jsdelivr.net/npm/@trystero-p2p/mqtt@0.27.0/+esm',
+  ],
+  torrent: [
+    'https://esm.run/@trystero-p2p/torrent@0.27.0',
+    'https://cdn.jsdelivr.net/npm/@trystero-p2p/torrent@0.27.0/+esm',
+  ],
+  nostr_legacy: ['https://esm.run/trystero@0.22.0/nostr'],
+};
+
 export const TRYSTERO_URLS = [
-  'https://esm.run/@trystero-p2p/nostr@0.27.0',
-  'https://cdn.jsdelivr.net/npm/@trystero-p2p/nostr@0.27.0/+esm',
-  'https://esm.run/@trystero-p2p/mqtt@0.27.0',
-  'https://cdn.jsdelivr.net/npm/@trystero-p2p/mqtt@0.27.0/+esm',
-  'https://esm.run/trystero@0.22.0/nostr',
+  ...TRYSTERO_STRATEGY_URLS.nostr,
+  ...TRYSTERO_STRATEGY_URLS.mqtt,
+  ...TRYSTERO_STRATEGY_URLS.nostr_legacy,
 ];
 
 export const PEERJS_URLS = [
@@ -65,7 +93,16 @@ export const ROOM_RTC_CONFIG = {
   ],
 };
 
-export function buildTrysteroRoomConfig() {
+export function buildTrysteroRoomConfig(strategy = 'nostr') {
+  if (strategy === 'mqtt' || strategy === 'torrent') {
+    return {
+      appId: APP_ID,
+      relayConfig: {
+        redundancy: 2,
+      },
+      rtcConfig: ROOM_RTC_CONFIG,
+    };
+  }
   return {
     appId: APP_ID,
     // Legacy v0.22 keys (kept for backwards compatibility)
@@ -245,23 +282,27 @@ function createLocalBusProvider() {
 
   return {
     kind: 'local',
+    transport: 'local',
     selfId: localSelfId,
     joinRoom,
   };
 }
 
-let cachedOnlineProviderPromise = null;
+const cachedStrategyProviders = new Map();
 let cachedPeerJsCtorPromise = null;
 
-async function resolveProvider() {
-  if (wantsForcedLocalBus()) {
-    return createLocalBusProvider();
-  }
+async function loadTrysteroStrategy(strategyKey) {
+  if (!canUseRemoteNetwork()) return null;
+  if (!cachedStrategyProviders.has(strategyKey)) {
+    const urls = TRYSTERO_STRATEGY_URLS[strategyKey] || [];
+    const transportLabel =
+      strategyKey === 'nostr_legacy' ? 'trystero-nostr-legacy' : `trystero-${strategyKey}`;
+    const configKind = strategyKey === 'nostr_legacy' ? 'nostr' : strategyKey;
 
-  if (canUseRemoteNetwork()) {
-    if (!cachedOnlineProviderPromise) {
-      cachedOnlineProviderPromise = (async () => {
-        for (const url of TRYSTERO_URLS) {
+    cachedStrategyProviders.set(
+      strategyKey,
+      (async () => {
+        for (const url of urls) {
           try {
             const mod = await Promise.race([
               import(/* @vite-ignore */ url),
@@ -270,22 +311,69 @@ async function resolveProvider() {
             if (mod && typeof mod.joinRoom === 'function') {
               return {
                 kind: 'online',
+                transport: transportLabel,
                 selfId: mod.selfId || makePeerId(),
-                joinRoom: (cfg, id) => mod.joinRoom({ ...buildTrysteroRoomConfig(), ...cfg }, id),
+                joinRoom: (cfg, id) =>
+                  mod.joinRoom({ ...buildTrysteroRoomConfig(configKind), ...cfg }, id),
+                getRelaySockets:
+                  typeof mod.getRelaySockets === 'function' ? () => mod.getRelaySockets() : null,
               };
             }
           } catch {
-            // Try next CDN mirror / signaling strategy
+            // Try next CDN mirror
           }
         }
         return null;
-      })();
+      })()
+    );
+  }
+
+  const provider = await cachedStrategyProviders.get(strategyKey);
+  if (!provider) {
+    cachedStrategyProviders.delete(strategyKey);
+  }
+  return provider;
+}
+
+async function resolveProvider(requestedMode = 'auto') {
+  const mode = normalizeNetTransportMode(requestedMode);
+
+  if (mode === 'local' || wantsForcedLocalBus()) {
+    return createLocalBusProvider();
+  }
+
+  if (mode === 'peerjs') {
+    if (!canUseRemoteNetwork()) {
+      return createLocalBusProvider();
+    }
+    return {
+      kind: 'online',
+      transport: 'peerjs',
+      peerJsOnly: true,
+      selfId: makePeerId(),
+      joinRoom: null,
+      getRelaySockets: null,
+    };
+  }
+
+  if (canUseRemoteNetwork()) {
+    const strategyOrder =
+      mode === 'trystero_nostr'
+        ? ['nostr', 'nostr_legacy']
+        : mode === 'trystero_mqtt'
+          ? ['mqtt']
+          : mode === 'trystero_torrent'
+            ? ['torrent']
+            : ['nostr', 'mqtt', 'nostr_legacy'];
+
+    for (const key of strategyOrder) {
+      const provider = await loadTrysteroStrategy(key);
+      if (provider) return provider;
     }
 
-    const onlineProvider = await cachedOnlineProviderPromise;
-    if (onlineProvider) return onlineProvider;
-    // Allow future retries if transient offline/CDN blip occurred
-    cachedOnlineProviderPromise = null;
+    if (mode !== 'auto') {
+      throw new Error(`transport_unavailable:${mode}`);
+    }
   }
 
   return createLocalBusProvider();
@@ -345,6 +433,7 @@ export class IslandNet {
     this.cb = callbacks;
     this._providerLoader = options.providerLoader || resolveProvider;
     this._peerJsLoader = options.peerJsLoader || resolvePeerJsCtor;
+    this.transportMode = normalizeNetTransportMode(options.transportMode);
     this.provider = null;
     this.room = null;
     this.dirRoom = null;
@@ -358,18 +447,99 @@ export class IslandNet {
     this.roomCode = null;
     this.selfId = null;
     this.hostPeerId = null;
-    // PeerJS fallback state (direct room-code joins)
+    // PeerJS fallback / forced state (direct room-code joins)
     this._peerJsPeer = null;
     this._peerJsConns = new Map();
     this._peerJsHostConn = null;
     this._peerJsSessionId = 0;
+    this._peerJsReady = false;
+    // Debug telemetry
+    this._activeTransport = 'idle';
+    this._lastError = null;
+  }
+
+  setTransportMode(mode) {
+    const next = normalizeNetTransportMode(mode);
+    if (this.transportMode === next) return;
+    this.transportMode = next;
+    this._emitDebug();
+  }
+
+  _emitDebug() {
+    if (typeof this.cb.onDebugChange === 'function') {
+      try {
+        this.cb.onDebugChange(this.getDebugInfo());
+      } catch {
+        // ignore observer errors
+      }
+    }
+  }
+
+  getDebugInfo() {
+    let trysteroPeers = 0;
+    if (this.room && typeof this.room.getPeers === 'function') {
+      try {
+        const p = this.room.getPeers();
+        trysteroPeers = Array.isArray(p) ? p.length : p && typeof p === 'object' ? Object.keys(p).length : 0;
+      } catch {
+        trysteroPeers = 0;
+      }
+    }
+
+    let peerJsPeers = 0;
+    if (this.isHost) {
+      for (const conn of this._peerJsConns.values()) {
+        if (conn && conn.open) peerJsPeers += 1;
+      }
+    } else if (this._peerJsHostConn && this._peerJsHostConn.open) {
+      peerJsPeers = 1;
+    }
+
+    const openRelays = [];
+    let totalRelays = 0;
+    if (this.provider && typeof this.provider.getRelaySockets === 'function') {
+      try {
+        const sockets = this.provider.getRelaySockets() || {};
+        const entries = Object.entries(sockets);
+        totalRelays = entries.length;
+        for (const [url, sock] of entries) {
+          if (sock && sock.readyState === 1) {
+            try {
+              openRelays.push(new URL(url).host);
+            } catch {
+              openRelays.push(url);
+            }
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    return {
+      requestedMode: this.transportMode,
+      activeTransport: this._activeTransport,
+      fallbackActive: Boolean(this._peerJsReady || peerJsPeers > 0),
+      role: this.roomCode ? (this.isHost ? 'host' : 'guest') : 'idle',
+      roomCode: this.roomCode,
+      selfId: this.selfId,
+      trysteroPeers,
+      peerJsPeers,
+      openRelays,
+      totalRelays,
+      lastError: this._lastError,
+    };
   }
 
   async init() {
-    this.provider = await this._providerLoader();
+    this._lastError = null;
+    this.provider = await this._providerLoader(this.transportMode);
     this.selfId = this.provider.selfId;
+    this._activeTransport = this.provider.transport || (this.provider.kind === 'local' ? 'local' : 'trystero-nostr');
+    this._emitDebug();
     return {
       kind: this.provider.kind,
+      transport: this._activeTransport,
       selfId: this.selfId,
     };
   }
@@ -380,6 +550,7 @@ export class IslandNet {
 
   _closePeerJs() {
     this._peerJsSessionId += 1;
+    this._peerJsReady = false;
     if (this._peerJsHostConn) {
       try {
         this._peerJsHostConn.close();
@@ -441,6 +612,12 @@ export class IslandNet {
       const peer = new PeerCtor(formatPeerJsHostId(code), buildPeerJsConfig());
       this._peerJsPeer = peer;
 
+      peer.on('open', () => {
+        if (sessionId !== this._peerJsSessionId) return;
+        this._peerJsReady = true;
+        this._emitDebug();
+      });
+
       peer.on('connection', (conn) => {
         if (sessionId !== this._peerJsSessionId || !this.isHost) {
           try {
@@ -459,11 +636,13 @@ export class IslandNet {
           leftEmitted = true;
           this._peerJsConns.delete(peerKey);
           if (this.cb.onPeerLeave) this.cb.onPeerLeave(peerKey);
+          this._emitDebug();
         };
 
         conn.on('open', () => {
           if (sessionId !== this._peerJsSessionId) return;
           if (this.cb.onPeerJoin) this.cb.onPeerJoin(peerKey);
+          this._emitDebug();
         });
         conn.on('data', (env) => {
           if (sessionId !== this._peerJsSessionId || !env || typeof env !== 'object') return;
@@ -487,12 +666,17 @@ export class IslandNet {
         }
       });
 
-      peer.on('error', () => {
-        // Fallback degrades silently so primary Trystero hosting is unaffected
+      peer.on('error', (err) => {
+        if (sessionId === this._peerJsSessionId && !this.room) {
+          this._lastError = err?.message || err?.type || 'peerjs_error';
+          this._emitDebug();
+        }
       });
 
       return true;
-    } catch {
+    } catch (err) {
+      this._lastError = err?.message || 'peerjs_load_failed';
+      this._emitDebug();
       return false;
     }
   }
@@ -504,12 +688,25 @@ export class IslandNet {
     this.roomCode = code;
     this.hostPeerId = this.selfId;
 
+    // Forced PeerJS mode: skip Trystero completely
+    if (this.transportMode === 'peerjs' || this.provider.peerJsOnly) {
+      const ok = await this._startPeerJsHostFallback(code);
+      if (!ok) {
+        this.leaveAll();
+        throw new Error('host_failed');
+      }
+      this._activeTransport = 'peerjs';
+      this._emitDebug();
+      return this.provider.kind;
+    }
+
     let trysteroOk = false;
     try {
       this.room = this.provider.joinRoom({ appId: APP_ID }, `room-${code}`);
       if (typeof this.room.onError === 'function') {
-        this.room.onError(() => {
-          // Handled via PeerJS fallback / relay redundancy
+        this.room.onError((err) => {
+          this._lastError = err?.message || err?.code || 'trystero_error';
+          this._emitDebug();
         });
       }
       const c2h = bindAction(this.room, 'c2h');
@@ -526,28 +723,32 @@ export class IslandNet {
       });
       bindPeerEvent(this.room, 'onPeerJoin', 'onUserJoin', (peerId) => {
         if (this.cb.onPeerJoin) this.cb.onPeerJoin(peerId);
+        this._emitDebug();
       });
       bindPeerEvent(this.room, 'onPeerLeave', 'onUserLeave', (peerId) => {
         if (this.cb.onPeerLeave) this.cb.onPeerLeave(peerId);
+        this._emitDebug();
       });
       trysteroOk = true;
-    } catch {
+    } catch (err) {
+      this._lastError = err?.message || 'trystero_host_failed';
       this.room = null;
       this.sendH2C = null;
       this.sendFX = null;
     }
 
-    if (this.provider.kind === 'online') {
+    const allowPeerJsFallback = this.transportMode === 'auto' && this.provider.kind === 'online';
+    if (allowPeerJsFallback) {
       if (trysteroOk) {
-        // Start passive PeerJS fallback listener in the background (0 RTCPeerConnections until used)
+        // Passive PeerJS fallback listener in the background (0 RTCPeerConnections until used)
         this._startPeerJsHostFallback(code);
       } else {
-        // Primary Trystero failed to initialize; await PeerJS fallback so hosting still works
         const fallbackOk = await this._startPeerJsHostFallback(code);
         if (!fallbackOk) {
           this.leaveAll();
           throw new Error('host_failed');
         }
+        this._activeTransport = 'peerjs';
       }
     } else if (!trysteroOk) {
       this.leaveAll();
@@ -557,12 +758,13 @@ export class IslandNet {
     if (trysteroOk) {
       this.updateDirectoryAd(adInfo);
     }
+    this._emitDebug();
     return this.provider.kind;
   }
 
   updateDirectoryAd(adInfo) {
     this.dirAdPayload = adInfo && adInfo.open ? { ...adInfo, ts: Date.now() } : null;
-    if (!this.isHost || !this.provider) return;
+    if (!this.isHost || !this.provider || typeof this.provider.joinRoom !== 'function') return;
 
     if (this.dirAdPayload) {
       if (!this.dirRoom) {
@@ -633,9 +835,14 @@ export class IslandNet {
       try {
         this.room = this.provider.joinRoom({ appId: APP_ID }, `room-${code}`);
         if (typeof this.room.onError === 'function') {
-          this.room.onError(() => {});
+          this.room.onError((err) => {
+            this._lastError = err?.message || err?.code || 'trystero_error';
+            this._emitDebug();
+          });
         }
       } catch (err) {
+        this._lastError = err?.message || 'primary_join_failed';
+        this._emitDebug();
         reject(err || new Error('primary_join_failed'));
         return;
       }
@@ -663,12 +870,14 @@ export class IslandNet {
 
       bindPeerEvent(this.room, 'onPeerJoin', 'onUserJoin', (peerId) => {
         sendHello(peerId);
+        this._emitDebug();
       });
 
       bindPeerEvent(this.room, 'onPeerLeave', 'onUserLeave', (peerId) => {
         if (peerId === this.hostPeerId && this.cb.onHostLost) {
           this.cb.onHostLost();
         }
+        this._emitDebug();
       });
 
       h2c.listen((msg, peerId) => {
@@ -688,7 +897,8 @@ export class IslandNet {
           if (!settled) {
             settled = true;
             cleanupTimers();
-            resolve({ kind: this.provider.kind, state: msg });
+            this._emitDebug();
+            resolve({ kind: this.provider.kind, transport: this._activeTransport, state: msg });
           }
           if (this.cb.onGuestState) this.cb.onGuestState(msg);
         }
@@ -704,6 +914,8 @@ export class IslandNet {
         if (!settled) {
           settled = true;
           cleanupTimers();
+          this._lastError = 'primary_timeout';
+          this._emitDebug();
           reject(new Error('timeout'));
         }
       }, timeoutMs);
@@ -713,6 +925,8 @@ export class IslandNet {
   async _joinRoomViaPeerJs(code, playerName, timeoutMs, reconnectMeta) {
     const PeerCtor = await this._peerJsLoader();
     if (!PeerCtor) {
+      this._lastError = 'peerjs_unavailable';
+      this._emitDebug();
       throw new Error('timeout');
     }
 
@@ -726,7 +940,9 @@ export class IslandNet {
         if (settled) return;
         settled = true;
         if (timeoutId) clearTimeout(timeoutId);
+        this._lastError = err?.message || 'peerjs_timeout';
         this._closePeerJs();
+        this._emitDebug();
         reject(err);
       };
 
@@ -753,6 +969,7 @@ export class IslandNet {
 
       peer.on('open', () => {
         if (settled || sessionId !== this._peerJsSessionId) return;
+        this._peerJsReady = true;
         let conn;
         try {
           conn = peer.connect(formatPeerJsHostId(code), { reliable: true });
@@ -790,9 +1007,11 @@ export class IslandNet {
             }
             if (msg && msg.t === 'state') {
               this.hostPeerId = hostKey;
+              this._activeTransport = 'peerjs';
               if (!settled) {
                 settled = true;
                 if (timeoutId) clearTimeout(timeoutId);
+                this._emitDebug();
                 resolve({ kind: 'online', transport: 'peerjs', state: msg });
               }
               if (this.cb.onGuestState) this.cb.onGuestState(msg);
@@ -807,6 +1026,7 @@ export class IslandNet {
             fail(new Error('timeout'));
           } else if (!hostLostEmitted && sessionId === this._peerJsSessionId) {
             hostLostEmitted = true;
+            this._emitDebug();
             if (this.cb.onHostLost) this.cb.onHostLost();
           }
         });
@@ -816,8 +1036,8 @@ export class IslandNet {
         });
       });
 
-      peer.on('error', () => {
-        if (!settled) fail(new Error('timeout'));
+      peer.on('error', (err) => {
+        if (!settled) fail(new Error(err?.type || 'timeout'));
       });
 
       timeoutId = setTimeout(() => {
@@ -833,7 +1053,18 @@ export class IslandNet {
     this.roomCode = code;
     this.hostPeerId = null;
 
-    if (this.provider.kind !== 'online') {
+    // Forced PeerJS mode
+    if (this.transportMode === 'peerjs' || this.provider.peerJsOnly) {
+      try {
+        return await this._joinRoomViaPeerJs(code, playerName, timeoutMs, reconnectMeta);
+      } catch (err) {
+        this.leaveAll();
+        throw err;
+      }
+    }
+
+    // Forced single strategy or local bus: do not fall back to PeerJS
+    if (this.provider.kind !== 'online' || this.transportMode !== 'auto') {
       try {
         return await this._joinRoomViaPrimary(code, playerName, timeoutMs, reconnectMeta);
       } catch (err) {
@@ -875,6 +1106,9 @@ export class IslandNet {
 
   async findRandomPublicRoom(waitMs = 4500) {
     await this.init();
+    if (typeof this.provider.joinRoom !== 'function') {
+      throw new Error('no_public_room');
+    }
     return new Promise((resolve, reject) => {
       let done = false;
       let dir;
@@ -1003,5 +1237,7 @@ export class IslandNet {
     this.isHost = false;
     this.roomCode = null;
     this.hostPeerId = null;
+    this._activeTransport = 'idle';
+    this._emitDebug();
   }
 }

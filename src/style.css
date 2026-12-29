@@ -5480,3 +5480,68 @@ summary:focus-visible,
     padding: 10px 14px;
   }
 }
+
+.net-debug-panel {
+  position: fixed;
+  left: 12px;
+  bottom: 12px;
+  z-index: 140;
+  pointer-events: none;
+  max-width: min(360px, calc(100vw - 24px));
+  padding: 8px 11px;
+  border-radius: 9px;
+  background: rgba(12, 18, 28, 0.88);
+  color: #e6eef8;
+  border: 1px solid rgba(148, 178, 214, 0.32);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(8px);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.45;
+  letter-spacing: 0.01em;
+}
+
+.net-debug-panel.hidden {
+  display: none;
+}
+
+.net-debug-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  color: #f8fbff;
+  margin-bottom: 3px;
+}
+
+.net-debug-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #94a3b8;
+  flex-shrink: 0;
+}
+
+.net-debug-dot.is-online {
+  background: #34d399;
+  box-shadow: 0 0 6px rgba(52, 211, 153, 0.7);
+}
+
+.net-debug-dot.is-fallback {
+  background: #fbbf24;
+  box-shadow: 0 0 6px rgba(251, 191, 36, 0.7);
+}
+
+.net-debug-dot.is-local {
+  background: #60a5fa;
+}
+
+.net-debug-row {
+  color: #cbd5e1;
+  word-break: break-word;
+}
+
+.net-debug-err {
+  color: #fca5a5;
+  margin-top: 2px;
+}
