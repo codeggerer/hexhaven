@@ -1,0 +1,256 @@
+<svg class="hexhaven-emote-svg show-white-rim" viewBox="0 0 400 408" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Hexhaven Monopol-Grinsen Emote mit fiesem Siedler, Hufeisen-Magnet und angezogenen Rohstoffkarten">
+  <style>
+    .hexhaven-emote-svg { overflow: visible; --speed: 1; }
+    .emote-pop { transform-origin: 200px 210px; animation: cr-pop-in calc(0.62s / var(--speed)) cubic-bezier(0.22, 1.35, 0.36, 1) both; }
+    .emote-float { transform-origin: 200px 210px; animation: cr-idle-float calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .sunburst-spin { transform-origin: 200px 205px; animation: cr-sunburst calc(16s / var(--speed)) linear infinite; }
+    .mono-body { transform-origin: 256px 330px; animation: cr-mono-body calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .mono-head { transform-origin: 244px 236px; animation: cr-mono-head calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .mono-magnet { transform-origin: 124px 264px; animation: cr-mono-magnet calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .mono-waves { transform-origin: 122px 260px; animation: cr-mono-waves calc(1.2s / var(--speed)) ease-in-out infinite; }
+    .mono-card-brick { transform-origin: 122px 104px; animation: cr-mono-card-1 calc(2.4s / var(--speed)) cubic-bezier(0.22, 1.2, 0.36, 1) infinite; }
+    .mono-card-wood { transform-origin: 76px 146px; animation: cr-mono-card-2 calc(2.4s / var(--speed)) cubic-bezier(0.22, 1.2, 0.36, 1) infinite; }
+    .mono-card-wheat { transform-origin: 112px 168px; animation: cr-mono-card-3 calc(2.4s / var(--speed)) cubic-bezier(0.22, 1.2, 0.36, 1) infinite; }
+    .mono-card-ore { transform-origin: 68px 208px; animation: cr-mono-card-4 calc(2.4s / var(--speed)) cubic-bezier(0.22, 1.2, 0.36, 1) infinite; }
+    .white-rim { opacity: 1; }
+
+    @keyframes cr-pop-in {
+      0%   { transform: scale(0.15) rotate(-14deg); opacity: 0; }
+      45%  { transform: scale(1.1, 0.94) rotate(3.5deg); opacity: 1; }
+      70%  { transform: scale(0.95, 1.04) rotate(-1.8deg); }
+      88%  { transform: scale(1.02, 0.99) rotate(0.6deg); }
+      100% { transform: scale(1) rotate(0deg); opacity: 1; }
+    }
+    @keyframes cr-idle-float {
+      0%, 100% { transform: translateY(0px); }
+      50%      { transform: translateY(-2.5px); }
+    }
+    @keyframes cr-sunburst {
+      from { transform: rotate(0deg); }
+      to   { transform: rotate(360deg); }
+    }
+    @keyframes cr-mono-body {
+      0%, 100% { transform: rotate(0deg) translateY(0px); }
+      28%      { transform: rotate(-2deg) translateY(-2px); }
+      62%      { transform: rotate(1.5deg) translateY(1px); }
+    }
+    @keyframes cr-mono-head {
+      0%, 100% { transform: rotate(-1.5deg) translateY(0px); }
+      28%      { transform: rotate(-4deg) translateY(-2.5px); }
+      58%      { transform: rotate(2.5deg) translateY(1.5px); }
+      82%      { transform: rotate(0.5deg) translateY(0px); }
+    }
+    @keyframes cr-mono-magnet {
+      0%, 100% { transform: translate(0px, 0px) rotate(0deg); }
+      20%      { transform: translate(-4px, -6px) rotate(6deg); }
+      44%      { transform: translate(3px, 2px) rotate(-4deg); }
+      68%      { transform: translate(-2px, -4px) rotate(3deg); }
+      86%      { transform: translate(0px, 0px) rotate(0deg); }
+    }
+    @keyframes cr-mono-waves {
+      0%, 100% { transform: scale(0.86); opacity: 0.45; }
+      50%      { transform: scale(1.14); opacity: 1; }
+    }
+    /* Cards get pulled in magnetically from the outer corners toward the horseshoe magnet! */
+    @keyframes cr-mono-card-1 {
+      0%, 8%   { transform: translate(-22px, -36px) rotate(-18deg) scale(0.75); opacity: 0; }
+      28%      { transform: translate(6px, 8px) rotate(4deg) scale(1.04); opacity: 1; }
+      48%      { transform: translate(-2px, -3px) rotate(-2deg) scale(0.99); opacity: 1; }
+      70%, 100%{ transform: translate(0px, 0px) rotate(0deg) scale(1); opacity: 1; }
+    }
+    @keyframes cr-mono-card-2 {
+      0%, 14%  { transform: translate(-42px, -26px) rotate(-22deg) scale(0.75); opacity: 0; }
+      36%      { transform: translate(7px, 5px) rotate(4deg) scale(1.04); opacity: 1; }
+      54%      { transform: translate(-2px, -2px) rotate(-2deg) scale(0.99); opacity: 1; }
+      74%, 100%{ transform: translate(0px, 0px) rotate(0deg) scale(1); opacity: 1; }
+    }
+    @keyframes cr-mono-card-3 {
+      0%, 20%  { transform: translate(-30px, -22px) rotate(16deg) scale(0.75); opacity: 0; }
+      42%      { transform: translate(6px, 6px) rotate(-3deg) scale(1.05); opacity: 1; }
+      60%      { transform: translate(-2px, -2px) rotate(2deg) scale(0.99); opacity: 1; }
+      78%, 100%{ transform: translate(0px, 0px) rotate(0deg) scale(1); opacity: 1; }
+    }
+    @keyframes cr-mono-card-4 {
+      0%, 26%  { transform: translate(-44px, 12px) rotate(-18deg) scale(0.75); opacity: 0; }
+      48%      { transform: translate(8px, -3px) rotate(4deg) scale(1.04); opacity: 1; }
+      66%      { transform: translate(-2px, 1px) rotate(-1deg) scale(0.99); opacity: 1; }
+      82%, 100%{ transform: translate(0px, 0px) rotate(0deg) scale(1); opacity: 1; }
+    }
+  </style>
+  <defs>
+    <clipPath id="bubbleClip-mono">
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" />
+    </clipPath>
+  </defs>
+
+  <g class="emote-pop">
+    <g class="emote-float">
+
+      <!-- Optional crisp white sticker outer rim -->
+      <path class="white-rim" d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="26" stroke-linejoin="round" stroke-linecap="round" />
+
+      <!-- Sticker Base Fill -->
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="#B52275" />
+
+      <!-- CLIPPED INSIDE FRAME: Berry-Magenta Sunburst + Golden Center Glow + Settler Torso -->
+      <g clip-path="url(#bubbleClip-mono)">
+        <g class="sunburst-spin">
+          <circle cx="200" cy="205" r="300" fill="#B52275" />
+          <polygon points="200,205 120,-105 218,-105" fill="#E34DA0" />
+          <polygon points="200,205 302,-85 390,-25" fill="#851354" />
+          <polygon points="200,205 456,51 498,139" fill="#ED5CAB" />
+          <polygon points="200,205 498,231 462,321" fill="#851354" />
+          <polygon points="200,205 404,413 322,471" fill="#E34DA0" />
+          <polygon points="200,205 226,493 128,489" fill="#851354" />
+          <polygon points="200,205 30,457 -48,391" fill="#ED5CAB" />
+          <polygon points="200,205 -96,297 -118,201" fill="#851354" />
+          <polygon points="200,205 -106,101 -58,11" fill="#E34DA0" />
+          <polygon points="200,205 10,-63 86,-101" fill="#851354" />
+        </g>
+        <!-- Warm Golden Monopoly Glow Behind Magnet -->
+        <circle cx="176" cy="218" r="102" fill="#FFD84D" opacity="0.34" />
+
+        <!-- Settler Torso & Both Arms Relaxed Downward (Clipped cleanly inside frame!) -->
+        <g class="mono-body">
+          <!-- Left Arm Sleeve Relaxed Downward -->
+          <path d="M 200 256 C 178 264, 166 290, 162 338 L 204 338 Z" fill="#E3D2B0" stroke="#1A1D24" stroke-width="8" stroke-linejoin="round" />
+          <path d="M 182 284 C 174 300, 170 318, 166 336 L 188 336 Z" fill="#C4B08A" />
+          <!-- Right Arm Sleeve Relaxed Downward -->
+          <path d="M 310 252 C 334 260, 348 286, 356 338 L 306 338 Z" fill="#E3D2B0" stroke="#1A1D24" stroke-width="8" stroke-linejoin="round" />
+          <path d="M 332 278 C 342 296, 348 316, 352 336 L 330 336 Z" fill="#C4B08A" />
+          <!-- Villain Black Vest -->
+          <path d="M 200 338 L 198 258 C 222 238, 294 238, 316 254 L 318 338 Z" fill="#262B36" />
+          <path d="M 280 248 C 298 254, 310 274, 314 336 L 286 336 C 286 296, 284 266, 280 248 Z" fill="#181C24" />
+          <path d="M 200 338 L 198 258 C 222 238, 294 238, 316 254 L 318 338 Z" fill="none" stroke="#1A1D24" stroke-width="8.5" stroke-linejoin="round" />
+          <!-- Neck & Golden V-Collar -->
+          <path d="M 226 234 L 284 234 L 286 270 L 254 294 L 222 270 Z" fill="#F2AF82" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+          <path d="M 230 236 L 280 236 L 276 258 Q 254 268 234 258 Z" fill="#D48960" />
+          <!-- Unified Seamless Y-Shaped Golden V-Collar & Center Placket Strip -->
+          <path d="M 212 246 L 228 244 C 232 266, 242 278, 254 288 C 266 278, 276 266, 280 244 L 296 246 C 288 274, 275 292, 260 303 L 260 338 L 248 338 L 248 303 C 233 292, 220 274, 212 246 Z" fill="#E8B838" stroke="#1A1D24" stroke-width="7" stroke-linejoin="round" />
+        </g>
+      </g>
+
+      <!-- Outer Sticker Frame Thick Dark Ink Outline -->
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="none" stroke="#1A1D24" stroke-width="12" stroke-linejoin="round" stroke-linecap="round" />
+
+      <!-- ===============================================================
+           SCHEMING SETTLER HEAD (Devious Monopoly Grin!)
+           =============================================================== -->
+      <g class="mono-head">
+        <g transform="translate(82, 16) scale(0.84)">
+          <!-- Back hair tufts -->
+          <path d="M 122 214 L 110 236 L 126 238 L 122 254 L 146 244 Z" fill="#633F26" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+          <path d="M 278 214 L 290 236 L 274 238 L 278 254 L 254 244 Z" fill="#633F26" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+          <!-- Ears -->
+          <path d="M 134 176 C 118 172, 114 196, 122 212 C 126 220, 136 222, 142 216 Z" fill="#F2AF82" stroke="#1A1D24" stroke-width="8" stroke-linejoin="round" />
+          <path d="M 266 176 C 282 172, 286 196, 278 212 C 274 220, 264 222, 258 216 Z" fill="#F2AF82" stroke="#1A1D24" stroke-width="8" stroke-linejoin="round" />
+          <!-- Face Shape -->
+          <path d="M 134 134 Q 200 94 266 134 L 262 214 C 258 244, 240 264, 220 272 C 208 276, 192 276, 180 272 C 160 264, 142 244, 138 214 Z" fill="#F6B88C" />
+          <path d="M 146 234 C 158 258, 178 270, 200 272 C 222 270, 242 258, 254 234 C 240 256, 222 264, 200 264 C 178 264, 160 256, 146 234 Z" fill="#DC9368" />
+          <ellipse cx="154" cy="204" rx="16" ry="9" fill="#ED7968" opacity="0.48" />
+          <ellipse cx="246" cy="204" rx="16" ry="9" fill="#ED7968" opacity="0.48" />
+          <path d="M 134 134 Q 200 94 266 134 L 262 214 C 258 244, 240 264, 220 272 C 208 276, 192 276, 180 272 C 160 264, 142 244, 138 214 Z" fill="none" stroke="#1A1D24" stroke-width="9" stroke-linejoin="round" />
+          <!-- Spiky Brown Settler Hair -->
+          <path d="M 122 178 L 106 168 L 122 146 L 108 132 L 130 110 C 134 96, 146 82, 160 76 L 154 66 C 176 66, 192 60, 214 60 L 222 52 C 236 62, 246 72, 256 80 C 274 92, 282 114, 280 134 L 292 144 L 278 156 L 290 172 L 274 182 L 264 150 L 254 132 L 246 148 L 238 118 L 214 134 L 216 112 L 178 136 L 180 114 L 146 146 L 144 126 L 130 156 Z" fill="#875A39" stroke="#1A1D24" stroke-width="9" stroke-linejoin="round" />
+          <path d="M 152 94 C 170 76, 206 68, 234 78 C 212 80, 184 86, 152 94 Z" fill="#AA7852" />
+
+          <!-- Sly Narrowed Scheming Eyes (Glancing Left Toward the Magnet!) -->
+          <path d="M 148 172 L 186 177 C 185 188, 174 193, 161 191 C 151 189, 147 181, 148 172 Z" fill="#FFFFFF" stroke="#1A1D24" stroke-width="6" stroke-linejoin="round" />
+          <path d="M 212 177 L 250 170 C 252 179, 248 188, 237 190 C 225 192, 214 187, 212 177 Z" fill="#FFFFFF" stroke="#1A1D24" stroke-width="6" stroke-linejoin="round" />
+          <circle cx="160" cy="181" r="6" fill="#1A1D24" />
+          <circle cx="158" cy="179" r="2" fill="#FFFFFF" />
+          <circle cx="224" cy="181" r="6" fill="#1A1D24" />
+          <circle cx="222" cy="179" r="2" fill="#FFFFFF" />
+          <!-- Sharp V-Angled Evil-Genius Eyebrows -->
+          <path d="M 142 158 Q 166 154 190 168" fill="none" stroke="#1A1D24" stroke-width="10" stroke-linecap="round" />
+          <path d="M 208 168 Q 230 150 254 152" fill="none" stroke="#1A1D24" stroke-width="10" stroke-linecap="round" />
+
+          <!-- Cute Rounded Nose -->
+          <path d="M 186 200 C 188 211, 208 211, 210 200" fill="#EB8F73" stroke="#1A1D24" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" />
+
+          <!-- Huge Wicked Toothy Monopoly Grin! -->
+          <path d="M 160 226 Q 200 238 242 218 C 238 248, 206 260, 174 248 C 166 244, 162 236, 160 226 Z" fill="#FFFFFF" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+          <path d="M 170 238 Q 202 246 234 231" fill="none" stroke="#DCE2EB" stroke-width="3.5" stroke-linecap="round" />
+          <path d="M 192 258 Q 202 260 212 256" fill="none" stroke="#C97D52" stroke-width="4.5" stroke-linecap="round" />
+        </g>
+      </g>
+
+      <!-- ===============================================================
+           FLOATING HORSESHOE MAGNET (Hovering freely in mid-air pulling cards!)
+           =============================================================== -->
+      <g class="mono-magnet">
+        <!-- Golden Magnetic Pulse Waves with generous breathing room from both poles! -->
+        <g class="mono-waves">
+          <path d="M 138 200 Q 160 204 170 224" fill="none" stroke="#FFE047" stroke-width="5.5" stroke-linecap="round" />
+          <path d="M 146 186 Q 174 192 184 216" fill="none" stroke="#FFE047" stroke-width="4.5" stroke-linecap="round" opacity="0.85" />
+          <path d="M 64 276 Q 66 298 84 308" fill="none" stroke="#FFE047" stroke-width="5.5" stroke-linecap="round" />
+          <path d="M 52 282 Q 56 310 78 322" fill="none" stroke="#FFE047" stroke-width="4.5" stroke-linecap="round" opacity="0.85" />
+        </g>
+
+        <!-- Mathematically Perfect Semicircle Horseshoe Magnet -->
+        <g transform="translate(124, 266) rotate(-38)">
+          <path d="M -38 -26 L -38 8 A 38 38 0 0 0 38 8 L 38 -26 L 16 -26 L 16 8 A 16 16 0 0 1 -16 8 L -16 -26 Z" fill="#E53935" />
+          <path d="M -38 8 A 38 38 0 0 0 38 8 L 29 8 A 29 29 0 0 1 -29 8 Z" fill="#B71C1C" />
+          <path d="M 24 -20 L 24 8 A 24 24 0 0 1 6 31" fill="none" stroke="#FF746B" stroke-width="4" stroke-linecap="round" />
+          <path d="M -38 -26 L -38 8 A 38 38 0 0 0 38 8 L 38 -26 L 16 -26 L 16 8 A 16 16 0 0 1 -16 8 L -16 -26 Z" fill="none" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+          <rect x="-38" y="-46" width="22" height="20" rx="3" fill="#DDE6F0" stroke="#1A1D24" stroke-width="7" stroke-linejoin="round" />
+          <rect x="-25" y="-43" width="7" height="14" fill="#A8B6C8" />
+          <rect x="16" y="-46" width="22" height="20" rx="3" fill="#DDE6F0" stroke="#1A1D24" stroke-width="7" stroke-linejoin="round" />
+          <rect x="29" y="-43" width="7" height="14" fill="#A8B6C8" />
+        </g>
+      </g>
+
+      <!-- ===============================================================
+           4 FLYING HEXHAVEN RESOURCE CARDS (Pulled straight to the magnet!)
+           =============================================================== -->
+      <!-- Card 1: Brick / Clay (Top, breaking top border!) -->
+      <g class="mono-card-brick">
+        <g transform="translate(122, 92) rotate(14)">
+          <rect x="-24" y="-31" width="48" height="62" rx="7" fill="#F6EFE0" stroke="#1A1D24" stroke-width="6.5" />
+          <rect x="-18" y="-25" width="36" height="50" rx="4" fill="#C7472F" />
+          <!-- 3 Bricks Icon -->
+          <rect x="-7" y="-10" width="14" height="9" rx="1.5" fill="#E36950" stroke="#1A1D24" stroke-width="3" />
+          <rect x="-14" y="-1" width="14" height="9" rx="1.5" fill="#E36950" stroke="#1A1D24" stroke-width="3" />
+          <rect x="0" y="-1" width="14" height="9" rx="1.5" fill="#E36950" stroke="#1A1D24" stroke-width="3" />
+        </g>
+      </g>
+
+      <!-- Card 2: Wood (Upper-Left, breaking left border!) -->
+      <g class="mono-card-wood">
+        <g transform="translate(68, 138) rotate(-28)">
+          <rect x="-24" y="-31" width="48" height="62" rx="7" fill="#F6EFE0" stroke="#1A1D24" stroke-width="6.5" />
+          <rect x="-18" y="-25" width="36" height="50" rx="4" fill="#5A9A49" />
+          <!-- Pine Tree Icon -->
+          <polygon points="0,-16 -12,0 -5,0 -13,12 13,12 5,0 12,0" fill="#2E6B28" stroke="#1A1D24" stroke-width="3" stroke-linejoin="round" />
+          <rect x="-3" y="12" width="6" height="7" fill="#6D4526" stroke="#1A1D24" stroke-width="2.5" />
+        </g>
+      </g>
+
+      <!-- Card 3: Wheat (Mid-Left, closest to magnet!) -->
+      <g class="mono-card-wheat">
+        <g transform="translate(110, 166) rotate(-14)">
+          <rect x="-24" y="-31" width="48" height="62" rx="7" fill="#F6EFE0" stroke="#1A1D24" stroke-width="6.5" />
+          <rect x="-18" y="-25" width="36" height="50" rx="4" fill="#E8B838" />
+          <!-- Simple Wheat Stalk Icon -->
+          <line x1="0" y1="18" x2="0" y2="-15" stroke="#7A4F0B" stroke-width="3.5" stroke-linecap="round" />
+          <ellipse cx="-6" cy="-6" rx="4" ry="7" transform="rotate(-35 -6 -6)" fill="#FFF099" stroke="#7A4F0B" stroke-width="2.5" />
+          <ellipse cx="6" cy="-6" rx="4" ry="7" transform="rotate(35 6 -6)" fill="#FFF099" stroke="#7A4F0B" stroke-width="2.5" />
+          <ellipse cx="-6" cy="4" rx="4" ry="7" transform="rotate(-35 -6 4)" fill="#FFF099" stroke="#7A4F0B" stroke-width="2.5" />
+          <ellipse cx="6" cy="4" rx="4" ry="7" transform="rotate(35 6 4)" fill="#FFF099" stroke="#7A4F0B" stroke-width="2.5" />
+        </g>
+      </g>
+
+      <!-- Card 4: Ore (Lower-Left, breaking left border!) -->
+      <g class="mono-card-ore">
+        <g transform="translate(64, 212) rotate(28)">
+          <rect x="-24" y="-31" width="48" height="62" rx="7" fill="#F6EFE0" stroke="#1A1D24" stroke-width="6.5" />
+          <rect x="-18" y="-25" width="36" height="50" rx="4" fill="#8B939E" />
+          <!-- Faceted Ore Rock Icon -->
+          <polygon points="-12,8 -9,-9 4,-13 13,-2 9,12 -4,14" fill="#636B75" stroke="#1A1D24" stroke-width="3" stroke-linejoin="round" />
+          <polygon points="-9,-9 4,-13 2,0 -10,2" fill="#B6BFC9" />
+        </g>
+      </g>
+
+    </g>
+  </g>
+</svg>

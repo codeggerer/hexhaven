@@ -1,0 +1,203 @@
+<svg class="hexhaven-emote-svg show-white-rim" viewBox="0 0 400 408" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Hexhaven Schnarchendes Schaf Emote mit Wecker und Zzz">
+  <style>
+    .hexhaven-emote-svg { overflow: visible; --speed: 1; }
+    .emote-pop { transform-origin: 200px 210px; animation: cr-pop-in calc(0.62s / var(--speed)) cubic-bezier(0.22, 1.35, 0.36, 1) both; }
+    .emote-float { transform-origin: 200px 210px; animation: cr-idle-float calc(2.6s / var(--speed)) ease-in-out infinite; }
+    .sunburst-spin { transform-origin: 200px 205px; animation: cr-sunburst calc(18s / var(--speed)) linear infinite; }
+    .sleep-body { transform-origin: 200px 330px; animation: cr-sleep-breathe-body calc(2.2s / var(--speed)) ease-in-out infinite; }
+    .sleep-head { transform-origin: 200px 262px; animation: cr-sleep-breathe-head calc(2.2s / var(--speed)) ease-in-out infinite; }
+    .snore-mouth { transform-origin: 200px 234px; animation: cr-snore-mouth calc(2.2s / var(--speed)) ease-in-out infinite; }
+    .alarm-clock { transform-origin: 96px 116px; animation: cr-alarm-ring calc(0.24s / var(--speed)) ease-in-out infinite; }
+    .alarm-waves { transform-origin: 96px 102px; animation: cr-alarm-waves calc(0.48s / var(--speed)) ease-out infinite; }
+    .zzz-1 { transform-origin: 266px 138px; animation: cr-zzz-float calc(1.5s / var(--speed)) ease-out infinite; }
+    .zzz-2 { transform-origin: 294px 104px; animation: cr-zzz-float calc(1.5s / var(--speed)) calc(0.35s / var(--speed)) ease-out infinite; }
+    .zzz-3 { transform-origin: 326px 72px; animation: cr-zzz-float calc(1.5s / var(--speed)) calc(0.7s / var(--speed)) ease-out infinite; }
+    .white-rim { opacity: 1; }
+
+    @keyframes cr-pop-in {
+      0%   { transform: scale(0.15) rotate(-14deg); opacity: 0; }
+      45%  { transform: scale(1.1, 0.94) rotate(3.5deg); opacity: 1; }
+      70%  { transform: scale(0.95, 1.04) rotate(-1.8deg); }
+      88%  { transform: scale(1.02, 0.99) rotate(0.6deg); }
+      100% { transform: scale(1) rotate(0deg); opacity: 1; }
+    }
+    @keyframes cr-idle-float {
+      0%, 100% { transform: translateY(0px); }
+      50%      { transform: translateY(-2.5px); }
+    }
+    @keyframes cr-sunburst {
+      from { transform: rotate(0deg); }
+      to   { transform: rotate(360deg); }
+    }
+    @keyframes cr-sleep-breathe-body {
+      0%, 100% { transform: scale(1, 1); }
+      48%      { transform: scale(1.03, 1.035); }
+    }
+    @keyframes cr-sleep-breathe-head {
+      0%, 100% { transform: translateY(0px) rotate(-1.5deg); }
+      48%      { transform: translateY(-4px) rotate(1.8deg); }
+    }
+    @keyframes cr-snore-mouth {
+      0%, 100% { transform: scale(0.82, 0.72); }
+      48%      { transform: scale(1.06, 1.06); }
+    }
+    @keyframes cr-alarm-ring {
+      0%, 100% { transform: rotate(-7deg) translateY(0px); }
+      50%      { transform: rotate(7deg) translateY(-3px); }
+    }
+    @keyframes cr-alarm-waves {
+      0%       { transform: scale(0.88); opacity: 0.95; }
+      100%     { transform: scale(1.16); opacity: 0; }
+    }
+    @keyframes cr-zzz-float {
+      0%       { transform: translate(-6px, 12px) scale(0.55) rotate(-8deg); opacity: 0; }
+      25%      { opacity: 1; }
+      80%      { opacity: 0.9; }
+      100%     { transform: translate(12px, -20px) scale(1.12) rotate(8deg); opacity: 0; }
+    }
+  </style>
+  <defs>
+    <clipPath id="bubbleClip-sleep">
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" />
+    </clipPath>
+  </defs>
+
+  <g class="emote-pop">
+    <g class="emote-float">
+
+      <!-- Optional crisp white sticker outer rim -->
+      <path class="white-rim" d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="26" stroke-linejoin="round" stroke-linecap="round" />
+
+      <!-- Sticker Base Fill -->
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="#26385E" />
+
+      <!-- CLIPPED INSIDE FRAME: Deep Midnight-Blue Sunburst + Fluffy Wool Body -->
+      <g clip-path="url(#bubbleClip-sleep)">
+        <g class="sunburst-spin">
+          <circle cx="200" cy="205" r="300" fill="#26385E" />
+          <polygon points="200,205 120,-105 218,-105" fill="#3D5587" />
+          <polygon points="200,205 302,-85 390,-25" fill="#182542" />
+          <polygon points="200,205 456,51 498,139" fill="#455F94" />
+          <polygon points="200,205 498,231 462,321" fill="#182542" />
+          <polygon points="200,205 404,413 322,471" fill="#3D5587" />
+          <polygon points="200,205 226,493 128,489" fill="#182542" />
+          <polygon points="200,205 30,457 -48,391" fill="#455F94" />
+          <polygon points="200,205 -96,297 -118,201" fill="#182542" />
+          <polygon points="200,205 -106,101 -58,11" fill="#3D5587" />
+          <polygon points="200,205 10,-63 86,-101" fill="#182542" />
+        </g>
+
+        <circle cx="200" cy="205" r="108" fill="#6A86BD" opacity="0.24" />
+
+        <!-- Fluffy Wool Shoulders (shifted slightly lower, breathing gently!) -->
+        <g class="sleep-body">
+          <g transform="translate(0, 14)">
+            <path
+              d="M 88 334 C 78 308, 86 286, 102 276 C 98 256, 114 238, 136 240 L 264 240 C 286 238, 302 256, 298 276 C 314 286, 322 308, 312 334 Z"
+              fill="#FBF3E0"
+              stroke="#1A1D24"
+              stroke-width="9"
+              stroke-linejoin="round"
+            />
+            <path
+              d="M 102 332 C 106 312, 126 306, 146 314 C 164 302, 188 304, 200 314 C 214 304, 238 302, 254 314 C 274 306, 294 312, 298 332 Z"
+              fill="#E5D7BC"
+            />
+          </g>
+        </g>
+      </g>
+
+      <!-- Outer Sticker Frame Thick Dark Ink Outline -->
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="none" stroke="#1A1D24" stroke-width="12" stroke-linejoin="round" stroke-linecap="round" />
+
+      <!-- ===============================================================
+           SLEEPING HEXHAVEN SHEEP HEAD (Shifted lower, clean without bubble!)
+           =============================================================== -->
+      <g class="sleep-head">
+        <g transform="translate(0, 16)">
+          <!-- Left & Right Relaxed Floppy Ears -->
+          <g>
+            <path d="M 126 168 C 102 168, 72 178, 68 192 C 66 206, 92 208, 122 198 Z" fill="#6D5E54" stroke="#1A1D24" stroke-width="8.5" stroke-linejoin="round" />
+            <path d="M 118 182 C 98 184, 82 190, 78 196 C 88 200, 106 198, 118 192 Z" fill="#473C35" />
+          </g>
+          <g>
+            <path d="M 274 168 C 298 168, 328 178, 332 192 C 334 206, 308 208, 278 198 Z" fill="#6D5E54" stroke="#1A1D24" stroke-width="8.5" stroke-linejoin="round" />
+            <path d="M 282 182 C 302 184, 318 190, 322 196 C 312 200, 294 198, 282 192 Z" fill="#473C35" />
+          </g>
+
+          <!-- Fluffy Wool Framing Sides of Head -->
+          <path d="M 124 148 C 108 164, 106 194, 114 218 C 110 242, 124 268, 152 276 L 248 276 C 276 268, 290 242, 286 218 C 294 194, 292 164, 276 148 Z" fill="#FBF3E0" stroke="#1A1D24" stroke-width="9" stroke-linejoin="round" />
+
+          <!-- Dark Charcoal-Brown Sheep Face -->
+          <path d="M 134 152 C 134 118, 266 118, 266 152 C 272 190, 264 238, 246 262 C 232 280, 168 280, 154 262 C 136 238, 128 190, 134 152 Z" fill="#6E5F55" stroke="#1A1D24" stroke-width="8.5" stroke-linejoin="round" />
+          <path d="M 140 162 C 154 142, 246 142, 260 162 C 254 134, 146 134, 140 162 Z" fill="#554840" />
+          <path d="M 152 254 C 170 274, 230 274, 248 254 C 234 278, 166 278, 152 254 Z" fill="#4F423B" />
+
+          <!-- Fluffy Cream Wool Crown on Top -->
+          <path d="M 118 156 C 102 142, 108 112, 130 106 C 128 84, 152 68, 174 74 C 186 52, 224 52, 234 76 C 258 70, 278 88, 274 110 C 294 118, 294 146, 276 158 C 266 164, 250 160, 242 150 C 228 158, 208 156, 200 146 C 192 156, 172 158, 158 150 C 148 160, 130 164, 118 156 Z" fill="#FBF3E0" stroke="#1A1D24" stroke-width="9" stroke-linejoin="round" />
+          <path d="M 122 148 C 134 156, 150 154, 160 144 C 174 152, 192 150, 200 140 C 208 150, 226 152, 240 144 C 250 154, 266 156, 274 146 C 272 158, 254 162, 242 152 C 228 160, 208 158, 200 148 C 192 158, 172 160, 158 152 C 146 162, 128 158, 122 148 Z" fill="#E4D5B8" />
+          <path d="M 142 98 C 146 84, 162 78, 176 80 M 184 72 C 194 60, 214 60, 224 72" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" />
+
+          <!-- Relaxed Eyebrows -->
+          <path d="M 156 168 Q 168 163 178 166" fill="none" stroke="#1A1D24" stroke-width="6.5" stroke-linecap="round" />
+          <path d="M 244 168 Q 232 163 222 166" fill="none" stroke="#1A1D24" stroke-width="6.5" stroke-linecap="round" />
+
+          <!-- Peacefully Closed Sleeping Eyes (U  U) -->
+          <path d="M 150 186 Q 166 200 182 186" fill="none" stroke="#1A1D24" stroke-width="7.5" stroke-linecap="round" />
+          <path d="M 218 186 Q 234 200 250 186" fill="none" stroke="#1A1D24" stroke-width="7.5" stroke-linecap="round" />
+
+          <!-- Cute Sheep Nose & Animated Open/Close Snoring "O" Mouth -->
+          <path d="M 188 206 Q 200 216 212 206" fill="none" stroke="#1A1D24" stroke-width="6" stroke-linecap="round" />
+          <line x1="200" y1="212" x2="200" y2="221" stroke="#1A1D24" stroke-width="5" stroke-linecap="round" />
+          <g class="snore-mouth">
+            <ellipse cx="200" cy="234" rx="15" ry="13" fill="#562228" stroke="#1A1D24" stroke-width="6.5" />
+            <ellipse cx="200" cy="240" rx="9" ry="5" fill="#EC747C" />
+          </g>
+        </g>
+      </g>
+
+      <!-- ===============================================================
+           RINGING RED TWIN-BELL ALARM CLOCK (Slightly larger!)
+           =============================================================== -->
+      <g class="alarm-clock">
+        <g transform="translate(-14, -12) scale(1.13)">
+          <g transform="rotate(-14 96 116)">
+            <path d="M 74 146 L 68 158 L 78 156 Z" fill="#9AAAB8" stroke="#1A1D24" stroke-width="5.5" stroke-linejoin="round" />
+            <path d="M 118 146 L 124 158 L 114 156 Z" fill="#9AAAB8" stroke="#1A1D24" stroke-width="5.5" stroke-linejoin="round" />
+            <path d="M 74 82 C 78 62, 114 62, 118 82" fill="none" stroke="#1A1D24" stroke-width="11" stroke-linecap="round" />
+            <path d="M 74 82 C 78 62, 114 62, 118 82" fill="none" stroke="#B6C4D1" stroke-width="5" stroke-linecap="round" />
+            <path d="M 58 94 C 54 78, 74 70, 86 80 Z" fill="#D93832" stroke="#1A1D24" stroke-width="6" stroke-linejoin="round" />
+            <path d="M 134 94 C 138 78, 118 70, 106 80 Z" fill="#D93832" stroke="#1A1D24" stroke-width="6" stroke-linejoin="round" />
+            <rect x="92" y="75" width="8" height="10" rx="2" fill="#B6C4D1" stroke="#1A1D24" stroke-width="4.5" />
+            <circle cx="96" cy="116" r="34" fill="#D93832" stroke="#1A1D24" stroke-width="7" />
+            <circle cx="96" cy="116" r="25" fill="#FAF2DC" stroke="#1A1D24" stroke-width="4.5" />
+            <path d="M 96 95 L 96 99 M 96 133 L 96 137 M 75 116 L 79 116 M 113 116 L 117 116" stroke="#1A1D24" stroke-width="3.5" stroke-linecap="round" />
+            <line x1="96" y1="116" x2="90" y2="104" stroke="#1A1D24" stroke-width="4.5" stroke-linecap="round" />
+            <line x1="96" y1="116" x2="109" y2="106" stroke="#1A1D24" stroke-width="4" stroke-linecap="round" />
+            <circle cx="96" cy="116" r="4" fill="#D93832" stroke="#1A1D24" stroke-width="2.5" />
+          </g>
+          <g class="alarm-waves" fill="none" stroke="#1A1D24" stroke-width="4" stroke-linecap="round">
+            <path d="M 44 96 Q 40 106 44 116" />
+            <path d="M 36 100 Q 33 107 36 114" />
+            <path d="M 134 62 Q 144 68 148 78" />
+            <path d="M 141 56 Q 150 62 154 71" />
+          </g>
+        </g>
+      </g>
+
+      <!-- ===============================================================
+           FLOATING CHUNKY "Z z Z" (Larger + paint-order="stroke" so yellow pops!)
+           =============================================================== -->
+      <g class="zzz-1">
+        <path d="M 254 126 L 278 126 L 278 133 L 265 148 L 278 148 L 278 155 L 254 155 L 254 148 L 267 133 L 254 133 Z" fill="#FFE066" stroke="#1A1D24" stroke-width="9" stroke-linejoin="round" paint-order="stroke" />
+      </g>
+      <g class="zzz-2">
+        <path d="M 278 88 L 308 88 L 308 97 L 291 116 L 308 116 L 308 125 L 278 125 L 278 116 L 295 97 L 278 97 Z" fill="#FFE066" stroke="#1A1D24" stroke-width="10.5" stroke-linejoin="round" paint-order="stroke" />
+      </g>
+      <g class="zzz-3">
+        <path d="M 306 50 L 344 50 L 344 61 L 323 85 L 344 85 L 344 96 L 306 96 L 306 85 L 327 61 L 306 61 Z" fill="#FFE066" stroke="#1A1D24" stroke-width="12" stroke-linejoin="round" paint-order="stroke" />
+      </g>
+
+    </g>
+  </g>
+</svg>

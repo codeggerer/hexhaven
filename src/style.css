@@ -5545,3 +5545,278 @@ summary:focus-visible,
   color: #fca5a5;
   margin-top: 2px;
 }
+
+/* ==========================================================================
+   IN-GAME EMOTES (Side-Bar Button, Centered 5x4 Picker & Player Popups)
+   ========================================================================== */
+
+.hud-self-vp {
+  position: relative;
+}
+
+.emote-dock-btn.is-open {
+  border-color: rgba(250, 204, 21, 0.72);
+  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.22);
+}
+
+.emote-dock-btn.is-cooldown {
+  opacity: 0.65;
+}
+
+.emote-picker-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 62;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  padding: 16px;
+}
+
+.emote-picker-overlay.hidden {
+  display: none;
+}
+
+.emote-picker-card {
+  pointer-events: auto;
+  width: min(470px, calc(100vw - 28px));
+  background: rgba(15, 23, 42, 0.92);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1.5px solid rgba(148, 163, 184, 0.28);
+  border-radius: 18px;
+  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.55);
+  padding: 12px 14px 14px;
+  animation: emote-picker-in 0.16s cubic-bezier(0.22, 1.25, 0.36, 1) both;
+}
+
+@keyframes emote-picker-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.emote-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.emote-picker-title {
+  font-size: 0.92rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: #f8fafc;
+}
+
+.emote-picker-hint {
+  margin-left: auto;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #94a3b8;
+  background: rgba(148, 163, 184, 0.14);
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.emote-picker-close {
+  appearance: none;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(30, 41, 59, 0.75);
+  color: #e2e8f0;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.emote-picker-close:hover {
+  background: rgba(51, 65, 85, 0.95);
+}
+
+.emote-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.emote-picker-tile {
+  appearance: none;
+  border: 1.5px solid rgba(148, 163, 184, 0.16);
+  background: rgba(30, 41, 59, 0.55);
+  border-radius: 12px;
+  padding: 4px;
+  aspect-ratio: 1 / 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+
+.emote-picker-tile:hover,
+.emote-picker-tile:focus-visible {
+  transform: scale(1.1);
+  border-color: rgba(250, 204, 21, 0.78);
+  background: rgba(51, 65, 85, 0.85);
+  outline: none;
+  z-index: 2;
+}
+
+.emote-picker-tile:active {
+  transform: scale(0.96);
+}
+
+.emote-picker-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  display: block;
+}
+
+/* Emote Popups Anchored Above Own SP (#hud-self-vp) and Below Opponent Names (.player-fan-badge) */
+.emote-pop-anchor {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 96px;
+  height: 96px;
+  pointer-events: none;
+  z-index: 65;
+  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.48));
+  transition: opacity 0.28s ease, transform 0.28s ease;
+}
+
+.emote-pop-anchor.is-above-self {
+  bottom: calc(100% - 4px);
+}
+
+.emote-pop-anchor.is-below-opp {
+  top: calc(100% - 3px);
+  width: 92px;
+  height: 92px;
+}
+
+.emote-pop-anchor.is-exiting {
+  opacity: 0;
+  transform: translateX(-50%) scale(0.75);
+}
+
+.emote-popup-svg,
+.emote-popup-img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+
+@media (max-width: 640px) {
+  .emote-picker-card {
+    padding: 10px;
+  }
+  .emote-picker-grid {
+    gap: 5px;
+  }
+  .emote-pop-anchor {
+    width: 78px;
+    height: 78px;
+  }
+  .emote-pop-anchor.is-below-opp {
+    width: 74px;
+    height: 74px;
+  }
+}
+
+/* One-Time "What's New: Emotes" Announcement Modal */
+.emote-promo-backdrop {
+  z-index: 95;
+  padding: 16px;
+}
+
+.emote-promo-card {
+  position: relative;
+  width: min(500px, calc(100vw - 28px));
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  background: rgba(15, 23, 42, 0.96);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1.5px solid rgba(250, 204, 21, 0.42);
+  border-radius: 20px;
+  box-shadow: 0 28px 64px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.06) inset;
+  padding: 16px 18px 18px;
+  animation: emote-picker-in 0.22s cubic-bezier(0.22, 1.25, 0.36, 1) both;
+}
+
+.emote-promo-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 28px;
+  height: 28px;
+  font-size: 1.1rem;
+}
+
+.emote-promo-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 0 28px;
+  margin-bottom: 20px;
+}
+
+.emote-promo-badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #1e1b0a;
+  background: linear-gradient(135deg, #fde047, #f59e0b);
+  box-shadow: 0 4px 12px rgba(245, 158, 11, 0.35);
+}
+
+.emote-promo-title {
+  margin: 0;
+  font-size: 1.28rem;
+  font-weight: 800;
+  color: #f8fafc;
+  letter-spacing: -0.01em;
+}
+
+.emote-promo-grid {
+  gap: 8px;
+}
+
+.emote-promo-tile {
+  padding: 5px;
+}
+
+@media (max-width: 640px) {
+  .emote-promo-card {
+    padding: 16px 14px 16px;
+  }
+  .emote-promo-title {
+    font-size: 1.2rem;
+  }
+  .emote-promo-grid {
+    gap: 6px;
+  }
+}

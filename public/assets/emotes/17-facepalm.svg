@@ -1,0 +1,205 @@
+<svg class="hexhaven-emote-svg show-white-rim" viewBox="0 0 400 408" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Hexhaven Facepalm Emote mit verzweifeltem Siedler und Hand vor der Stirn">
+  <style>
+    .hexhaven-emote-svg { overflow: visible; --speed: 1; }
+    .emote-pop { transform-origin: 200px 210px; animation: cr-pop-in calc(0.62s / var(--speed)) cubic-bezier(0.22, 1.35, 0.36, 1) both; }
+    .emote-float { transform-origin: 200px 210px; animation: cr-idle-float calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .sunburst-spin { transform-origin: 200px 205px; animation: cr-sunburst calc(16s / var(--speed)) linear infinite; }
+    .fp-body { transform-origin: 214px 330px; animation: cr-fp-body calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .fp-head { transform-origin: 214px 248px; animation: cr-fp-head calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .fp-shoulder { transform-origin: 152px 274px; animation: cr-fp-shoulder calc(2.4s / var(--speed)) cubic-bezier(0.22, 1.18, 0.36, 1) infinite; }
+    .fp-forearm { transform-origin: 116px 302px; animation: cr-fp-forearm calc(2.4s / var(--speed)) cubic-bezier(0.22, 1.18, 0.36, 1) infinite; }
+    .fp-slap-fx { transform-origin: 132px 144px; animation: cr-fp-slap-fx calc(2.4s / var(--speed)) ease-out infinite; }
+    .white-rim { opacity: 1; }
+
+    @keyframes cr-pop-in {
+      0%   { transform: scale(0.15) rotate(-14deg); opacity: 0; }
+      45%  { transform: scale(1.1, 0.94) rotate(3.5deg); opacity: 1; }
+      70%  { transform: scale(0.95, 1.04) rotate(-1.8deg); }
+      88%  { transform: scale(1.02, 0.99) rotate(0.6deg); }
+      100% { transform: scale(1) rotate(0deg); opacity: 1; }
+    }
+    @keyframes cr-idle-float {
+      0%, 100% { transform: translateY(0px); }
+      50%      { transform: translateY(-2.5px); }
+    }
+    @keyframes cr-sunburst {
+      from { transform: rotate(0deg); }
+      to   { transform: rotate(360deg); }
+    }
+    @keyframes cr-fp-body {
+      0%       { transform: translateY(0px) rotate(0deg); }
+      14%      { transform: translateY(-2.5px) rotate(-0.8deg); }
+      27%      { transform: translateY(-1px) rotate(0.6deg); }
+      36%      { transform: translateY(2px) rotate(1deg); }
+      58%, 100%{ transform: translateY(3.5px) rotate(-1deg); }
+    }
+    /* Brief incredulous breath/anticipation, then recoil on forehead slap and slow head shake */
+    @keyframes cr-fp-head {
+      0%       { transform: translate(0px, 0px) rotate(0deg); }
+      13%      { transform: translate(-1px, -2px) rotate(-2deg); }
+      26%      { transform: translate(1px, -1px) rotate(1.5deg); }
+      34%      { transform: translate(5px, -1px) rotate(4deg); }
+      48%      { transform: translate(-3px, 2px) rotate(-3.5deg); }
+      62%      { transform: translate(2.5px, 3px) rotate(2.2deg); }
+      76%      { transform: translate(-2px, 3.5px) rotate(-2deg); }
+      88%, 100%{ transform: translate(0px, 3.5px) rotate(-1.2deg); }
+    }
+    /* Natural tucked-elbow 2-joint facepalm: elbow stays visible inside frame, zero purple gap! */
+    @keyframes cr-fp-shoulder {
+      0%       { transform: rotate(5deg); }
+      16%      { transform: rotate(8deg); }
+      23%      { transform: rotate(7deg); }
+      33%      { transform: rotate(-1.5deg); }
+      42%      { transform: rotate(0deg); }
+      58%, 100%{ transform: translateY(3px) rotate(0.5deg); }
+    }
+    @keyframes cr-fp-forearm {
+      0%       { transform: rotate(-18deg); }
+      16%      { transform: rotate(-23deg); }
+      23%      { transform: rotate(-21deg); }
+      33%      { transform: rotate(2deg); }
+      42%      { transform: rotate(0deg); }
+      58%, 100%{ transform: rotate(-0.5deg); }
+    }
+    /* Clean #05-style twin comic curved arcs pulsing outward on forehead slap */
+    @keyframes cr-fp-slap-fx {
+      0%, 30%  { transform: translate(8px, 6px) scale(0.7); opacity: 0; }
+      36%      { transform: translate(0px, 0px) scale(1); opacity: 1; }
+      52%, 100%{ transform: translate(-12px, -8px) scale(1.14); opacity: 0; }
+    }
+  </style>
+  <defs>
+    <clipPath id="bubbleClip-fp">
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" />
+    </clipPath>
+  </defs>
+
+  <g class="emote-pop">
+    <g class="emote-float">
+
+      <!-- Optional crisp white sticker outer rim -->
+      <path class="white-rim" d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="26" stroke-linejoin="round" stroke-linecap="round" />
+
+      <!-- Sticker Base Fill -->
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="#5D5AC4" />
+
+      <!-- CLIPPED INSIDE FRAME: Indigo Sunburst + Settler Torso -->
+      <g clip-path="url(#bubbleClip-fp)">
+        <g class="sunburst-spin">
+          <circle cx="200" cy="205" r="300" fill="#5D5AC4" />
+          <polygon points="200,205 120,-105 218,-105" fill="#8784EB" />
+          <polygon points="200,205 302,-85 390,-25" fill="#3D3B96" />
+          <polygon points="200,205 456,51 498,139" fill="#9290F2" />
+          <polygon points="200,205 498,231 462,321" fill="#3D3B96" />
+          <polygon points="200,205 404,413 322,471" fill="#8784EB" />
+          <polygon points="200,205 226,493 128,489" fill="#3D3B96" />
+          <polygon points="200,205 30,457 -48,391" fill="#9290F2" />
+          <polygon points="200,205 -96,297 -118,201" fill="#3D3B96" />
+          <polygon points="200,205 -106,101 -58,11" fill="#8784EB" />
+          <polygon points="200,205 10,-63 86,-101" fill="#3D3B96" />
+        </g>
+        <circle cx="200" cy="205" r="112" fill="#C4C2FF" opacity="0.24" />
+
+        <!-- Settler Torso + Right Relaxed Arm (Left Arm Animates Smoothly as One Piece Below) -->
+        <g class="fp-body">
+          <!-- Right Arm Relaxed Downward -->
+          <path d="M 278 264 C 300 274, 314 300, 320 338 L 272 338 Z" fill="#E3D2B0" stroke="#1A1D24" stroke-width="8" stroke-linejoin="round" />
+          <path d="M 296 292 C 304 306, 310 322, 314 336 L 292 336 Z" fill="#C4B08A" />
+          <!-- Olive-Green / Khaki Vest -->
+          <path d="M 150 338 L 146 266 C 170 248, 258 248, 282 266 L 278 338 Z" fill="#6E7A42" />
+          <path d="M 240 258 C 260 264, 272 284, 274 336 L 246 336 C 246 298, 244 274, 240 258 Z" fill="#515C2E" />
+          <path d="M 150 338 L 146 266 C 170 248, 258 248, 282 266 L 278 338 Z" fill="none" stroke="#1A1D24" stroke-width="8.5" stroke-linejoin="round" />
+          <!-- Neck & Unified Seamless Y-Shaped Cream V-Collar -->
+          <path d="M 184 244 L 246 244 L 248 278 L 214 302 L 182 278 Z" fill="#F2AF82" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+          <path d="M 188 246 L 242 246 L 238 268 Q 214 278 192 268 Z" fill="#D48960" />
+          <path d="M 170 256 L 186 254 C 190 276, 200 288, 214 298 C 228 288, 238 276, 242 254 L 258 256 C 250 284, 236 302, 220 312 L 220 338 L 208 338 L 208 312 C 192 302, 178 284, 170 256 Z" fill="#E6D6B5" stroke="#1A1D24" stroke-width="7" stroke-linejoin="round" />
+        </g>
+      </g>
+
+      <!-- Outer Sticker Frame Thick Dark Ink Outline -->
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="none" stroke="#1A1D24" stroke-width="12" stroke-linejoin="round" stroke-linecap="round" />
+
+      <!-- ===============================================================
+           EXASPERATED SETTLER HEAD (Wincing Eye & Grimacing Mouth!)
+           =============================================================== -->
+      <g class="fp-head">
+        <g transform="translate(34, 18) scale(0.90)">
+          <!-- Back hair tufts -->
+          <path d="M 122 214 L 110 236 L 126 238 L 122 254 L 146 244 Z" fill="#633F26" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+          <path d="M 278 214 L 290 236 L 274 238 L 278 254 L 254 244 Z" fill="#633F26" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+          <!-- Ears -->
+          <path d="M 134 176 C 118 172, 114 196, 122 212 C 126 220, 136 222, 142 216 Z" fill="#F2AF82" stroke="#1A1D24" stroke-width="8" stroke-linejoin="round" />
+          <path d="M 266 176 C 282 172, 286 196, 278 212 C 274 220, 264 222, 258 216 Z" fill="#F2AF82" stroke="#1A1D24" stroke-width="8" stroke-linejoin="round" />
+          <!-- Face Shape -->
+          <path d="M 134 134 Q 200 94 266 134 L 262 214 C 258 244, 240 264, 220 272 C 208 276, 192 276, 180 272 C 160 264, 142 244, 138 214 Z" fill="#F6B88C" />
+          <path d="M 146 234 C 158 258, 178 270, 200 272 C 222 270, 242 258, 254 234 C 240 256, 222 264, 200 264 C 178 264, 160 256, 146 234 Z" fill="#DC9368" />
+          <ellipse cx="240" cy="202" rx="18" ry="10" fill="#ED7968" opacity="0.5" />
+          <path d="M 134 134 Q 200 94 266 134 L 262 214 C 258 244, 240 264, 220 272 C 208 276, 192 276, 180 272 C 160 264, 142 244, 138 214 Z" fill="none" stroke="#1A1D24" stroke-width="9" stroke-linejoin="round" />
+          <!-- Spiky Brown Settler Hair -->
+          <path d="M 122 178 L 106 168 L 122 146 L 108 132 L 130 110 C 134 96, 146 82, 160 76 L 154 66 C 176 66, 192 60, 214 60 L 222 52 C 236 62, 246 72, 256 80 C 274 92, 282 114, 280 134 L 292 144 L 278 156 L 290 172 L 274 182 L 264 150 L 254 132 L 246 148 L 238 118 L 214 134 L 216 112 L 178 136 L 180 114 L 146 146 L 144 126 L 130 156 Z" fill="#875A39" stroke="#1A1D24" stroke-width="9" stroke-linejoin="round" />
+          <path d="M 152 94 C 170 76, 206 68, 234 78 C 212 80, 184 86, 152 94 Z" fill="#AA7852" />
+
+          <!-- Tightly Squeezed Shut Wincing Eyes (Left eye mostly covered by palm once slapped!) -->
+          <path d="M 152 182 Q 168 172 186 180" fill="none" stroke="#1A1D24" stroke-width="7.5" stroke-linecap="round" />
+          <path d="M 212 180 Q 228 171 246 180" fill="none" stroke="#1A1D24" stroke-width="7.5" stroke-linecap="round" />
+          <!-- Furrowed Exasperated Eyebrows -->
+          <path d="M 148 162 Q 168 154 188 166" fill="none" stroke="#1A1D24" stroke-width="9.5" stroke-linecap="round" />
+          <path d="M 208 166 Q 228 150 250 158" fill="none" stroke="#1A1D24" stroke-width="9.5" stroke-linecap="round" />
+
+          <!-- Cute Rounded Nose -->
+          <path d="M 186 202 C 188 212, 208 212, 210 202" fill="#EB8F73" stroke="#1A1D24" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" />
+
+          <!-- Grimacing Clenched-Teeth Wincing Mouth -->
+          <path d="M 168 232 Q 198 228 222 222 C 232 220, 236 234, 226 238 Q 198 242 172 244 C 164 244, 162 234, 168 232 Z" fill="#FFFFFF" stroke="#1A1D24" stroke-width="7" stroke-linejoin="round" />
+          <path d="M 172 238 Q 198 235 224 230" fill="none" stroke="#C5CFD9" stroke-width="3" stroke-linecap="round" />
+          <path d="M 186 252 Q 198 254 210 250" fill="none" stroke="#C97D52" stroke-width="4.5" stroke-linecap="round" />
+        </g>
+      </g>
+
+      <!-- ===============================================================
+           2-JOINT NATURAL ARM RIG (Elbow stays cleanly inside frame, zero gap!)
+           =============================================================== -->
+      <g clip-path="url(#bubbleClip-fp)">
+        <g class="fp-shoulder">
+          <!-- Upper Arm Sleeve Anchored Cleanly Along Left Vest Edge (148, 274) -> Elbow (116, 302) -->
+          <path d="M 148 266 C 132 272, 116 284, 108 298 C 102 310, 114 322, 130 318 L 150 304 Z" fill="#E3D2B0" />
+          <path d="M 110 306 C 114 318, 124 320, 138 314 L 149 304 L 148 294 L 122 304 Z" fill="#C4B08A" />
+          <path d="M 148 266 C 132 272, 116 284, 108 298 C 102 310, 114 322, 130 318 L 150 304 Z" fill="none" stroke="#1A1D24" stroke-width="8" stroke-linejoin="round" />
+
+          <!-- Nested Forearm + Hand On Very Top (Nothing Covers Forearm!) -->
+          <g class="fp-forearm">
+            <!-- Open Facepalm Hand Drawn Behind Sleeve Cuff -->
+            <path
+              d="M 150 226 C 144 208, 142 188, 146 168 C 148 158, 159 158, 159 168 L 160 178 L 164 146 C 166 134, 180 136, 178 148 L 175 176 L 186 146 C 190 136, 202 142, 198 154 L 188 182 L 201 162 C 207 154, 218 162, 211 172 L 196 196 L 206 184 C 214 178, 222 188, 214 196 L 186 220 C 178 228, 162 234, 150 226 Z"
+              fill="#F6B88C"
+            />
+            <path d="M 154 224 C 166 230, 178 226, 188 216 L 206 198 L 196 198 L 178 214 C 170 220, 160 222, 154 224 Z" fill="#DC9468" />
+            <path
+              d="M 150 226 C 144 208, 142 188, 146 168 C 148 158, 159 158, 159 168 L 160 178 L 164 146 C 166 134, 180 136, 178 148 L 175 176 L 186 146 C 190 136, 202 142, 198 154 L 188 182 L 201 162 C 207 154, 218 162, 211 172 L 196 196 L 206 184 C 214 178, 222 188, 214 196 L 186 220 C 178 228, 162 234, 150 226 Z"
+              fill="none"
+              stroke="#1A1D24"
+              stroke-width="7"
+              stroke-linejoin="round"
+            />
+            <!-- Forearm Sleeve With Rounded Elbow Cap Seamless Over Upper Arm -->
+            <path d="M 104 298 C 100 314, 118 322, 132 310 C 146 284, 156 258, 166 230 L 138 220 C 122 246, 110 272, 104 298 Z" fill="#E3D2B0" />
+            <path d="M 116 312 C 124 316, 132 310, 138 298 C 148 276, 156 254, 162 234 L 150 230 C 142 254, 132 280, 122 302 Z" fill="#C4B08A" />
+            <path d="M 104 298 C 100 314, 118 322, 132 310 C 146 284, 156 258, 166 230 L 138 220 C 122 246, 110 272, 104 298 Z" fill="none" stroke="#1A1D24" stroke-width="8" stroke-linejoin="round" />
+          </g>
+        </g>
+      </g>
+
+      <!-- Crisp Bottom Frame Rim Re-Stroked On Top So Nothing Ever Covers Bottom Border -->
+      <path d="M 46 290 Q 46 330 86 330 L 314 330 Q 354 330 354 290" fill="none" stroke="#1A1D24" stroke-width="12" stroke-linejoin="round" stroke-linecap="round" />
+
+      <!-- ===============================================================
+           CLEAN #05-STYLE TWIN COMIC MOTION ARCS (No spiderweb lines!)
+           =============================================================== -->
+      <g class="fp-slap-fx" fill="none" stroke="#1A1D24" stroke-width="5" stroke-linecap="round">
+        <path d="M 118 164 Q 118 140 138 128" />
+        <path d="M 106 158 Q 108 134 128 120" />
+      </g>
+
+    </g>
+  </g>
+</svg>

@@ -754,6 +754,7 @@ export class CardStage {
       const badgeEl = document.createElement('button');
       badgeEl.type = 'button';
       badgeEl.className = 'player-fan-badge';
+      badgeEl.dataset.playerId = pid;
       badgeEl.style.setProperty('--player-hex', dispHex);
       badgeEl.style.setProperty('--wcag-ink', ink);
       badgeEl.innerHTML = `
@@ -4424,6 +4425,12 @@ export class CardStage {
     );
     const zoomScale = THREE.MathUtils.clamp(stud4Px / 49, 0.4, 1.42);
 
+    const topRightBar = document.querySelector('.hud-top-right .utility-controls');
+    const topRightRect =
+      this.keepBadgesOnScreen && topRightBar && !topRightBar.classList.contains('hidden')
+        ? topRightBar.getBoundingClientRect()
+        : null;
+
     for (const [pid, badge] of this.stationBadges.entries()) {
       const st = this.opponentStations.get(pid);
       if (!st) continue;
@@ -4436,15 +4443,25 @@ export class CardStage {
       const rawX = (this._v3.x * 0.5 + 0.5) * vw;
       const rawY = (-this._v3.y * 0.5 + 0.5) * vh;
       badge.el.style.setProperty('--pfb-zoom-scale', zoomScale.toFixed(3));
-      const rectW = badge.el.getBoundingClientRect().width;
+      const rect = badge.el.getBoundingClientRect();
+      const rectW = rect.width;
+      const rectH = rect.height;
       const halfW = (rectW > 0 ? rectW : (badge.el.offsetWidth || 150) * zoomScale) * 0.5 + 10;
+      const badgeH = rectH > 0 ? rectH : (badge.el.offsetHeight || 34) * zoomScale;
       let sx = rawX;
       let sy = rawY;
       if (this.keepBadgesOnScreen) {
         sx = Math.max(halfW, Math.min(vw - halfW, rawX));
         sy = Math.max(46, Math.min(vh - 180, rawY));
+        // Avoid top-left dice bowl
         if (sx - halfW < 205 && sy < 195) {
           sx = Math.max(sx, 205 + halfW);
+        }
+        // Avoid top-right utility bar (Quit Game / Camera / Overview / Settings)
+        if (topRightRect && topRightRect.width > 0 && topRightRect.height > 0) {
+          if (sx + halfW > topRightRect.left - 8 && sy - badgeH < topRightRect.bottom + 8) {
+            sy = Math.max(sy, topRightRect.bottom + badgeH + 8);
+          }
         }
         badge.el.style.opacity = '1';
         badge.el.style.pointerEvents = '';

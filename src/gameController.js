@@ -36,6 +36,13 @@ import {
 import { IslandNet, normalizeNetTransportMode } from './net.js';
 import { SEAFARERS_SCENARIOS } from './seafarersScenarios.js';
 import {
+  EMOTE_CATALOG,
+  EMOTE_BY_ID,
+  getEmoteAssetUrl,
+  getEmoteLabel,
+  createEmotePopupNode,
+} from './emotes.js';
+import {
   sanitizePlayerName,
   serializeBoardConfig,
   serializeGameStateForPlayer,
@@ -148,6 +155,19 @@ export class GameController {
     this._diceResizeTimer = null;
     this._turnTimerInterval = null;
     this._turnTimerKey = '';
+    this._emoteCooldownUntil = 0;
+    this._emoteCooldownInterval = null;
+    this._emoteSentCount = 0;
+    this._emoteMatchSeq = -1;
+    this._hostEmoteStats = new Map();
+    this._activeEmoteTimers = new Map();
+    this._emotePickerBuilt = false;
+    this._botEmoteCooldowns = new Map();
+    this._recentEmoteLocks = new Map();
+    this._botDryStreak = new Map();
+    this._botLastAwardHolders = { road: null, army: null };
+    this._humanIdleTurnKey = '';
+    this._humanIdleEmoteTimer = null;
     this._turnTimerDeadline = 0;
     this._turnTimerSecondsLeft = 0;
     this._robberHint = '';
@@ -289,6 +309,7 @@ export class GameController {
     this._setupCardStageCallbacks();
     this._checkUrlRoomInvite();
     this.openSetupModal();
+    this._maybeShowEmotesPromoModal();
   }
 
   _syncSandboxBoardIntoPreviewState() {
@@ -1094,6 +1115,7 @@ export class GameController {
       showTurnFeed: true,
       keepBadgesOnScreen: true,
       showHexTooltips: false,
+      emotesEnabled: true,
       showPieceTooltips: true,
       showSecretVpHint: true,
       harborLabelMode: 'off',
@@ -1123,6 +1145,7 @@ export class GameController {
         showBuildCosts: Boolean(parsed.showBuildCosts),
         showPieceCounts: parsed.showPieceCounts !== undefined ? Boolean(parsed.showPieceCounts) : true,
         showTurnFeed: parsed.showTurnFeed !== undefined ? Boolean(parsed.showTurnFeed) : true,
+        emotesEnabled: parsed.emotesEnabled !== undefined ? Boolean(parsed.emotesEnabled) : true,
         keepBadgesOnScreen: parsed.keepBadgesOnScreen !== undefined ? Boolean(parsed.keepBadgesOnScreen) : true,
         showHexTooltips: Boolean(parsed.showHexTooltips),
         showPieceTooltips: parsed.showPieceTooltips !== undefined ? Boolean(parsed.showPieceTooltips) : true,
@@ -1323,6 +1346,9 @@ export class GameController {
     if (badgesChk) badgesChk.checked = this.userPrefs.keepBadgesOnScreen !== false;
     const hexTipChk = document.getElementById('chk-pref-hex-tooltips');
     if (hexTipChk) hexTipChk.checked = Boolean(this.userPrefs.showHexTooltips);
+    const emotesChk = document.getElementById('chk-pref-emotes');
+    if (emotesChk) emotesChk.checked = this.userPrefs.emotesEnabled !== false;
+    this._applyEmotePrefUI();
     const pieceTipChk = document.getElementById('chk-pref-piece-tooltips');
     if (pieceTipChk) pieceTipChk.checked = this.userPrefs.showPieceTooltips !== false;
     const secretVpChk = document.getElementById('chk-pref-secret-vp-hint');
@@ -3435,6 +3461,24 @@ export class GameController {
       return;
     }
 
+    if (msg.act === 'emote') {
+      if (EMOTE_BY_ID.has(msg.emoteId)) {
+        const now = performance.now();
+        if (this._emoteMatchSeq !== this._matchSeq) {
+          this._resetEmoteSessionCounters();
+        }
+        const st = this._hostEmoteStats.get(actorPid) || { count: 0, lastAt: 0 };
+        const minGap = st.count >= 20 ? 5000 : 1200;
+        if (now - st.lastAt < minGap) return;
+        st.count += 1;
+        st.lastAt = now;
+        this._hostEmoteStats.set(actorPid, st);
+        this.showPlayerEmote(actorPid, msg.emoteId);
+        this.net?.broadcastFx({ fx: 'emote', playerId: actorPid, emoteId: msg.emoteId });
+      }
+      return;
+    }
+
     if (this.state.phase === 'discard' || actorPid !== activeId) return;
 
     if (msg.act === 'dice_shake') {
@@ -3924,6 +3968,12 @@ export class GameController {
       this._mpApplyGuestLiveUndo(fx.liveUndo);
       return;
     }
+    if (fx.fx === 'emote') {
+      if (fx.playerId && fx.playerId !== this.localPlayerId && EMOTE_BY_ID.has(fx.emoteId)) {
+        this.showPlayerEmote(fx.playerId, fx.emoteId);
+      }
+      return;
+    }
     if (fx.fx === 'dice_cup_drag' && this.diceEngine) {
       if (fx.rollerId === this.localPlayerId || this.isRollingDice || performance.now() < this._diceHoldUntil) return;
       if (fx.cupSnapshot) {
@@ -4262,6 +4312,7 @@ export class GameController {
       this._pushTurnFeed(curRollerId, t('feedRolled', { sum: res.sum }), {
         i18n: { key: 'feedRolled', sum: res.sum },
       });
+      this._onDiceRollBotEmotes(curRollerId, res);
       const hasPayouts = res.sum !== 7 && Object.keys(res.payouts || {}).length > 0;
       if (res.sum === 7) {
         this._visualTurnPid = curRollerId;
@@ -4362,6 +4413,7 @@ export class GameController {
     const expanded = Boolean(rawWantExpanded && (!compactOthers || isSelfDiceTurn));
 
     panel.classList.toggle('expanded', expanded);
+    if (expanded) this.closeEmotePicker();
 
     this._syncStarterStatusBar(expanded);
 
@@ -4536,6 +4588,8 @@ export class GameController {
     const wrap = document.getElementById(backdropId);
     const card = wrap?.querySelector('.modal-card, .tabletop-float-card');
     if (!wrap || !card || wrap.classList.contains('hidden')) return;
+    // Automatically close the emote picker whenever an important game dialog opens
+    this.closeEmotePicker();
     const rectH = card.getBoundingClientRect().height || 0;
     const h = Math.max(rectH || card.offsetHeight || 0, minMaxH || 0);
     if (!(h > 0)) return;
@@ -5017,8 +5071,10 @@ export class GameController {
         if (!this.liveTrade || this.liveTrade !== lt || lt.finished) return;
         const ok = evaluateBotTradeOffer(this.state, rid, lt.offer, lt.request, lt.proposerId);
         if (ok) {
+          this._maybeTriggerBotEmote(rid, ['deal-handshake'], 0.45, [300, 700]);
           this._acceptLiveTrade(rid);
         } else {
+          this._maybeTriggerBotEmote(rid, ['nope', 'confused-sheep'], 0.45, [250, 700]);
           lt.responses[rid] = 'rejected';
           if (lt.recipients.every((id) => lt.responses[id] === 'rejected')) {
             this._finishLiveTrade(false, this._getTradeRejectedBanner(lt));
@@ -6403,6 +6459,8 @@ export class GameController {
     const phase = this.state.phase;
 
     if (phase === 'determine_starter') {
+      const botScore = getPlayerScore(this.state, pid, true);
+      this._maybeTriggerBotEmote(pid, ['nervous-sweat'], botScore >= 7 ? 0.16 : 0.08, [120, 320]);
       this._executePhysicsRoll(0.36);
       return;
     }
@@ -6463,6 +6521,8 @@ export class GameController {
         this._maybeRunBotTurn(BOT_TIMING.BETWEEN_ACTIONS);
         return;
       }
+      const botScore = getPlayerScore(this.state, pid, true);
+      this._maybeTriggerBotEmote(pid, ['nervous-sweat'], botScore >= 7 ? 0.16 : 0.08, [120, 320]);
       this._executePhysicsRoll(0.36);
       return;
     }
@@ -7185,6 +7245,9 @@ export class GameController {
       this._pushTurnFeed(ev.pid, t('feedPlayedDev', { card: tDev(ev.devType).label || ev.devType }), {
         i18n: { key: 'feedPlayedDev', devType: ev.devType },
       });
+      if (ev.devType === 'knight') {
+        this._maybeTriggerBotEmote(ev.pid, ['knight-flex'], 0.18, [450, 900]);
+      }
     } else if (ev.kind === 'year_of_plenty') {
       const items = this._formatResMap(ev.gainedMap);
       this._pushTurnFeed(
@@ -7198,6 +7261,7 @@ export class GameController {
       this._pushTurnFeed(ev.pid, t('feedMonoTaken', { res: tRes(ev.resKey).label, n: ev.totalTaken || 0 }), {
         i18n: { key: 'feedMonoTaken', resKey: ev.resKey, totalTaken: ev.totalTaken || 0 },
       });
+      this._maybeTriggerBotEmote(ev.pid, ['monopoly-magnet'], 0.8, [350, 750]);
     } else if (ev.kind === 'move_robber') {
       this._pushTurnFeed(ev.pid, t('feedRobberMoved'), {
         target: ev.hexId != null ? { kind: 'robber', id: ev.hexId, fromId: ev.fromHexId ?? null } : null,
@@ -7208,12 +7272,14 @@ export class GameController {
         this._pushTurnFeed(ev.pid, t('feedStoleCard', { name: vName }), {
           i18n: { key: 'feedStoleCard', victimId: ev.autoStolen.victimId, victimName: vName },
         });
+        this._onRobberStealBotEmotes(ev.pid, ev.autoStolen.victimId);
       }
     } else if (ev.kind === 'steal_card' && ev.victimId && ev.thiefId) {
       const vName = this._getFeedPlayerName(ev.victimId);
       this._pushTurnFeed(ev.thiefId, t('feedStoleCard', { name: vName }), {
         i18n: { key: 'feedStoleCard', victimId: ev.victimId, victimName: vName },
       });
+      this._onRobberStealBotEmotes(ev.thiefId, ev.victimId);
     } else if (ev.kind === 'discard' && ev.pid) {
       const n = totalCards(ev.plan || {});
       const round = this._getRoundNumber(this.state.turnNumber);
@@ -8202,6 +8268,11 @@ export class GameController {
       this._showGameOverModal(false);
     } else {
       this._trackTurnTime(activeId, false);
+    }
+    this._syncBotAwardEmotes();
+    this._syncHumanIdleBotEmote();
+    if (this._isImportantGameModalOpen()) {
+      this.closeEmotePicker();
     }
 
     // 1. Sync 3D Tabletop Card Trays, Opponent Floating Stations, Bottom Hand & Colored Station Badges
@@ -9609,6 +9680,9 @@ export class GameController {
     this._hideAllModals();
     const state = this.state;
     const winner = state.players[state.winnerId];
+    if (!isSandboxPreview) {
+      this._onGameOverBotEmotes(state.winnerId);
+    }
     const isSelfWin = isSandboxPreview
       ? state.winnerId === (this.localPlayerId || 'rot')
       : !winner?.isBot && (!this.isOnline || winner?.id === this.localPlayerId);
@@ -10277,6 +10351,11 @@ export class GameController {
       this._saveUserPrefs();
       this.app.setShowHexTooltips?.(this.userPrefs.showHexTooltips);
     });
+    document.getElementById('chk-pref-emotes')?.addEventListener('change', (e) => {
+      this.userPrefs.emotesEnabled = e.target.checked;
+      this._saveUserPrefs();
+      this._applyEmotePrefUI();
+    });
     document.getElementById('chk-pref-piece-tooltips')?.addEventListener('change', (e) => {
       this.userPrefs.showPieceTooltips = e.target.checked;
       this._saveUserPrefs();
@@ -10632,6 +10711,29 @@ export class GameController {
       this._performEndTurnAuthoritative();
     });
 
+    document.getElementById('btn-close-emotes-promo')?.addEventListener('click', () => {
+      this.closeEmotesPromoModal();
+    });
+    document.getElementById('modal-emotes-promo')?.addEventListener('pointerdown', (e) => {
+      if (e.target.id === 'modal-emotes-promo') {
+        this.closeEmotesPromoModal();
+      }
+    });
+
+    document.getElementById('btn-open-emotes')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.toggleEmotePicker();
+    });
+    document.getElementById('btn-close-emotes')?.addEventListener('click', () => {
+      this.closeEmotePicker();
+    });
+    document.addEventListener('pointerdown', (e) => {
+      const picker = document.getElementById('modal-emotes');
+      if (!picker || picker.classList.contains('hidden')) return;
+      if (e.target.closest('.emote-picker-card') || e.target.closest('#btn-open-emotes')) return;
+      this.closeEmotePicker();
+    });
+
     document.getElementById('btn-undo-action')?.addEventListener('click', () => {
       this.onUndoClick();
     });
@@ -10751,6 +10853,14 @@ export class GameController {
 
     if (isOpen('ui-scale-preview-overlay')) {
       this._teardownUiScalePreview(true);
+      return true;
+    }
+    if (isOpen('modal-emotes-promo')) {
+      this.closeEmotesPromoModal();
+      return true;
+    }
+    if (isOpen('modal-emotes')) {
+      this.closeEmotePicker();
       return true;
     }
     if (isOpen('modal-settings')) {
@@ -10903,6 +11013,21 @@ export class GameController {
       this._toggleFullscreen();
       return;
     }
+    if (!e.shiftKey && lowerKey === 'e') {
+      if (this.isGameActive && this.state) {
+        const pickerEl = document.getElementById('modal-emotes');
+        if (pickerEl && !pickerEl.classList.contains('hidden')) {
+          e.preventDefault();
+          this.closeEmotePicker();
+          return;
+        }
+        if (!this._getTopVisibleModal() && !this._isImportantGameModalOpen()) {
+          e.preventDefault();
+          this.openEmotePicker();
+          return;
+        }
+      }
+    }
 
     const topModal = this._getTopVisibleModal();
 
@@ -11019,5 +11144,439 @@ export class GameController {
         }
       }
     }
+  }
+
+  _maybeShowEmotesPromoModal() {
+    try {
+      if (localStorage.getItem('hexhaven_seen_emotes_announcement_v1') === '1') return;
+    } catch {
+      return;
+    }
+    const modal = document.getElementById('modal-emotes-promo');
+    const grid = document.getElementById('emote-promo-grid');
+    if (!modal || !grid) return;
+
+    grid.innerHTML = '';
+    for (const item of EMOTE_CATALOG) {
+      const label = getEmoteLabel(item.id);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'emote-picker-tile emote-promo-tile';
+      btn.dataset.emoteId = item.id;
+      btn.title = label;
+      btn.setAttribute('aria-label', label);
+      const img = document.createElement('img');
+      img.className = 'emote-picker-img';
+      img.src = getEmoteAssetUrl(item.id);
+      img.alt = label;
+      img.draggable = false;
+      btn.appendChild(img);
+      btn.addEventListener('click', async () => {
+        const node = await createEmotePopupNode(item.id);
+        if (!node) return;
+        btn.innerHTML = '';
+        btn.appendChild(node);
+      });
+      grid.appendChild(btn);
+    }
+    modal.classList.remove('hidden');
+  }
+
+  closeEmotesPromoModal() {
+    const modal = document.getElementById('modal-emotes-promo');
+    if (!modal || modal.classList.contains('hidden')) return;
+    modal.classList.add('hidden');
+    try {
+      localStorage.setItem('hexhaven_seen_emotes_announcement_v1', '1');
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  _isImportantGameModalOpen() {
+    const dicePanel = document.getElementById('dice-panel');
+    if (dicePanel && !dicePanel.classList.contains('hidden') && dicePanel.classList.contains('expanded')) {
+      return true;
+    }
+    const ids = [
+      'modal-trade',
+      'modal-discard',
+      'modal-steal',
+      'modal-dev',
+      'modal-dev-pick',
+      'modal-setup',
+      'modal-settings',
+      'modal-gameover',
+      'trade-proposal-popup',
+      'undo-proposal-popup',
+      'modal-mp-disconnect',
+    ];
+    return ids.some((id) => {
+      const el = document.getElementById(id);
+      return Boolean(el && !el.classList.contains('hidden'));
+    });
+  }
+
+  _ensureEmotePickerBuilt() {
+    const grid = document.getElementById('emote-picker-grid');
+    if (!grid) return;
+    if (this._emotePickerBuilt) {
+      // Refresh localized hover tooltips in case user switched language
+      grid.querySelectorAll('.emote-picker-tile[data-emote-id]').forEach((btn) => {
+        const label = getEmoteLabel(btn.dataset.emoteId);
+        btn.title = label;
+        btn.setAttribute('aria-label', label);
+        const img = btn.querySelector('img');
+        if (img) img.alt = label;
+      });
+      return;
+    }
+    grid.innerHTML = '';
+    for (const item of EMOTE_CATALOG) {
+      const label = getEmoteLabel(item.id);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'emote-picker-tile';
+      btn.dataset.emoteId = item.id;
+      btn.title = label;
+      btn.setAttribute('aria-label', label);
+      const img = document.createElement('img');
+      img.className = 'emote-picker-img';
+      img.src = getEmoteAssetUrl(item.id);
+      img.alt = label;
+      img.draggable = false;
+      btn.appendChild(img);
+      btn.addEventListener('click', () => this.triggerLocalEmote(item.id));
+      grid.appendChild(btn);
+    }
+    this._emotePickerBuilt = true;
+  }
+
+  _applyEmotePrefUI() {
+    const enabled = this.userPrefs?.emotesEnabled !== false;
+    const btn = document.getElementById('btn-open-emotes');
+    if (btn) btn.classList.toggle('hidden', !enabled);
+    if (!enabled) {
+      this.closeEmotePicker();
+      this._clearAllActiveEmotes();
+    }
+  }
+
+  _clearAllActiveEmotes() {
+    for (const entry of this._activeEmoteTimers.values()) {
+      clearTimeout(entry.exitTimer);
+      clearTimeout(entry.removeTimer);
+      entry.el?.remove();
+    }
+    this._activeEmoteTimers.clear();
+  }
+
+  _resetEmoteSessionCounters() {
+    this._emoteMatchSeq = this._matchSeq;
+    this._emoteSentCount = 0;
+    this._emoteCooldownUntil = 0;
+    this._hostEmoteStats.clear();
+    this._botEmoteCooldowns.clear();
+    this._recentEmoteLocks.clear();
+    this._botDryStreak.clear();
+    this._botLastAwardHolders = {
+      road: this.state?.longestRoadPlayerId || null,
+      army: this.state?.largestArmyPlayerId || null,
+    };
+    this._humanIdleTurnKey = '';
+    clearTimeout(this._humanIdleEmoteTimer);
+    this._humanIdleEmoteTimer = null;
+    if (this._emoteCooldownInterval) {
+      clearInterval(this._emoteCooldownInterval);
+      this._emoteCooldownInterval = null;
+    }
+    const btn = document.getElementById('btn-open-emotes');
+    btn?.classList.remove('is-cooldown');
+    const lbl = btn?.querySelector('.undo-dock-label');
+    if (lbl) lbl.textContent = 'Emotes';
+  }
+
+  _maybeTriggerBotEmote(botId, candidates, chance, delayRange = [450, 1150]) {
+    if (!this.isGameActive || !this.state) return false;
+    if (this.isOnline && !this.isNetHost) return false;
+    if (this._emoteMatchSeq !== this._matchSeq) {
+      this._resetEmoteSessionCounters();
+    }
+    const p = this.state.players?.[botId];
+    if (!p?.isBot) return false;
+    if (!Array.isArray(candidates) || candidates.length === 0) return false;
+    if (Math.random() > chance) return false;
+
+    const now = performance.now();
+    if (now < (this._botEmoteCooldowns.get(botId) || 0)) return false;
+
+    // Pick a candidate that is NOT locked by another bot's recent emote (prevents duplicates!)
+    const unlocked = candidates.filter(
+      (id) => EMOTE_BY_ID.has(id) && now >= (this._recentEmoteLocks.get(id) || 0)
+    );
+    if (unlocked.length === 0) return false;
+
+    // Prefer first candidate 65% of the time, otherwise pick randomly among unlocked alternatives
+    const chosenId =
+      unlocked.length === 1 || Math.random() < 0.65
+        ? unlocked[0]
+        : unlocked[1 + Math.floor(Math.random() * (unlocked.length - 1))];
+
+    this._botEmoteCooldowns.set(botId, now + 10000 + Math.floor(Math.random() * 5000));
+    this._recentEmoteLocks.set(chosenId, now + 6000);
+
+    const [minDelay, maxDelay] = delayRange;
+    const delay = minDelay + Math.floor(Math.random() * Math.max(0, maxDelay - minDelay));
+    const seq = this._matchSeq;
+
+    this._scheduleBgTimeout(() => {
+      if (!this.isGameActive || !this.state || seq !== this._matchSeq) return;
+      this.showPlayerEmote(botId, chosenId);
+      if (this.isOnline && this.isNetHost) {
+        this.net?.broadcastFx({ fx: 'emote', playerId: botId, emoteId: chosenId });
+      }
+    }, delay);
+    return true;
+  }
+
+  _onDiceRollBotEmotes(rollerId, rollRes) {
+    if (!this.state || !rollRes) return;
+    if (this.isOnline && !this.isNetHost) return;
+    const sum = rollRes.sum;
+
+    if (sum === 7) {
+      // Roller bot celebrates the 7 bomb
+      this._maybeTriggerBotEmote(rollerId, ['seven-bomb', 'laughing-settler'], 0.42, [550, 1050]);
+      // Up to 2 bots that must discard react with pain
+      let reacted = 0;
+      for (const entry of this.state.discardQueue || []) {
+        if (reacted >= 2) break;
+        if (this._maybeTriggerBotEmote(entry.playerId, ['crying-sheep', 'angry-settler', 'facepalm'], 0.48, [700, 1300])) {
+          reacted += 1;
+        }
+      }
+      return;
+    }
+
+    const payouts = rollRes.payouts || {};
+    let reactions = 0;
+
+    for (const pid of this.state.playerOrder || []) {
+      const p = this.state.players?.[pid];
+      if (!p?.isBot) continue;
+      const got = payouts[pid] && totalCards(payouts[pid]) > 0;
+      if (got) {
+        this._botDryStreak.set(pid, 0);
+        if ((sum === 2 || sum === 12) && reactions < 2) {
+          if (this._maybeTriggerBotEmote(pid, ['twelve-miracle'], 0.5, [850, 1450])) {
+            reactions += 1;
+          }
+        } else if ((p.hand?.schaf || 0) >= 4 && reactions < 1) {
+          if (this._maybeTriggerBotEmote(pid, ['sheep-avalanche'], 0.28, [950, 1550])) {
+            reactions += 1;
+          }
+        }
+      } else {
+        const dry = (this._botDryStreak.get(pid) || 0) + 1;
+        this._botDryStreak.set(pid, dry);
+        if (dry >= 5 && reactions < 1) {
+          if (this._maybeTriggerBotEmote(pid, ['desert-drought'], 0.35, [900, 1500])) {
+            this._botDryStreak.set(pid, 0);
+            reactions += 1;
+          }
+        }
+      }
+    }
+  }
+
+  _onRobberStealBotEmotes(thiefId, victimId) {
+    if (!this.state) return;
+    if (this.isOnline && !this.isNetHost) return;
+    this._maybeTriggerBotEmote(thiefId, ['robber', 'laughing-settler'], 0.45, [400, 900]);
+    const victim = this.state.players?.[victimId];
+    if (victim?.isBot) {
+      const vScore = getPlayerScore(this.state, victimId, true);
+      const pool = vScore >= 8
+        ? ['innocent-angel', 'angry-settler', 'side-eye']
+        : ['angry-settler', 'side-eye', 'crying-sheep'];
+      this._maybeTriggerBotEmote(victimId, pool, vScore >= 8 ? 0.52 : 0.44, [650, 1250]);
+    }
+  }
+
+  _syncBotAwardEmotes() {
+    if (!this.state || (this.isOnline && !this.isNetHost)) return;
+    if (this._emoteMatchSeq !== this._matchSeq) {
+      this._resetEmoteSessionCounters();
+    }
+    const curRoad = this.state.longestRoadPlayerId || null;
+    const curArmy = this.state.largestArmyPlayerId || null;
+    if (curRoad && curRoad !== this._botLastAwardHolders.road) {
+      this._maybeTriggerBotEmote(curRoad, ['longest-road'], 0.75, [450, 900]);
+    }
+    if (curArmy && curArmy !== this._botLastAwardHolders.army) {
+      this._maybeTriggerBotEmote(curArmy, ['knight-flex'], 0.7, [450, 900]);
+    }
+    this._botLastAwardHolders.road = curRoad;
+    this._botLastAwardHolders.army = curArmy;
+  }
+
+  _syncHumanIdleBotEmote() {
+    if (!this.isGameActive || !this.state || (this.isOnline && !this.isNetHost)) return;
+    const phase = this.state.phase;
+    const active = getActivePlayer(this.state);
+    if (!active || active.isBot || phase === 'gameover' || phase === 'discard') {
+      clearTimeout(this._humanIdleEmoteTimer);
+      this._humanIdleEmoteTimer = null;
+      this._humanIdleTurnKey = '';
+      return;
+    }
+    const turnKey = `${this._matchSeq}:${this.state.turnNumber}:${phase}:${active.id}`;
+    if (turnKey === this._humanIdleTurnKey) return;
+    this._humanIdleTurnKey = turnKey;
+    clearTimeout(this._humanIdleEmoteTimer);
+    const seq = this._matchSeq;
+    this._humanIdleEmoteTimer = setTimeout(() => {
+      if (!this.isGameActive || !this.state || seq !== this._matchSeq) return;
+      if (this._humanIdleTurnKey !== turnKey) return;
+      const bots = (this.state.playerOrder || []).filter((id) => this.state.players?.[id]?.isBot);
+      if (bots.length === 0) return;
+      const botId = bots[Math.floor(Math.random() * bots.length)];
+      this._maybeTriggerBotEmote(botId, ['snoring-sheep'], 0.4, [100, 400]);
+    }, 25000);
+  }
+
+  _onGameOverBotEmotes(winnerId) {
+    if (!this.state || (this.isOnline && !this.isNetHost)) return;
+    clearTimeout(this._humanIdleEmoteTimer);
+    this._humanIdleEmoteTimer = null;
+    if (winnerId && this.state.players?.[winnerId]?.isBot) {
+      this._maybeTriggerBotEmote(winnerId, ['gg-trophy', 'laughing-settler'], 0.85, [300, 700]);
+    }
+    const losingBots = (this.state.playerOrder || []).filter(
+      (id) => id !== winnerId && this.state.players?.[id]?.isBot
+    );
+    if (losingBots.length > 0) {
+      const pick = losingBots[Math.floor(Math.random() * losingBots.length)];
+      this._maybeTriggerBotEmote(pick, ['gg-trophy', 'facepalm', 'crying-sheep'], 0.55, [650, 1200]);
+    }
+  }
+
+  openEmotePicker() {
+    if (this.userPrefs?.emotesEnabled === false) return;
+    if (!this.isGameActive || !this.state || this._isImportantGameModalOpen()) return;
+    this._ensureEmotePickerBuilt();
+    document.getElementById('modal-emotes')?.classList.remove('hidden');
+    document.getElementById('btn-open-emotes')?.classList.add('is-open');
+  }
+
+  closeEmotePicker() {
+    document.getElementById('modal-emotes')?.classList.add('hidden');
+    document.getElementById('btn-open-emotes')?.classList.remove('is-open');
+  }
+
+  toggleEmotePicker() {
+    if (this.userPrefs?.emotesEnabled === false) return;
+    const picker = document.getElementById('modal-emotes');
+    if (!picker) return;
+    if (picker.classList.contains('hidden')) {
+      this.openEmotePicker();
+    } else {
+      this.closeEmotePicker();
+    }
+  }
+
+  triggerLocalEmote(emoteId) {
+    if (this.userPrefs?.emotesEnabled === false) return;
+    if (!this.isGameActive || !this.state || !EMOTE_BY_ID.has(emoteId)) return;
+    if (this._emoteMatchSeq !== this._matchSeq) {
+      this._resetEmoteSessionCounters();
+    }
+    const now = performance.now();
+    this.closeEmotePicker();
+    if (now < this._emoteCooldownUntil) return;
+
+    this._emoteSentCount += 1;
+    // After >20 emotes in a match, enforce a 5s anti-spam cooldown between emotes
+    const cooldownMs = this._emoteSentCount > 20 ? 5000 : 1800;
+    this._emoteCooldownUntil = now + cooldownMs;
+
+    const btn = document.getElementById('btn-open-emotes');
+    const lbl = btn?.querySelector('.undo-dock-label');
+    btn?.classList.add('is-cooldown');
+    if (this._emoteCooldownInterval) {
+      clearInterval(this._emoteCooldownInterval);
+      this._emoteCooldownInterval = null;
+    }
+    const syncCooldownLabel = () => {
+      const remMs = this._emoteCooldownUntil - performance.now();
+      if (remMs <= 0) {
+        clearInterval(this._emoteCooldownInterval);
+        this._emoteCooldownInterval = null;
+        btn?.classList.remove('is-cooldown');
+        if (lbl) lbl.textContent = 'Emotes';
+        return;
+      }
+      if (lbl && cooldownMs >= 5000) {
+        lbl.textContent = `Emotes (${Math.ceil(remMs / 1000)}s)`;
+      }
+    };
+    syncCooldownLabel();
+    this._emoteCooldownInterval = setInterval(syncCooldownLabel, 200);
+
+    const pid =
+      (this.isOnline || this.isSandboxScenarioPreview ? this.localPlayerId : null) ||
+      this.app.cardStage?.displayedHumanId ||
+      this.getVisualActivePlayerId() ||
+      this.state.playerOrder?.[0];
+
+    if (!pid) return;
+    this.showPlayerEmote(pid, emoteId);
+
+    if (this.isOnline) {
+      if (this.isNetHost) {
+        this.net?.broadcastFx({ fx: 'emote', playerId: pid, emoteId });
+      } else {
+        this.net?.sendGuestAction({ t: 'act', act: 'emote', emoteId });
+      }
+    }
+  }
+
+  async showPlayerEmote(playerId, emoteId) {
+    if (this.userPrefs?.emotesEnabled === false) return;
+    if (!EMOTE_BY_ID.has(emoteId)) return;
+
+    const oppBadge = document.querySelector(`.player-fan-badge[data-player-id="${playerId}"]`);
+    const selfVp = document.getElementById('hud-self-vp');
+    const hostEl = oppBadge || selfVp;
+    if (!hostEl) return;
+
+    const prev = this._activeEmoteTimers.get(playerId);
+    if (prev) {
+      clearTimeout(prev.exitTimer);
+      clearTimeout(prev.removeTimer);
+      prev.el?.remove();
+      this._activeEmoteTimers.delete(playerId);
+    }
+
+    const node = await createEmotePopupNode(emoteId);
+    if (!node) return;
+
+    const anchor = document.createElement('div');
+    anchor.className = `emote-pop-anchor ${oppBadge ? 'is-below-opp' : 'is-above-self'}`;
+    anchor.appendChild(node);
+    hostEl.appendChild(anchor);
+
+    const exitTimer = setTimeout(() => {
+      anchor.classList.add('is-exiting');
+    }, 2850);
+    const removeTimer = setTimeout(() => {
+      anchor.remove();
+      const cur = this._activeEmoteTimers.get(playerId);
+      if (cur && cur.el === anchor) {
+        this._activeEmoteTimers.delete(playerId);
+      }
+    }, 3150);
+
+    this._activeEmoteTimers.set(playerId, { el: anchor, exitTimer, removeTimer });
   }
 }

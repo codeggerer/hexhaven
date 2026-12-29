@@ -1,0 +1,260 @@
+<svg class="hexhaven-emote-svg show-white-rim" viewBox="0 0 400 408" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Hexhaven Ritter-Flex Emote (Größte Rittermacht) mit Helmvisier und Schwert">
+  <style>
+    .hexhaven-emote-svg { overflow: visible; --speed: 1; }
+    .emote-pop { transform-origin: 200px 210px; animation: cr-pop-in calc(0.62s / var(--speed)) cubic-bezier(0.22, 1.35, 0.36, 1) both; }
+    .emote-float { transform-origin: 200px 210px; animation: cr-idle-float calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .sunburst-spin { transform-origin: 200px 205px; animation: cr-sunburst calc(15s / var(--speed)) linear infinite; }
+    .knight-body, .knight-upper-rig { transform-origin: 215px 330px; animation: cr-knight-body calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .knight-head { transform-origin: 218px 248px; animation: cr-knight-nod calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .knight-plume { transform-origin: 224px 108px; animation: cr-plume-wave calc(1.2s / var(--speed)) ease-in-out infinite; }
+    .knight-visor { transform-origin: 264px 176px; animation: cr-visor-snap calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .knight-eyes { transform-origin: 202px 192px; animation: cr-eyes-flare calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .knight-sword-arm { transform-origin: 142px 268px; animation: cr-sword-flex calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .sword-glint { animation: cr-sword-glint calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .white-rim { opacity: 1; }
+
+    @keyframes cr-pop-in {
+      0%   { transform: scale(0.15) rotate(-14deg); opacity: 0; }
+      45%  { transform: scale(1.1, 0.94) rotate(3.5deg); opacity: 1; }
+      70%  { transform: scale(0.95, 1.04) rotate(-1.8deg); }
+      88%  { transform: scale(1.02, 0.99) rotate(0.6deg); }
+      100% { transform: scale(1) rotate(0deg); opacity: 1; }
+    }
+    @keyframes cr-idle-float {
+      0%, 100% { transform: translateY(0px); }
+      50%      { transform: translateY(-3px); }
+    }
+    @keyframes cr-sunburst {
+      from { transform: rotate(0deg); }
+      to   { transform: rotate(360deg); }
+    }
+    @keyframes cr-knight-body {
+      0%, 100% { transform: translate(0px, 0px) rotate(0deg); }
+      14%      { transform: translate(-2px, 2px) rotate(-1.6deg); }
+      32%      { transform: translate(2.5px, -3.5px) rotate(1.8deg); }
+      52%      { transform: translate(-1.8px, 1.5px) rotate(-1.3deg); }
+      72%      { transform: translate(2px, -2.5px) rotate(1.4deg); }
+      88%      { transform: translate(0px, 0px) rotate(0.4deg); }
+    }
+    @keyframes cr-knight-nod {
+      0%, 100% { transform: rotate(0deg); }
+      14%      { transform: rotate(-1.5deg); }
+      32%      { transform: rotate(1.8deg); }
+      52%      { transform: rotate(-1.2deg); }
+      72%      { transform: rotate(1.4deg); }
+    }
+    @keyframes cr-plume-wave {
+      0%, 100% { transform: rotate(0deg) scaleX(1); }
+      50%      { transform: rotate(6deg) scaleX(1.04); }
+    }
+    @keyframes cr-visor-snap {
+      0%, 100% { transform: translateY(0px); }
+      16%      { transform: translateY(4.5px); }
+      34%      { transform: translateY(-4px); }
+      54%      { transform: translateY(4px); }
+      74%      { transform: translateY(-3.5px); }
+      90%      { transform: translateY(1px); }
+    }
+    @keyframes cr-eyes-flare {
+      0%, 24%  { transform: scale(0.92); opacity: 0.78; }
+      36%      { transform: scale(1.16); opacity: 1; }
+      55%, 100%{ transform: scale(1.04); opacity: 1; }
+    }
+    @keyframes cr-sword-flex {
+      0%       { transform: rotate(-16deg) translateY(4px); }
+      15%      { transform: rotate(-22deg) translateY(6px); }
+      34%      { transform: rotate(-1deg) translateY(-3px); }
+      52%      { transform: rotate(-18deg) translateY(4px); }
+      72%      { transform: rotate(-3deg) translateY(-2px); }
+      88%, 100%{ transform: rotate(-9deg) translateY(1px); }
+    }
+    @keyframes cr-sword-glint {
+      0%, 28%  { transform: translate(-80px, 95px); opacity: 0; }
+      42%      { opacity: 0.95; }
+      66%      { transform: translate(90px, -110px); opacity: 0; }
+      100%     { transform: translate(90px, -110px); opacity: 0; }
+    }
+  </style>
+  <defs>
+    <clipPath id="bubbleClip-knight">
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" />
+    </clipPath>
+    <clipPath id="bladeClip-knight">
+      <path d="M 94 182 L 166 70 L 194 48 L 190 84 L 118 196 Z" />
+    </clipPath>
+  </defs>
+
+  <g class="emote-pop">
+    <g class="emote-float">
+
+      <!-- Optional crisp white sticker outer rim -->
+      <path class="white-rim" d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="26" stroke-linejoin="round" stroke-linecap="round" />
+
+      <!-- Sticker Base Fill -->
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="#FFB929" />
+
+      <!-- CLIPPED INSIDE FRAME: Royal Purple & Gold Sunburst + Knight Torso -->
+      <g clip-path="url(#bubbleClip-knight)">
+        <g class="sunburst-spin">
+          <circle cx="200" cy="205" r="300" fill="#FFB524" />
+          <polygon points="200,205 120,-105 218,-105" fill="#6F429E" />
+          <polygon points="200,205 302,-85 390,-25" fill="#FFD147" />
+          <polygon points="200,205 456,51 498,139" fill="#61378C" />
+          <polygon points="200,205 498,231 462,321" fill="#FFD147" />
+          <polygon points="200,205 404,413 322,471" fill="#6F429E" />
+          <polygon points="200,205 226,493 128,489" fill="#FFD147" />
+          <polygon points="200,205 30,457 -48,391" fill="#61378C" />
+          <polygon points="200,205 -96,297 -118,201" fill="#FFD147" />
+          <polygon points="200,205 -106,101 -58,11" fill="#6F429E" />
+          <polygon points="200,205 10,-63 86,-101" fill="#FFD147" />
+        </g>
+
+        <circle cx="200" cy="205" r="106" fill="#FFE885" opacity="0.25" />
+
+        <!-- Knight Armor Torso & Crimson Cape -->
+        <g class="knight-body">
+          <!-- Back red cape drape -->
+          <path d="M 122 334 L 154 256 L 288 260 L 326 334 Z" fill="#B8232B" stroke="#1A1D24" stroke-width="8" stroke-linejoin="round" />
+          <!-- Silver Steel Breastplate -->
+          <path d="M 152 334 L 160 250 L 266 250 L 282 334 Z" fill="#B0BDC9" stroke="#1A1D24" stroke-width="8.5" stroke-linejoin="round" />
+          <!-- Breastplate right shadow & center ridge -->
+          <path d="M 206 252 L 264 252 L 278 334 L 204 334 Z" fill="#8695A4" />
+          <path d="M 164 294 L 204 282 L 268 294" fill="none" stroke="#687685" stroke-width="4" stroke-linecap="round" />
+          <!-- Gold Collar Trim -->
+          <path d="M 162 246 L 204 268 L 260 248 L 258 262 L 204 282 L 160 260 Z" fill="#F2B836" stroke="#1A1D24" stroke-width="6.5" stroke-linejoin="round" />
+          <!-- Crimson Cape Shoulder Folds -->
+          <path d="M 244 254 C 264 230, 294 228, 316 246 C 304 264, 276 274, 250 266 Z" fill="#C92A32" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+          <path d="M 154 250 C 150 232, 162 222, 178 232 L 176 258 Z" fill="#C92A32" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+          <!-- Right Steel Pauldron (viewer's right) -->
+          <path d="M 256 272 C 272 244, 312 240, 330 278 C 334 288, 326 296, 316 298 L 284 306 C 270 302, 260 288, 256 272 Z" fill="#B0BDC9" stroke="#1A1D24" stroke-width="8" stroke-linejoin="round" />
+          <path d="M 294 250 C 312 254, 324 270, 328 282 L 296 298 C 304 280, 302 262, 294 250 Z" fill="#8292A1" />
+          <path d="M 262 276 C 278 294, 304 298, 328 284 L 326 296 C 304 310, 276 306, 258 286 Z" fill="#F2B836" stroke="#1A1D24" stroke-width="6" stroke-linejoin="round" />
+          <!-- Lower right armored sleeve -->
+          <path d="M 284 304 L 326 294 L 332 334 L 278 334 Z" fill="#6F7D8C" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+          <!-- Right Gold Cape Clasp -->
+          <circle cx="246" cy="264" r="11" fill="#F7C748" stroke="#1A1D24" stroke-width="6.5" />
+        </g>
+      </g>
+
+      <!-- Outer Sticker Frame Thick Dark Ink Outline -->
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="none" stroke="#1A1D24" stroke-width="12" stroke-linejoin="round" stroke-linecap="round" />
+
+      <!-- ===============================================================
+           CONNECTED UPPER RIG (Sword Arm + Shoulder + Helmet move as ONE!)
+           =============================================================== -->
+      <g class="knight-upper-rig">
+      <g class="knight-sword-arm">
+        <!-- Connected Dark-Steel Upper Arm & Elbow -->
+        <path d="M 148 264 C 132 296, 102 314, 84 294 C 72 280, 74 256, 78 238 L 114 234 C 114 252, 114 264, 120 266 C 128 266, 136 254, 144 246 Z" fill="#6C7A89" stroke="#1A1D24" stroke-width="8" stroke-linejoin="round" />
+        <!-- Silver Vambrace Forearm + Gold Cuff -->
+        <path d="M 74 238 L 110 228 L 120 266 C 106 276, 86 276, 76 266 Z" fill="#B0BDC9" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+        <path d="M 75 262 C 88 272, 106 272, 118 262 L 118 272 C 104 282, 86 282, 76 272 Z" fill="#F2B836" stroke="#1A1D24" stroke-width="6" stroke-linejoin="round" />
+
+        <!-- Chunky Broadsword (Blade breaks cleanly above top border!) -->
+        <g>
+          <!-- Pommel & Leather Grip -->
+          <path d="M 60 232 L 96 184 L 112 196 L 76 244 Z" fill="#7D4F30" stroke="#1A1D24" stroke-width="7" stroke-linejoin="round" />
+          <circle cx="63" cy="240" r="10.5" fill="#F2B836" stroke="#1A1D24" stroke-width="6.5" />
+
+          <!-- Steel Broadsword Blade -->
+          <path d="M 94 182 L 166 70 L 194 48 L 190 84 L 118 196 Z" fill="#DCE6F0" stroke="#1A1D24" stroke-width="8" stroke-linejoin="round" />
+          <!-- Darker Right Half of Blade (classic cel-shade split) -->
+          <path d="M 106 189 L 194 48 L 190 84 L 118 196 Z" fill="#9AAAB8" />
+          <!-- Animated Metallic Glint Stripe zipping up the blade -->
+          <g clip-path="url(#bladeClip-knight)">
+            <g class="sword-glint">
+              <polygon points="86,154 206,104 218,128 98,178" fill="#FFFFFF" opacity="0.92" />
+            </g>
+          </g>
+          <!-- Re-stroke blade edge crisp -->
+          <path d="M 94 182 L 166 70 L 194 48 L 190 84 L 118 196 Z" fill="none" stroke="#1A1D24" stroke-width="8" stroke-linejoin="round" />
+
+          <!-- Golden Crossguard -->
+          <path d="M 74 166 C 84 160, 96 168, 108 178 C 120 188, 134 192, 134 202 C 128 210, 118 206, 104 196 C 90 186, 76 178, 74 166 Z" fill="#F5C03E" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+        </g>
+
+        <!-- Silver Armored Gauntlet gripping the hilt -->
+        <g>
+          <path d="M 68 212 C 66 196, 78 184, 96 186 C 106 188, 112 198, 110 212 C 108 228, 94 236, 80 232 C 70 230, 68 222, 68 212 Z" fill="#B0BDC9" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+          <path d="M 74 198 L 96 206 M 72 210 L 94 218 M 74 221 L 92 227" fill="none" stroke="#1A1D24" stroke-width="5" stroke-linecap="round" />
+          <!-- Thumb plate -->
+          <path d="M 92 210 C 102 204, 114 208, 112 218 C 108 226, 96 224, 92 210 Z" fill="#9AAAB8" stroke="#1A1D24" stroke-width="6" stroke-linejoin="round" />
+        </g>
+      </g>
+
+      <!-- Left Shoulder Pauldron & Gold Clasp (Layered OVER sword-arm shoulder joint!) -->
+      <g class="knight-left-shoulder">
+        <path d="M 122 256 C 134 234, 164 232, 174 252 L 154 278 C 138 278, 126 270, 122 256 Z" fill="#B0BDC9" stroke="#1A1D24" stroke-width="8" stroke-linejoin="round" />
+        <path d="M 122 258 C 132 272, 146 276, 162 272 L 156 282 C 140 286, 126 280, 118 266 Z" fill="#F2B836" stroke="#1A1D24" stroke-width="6" stroke-linejoin="round" />
+        <circle cx="164" cy="260" r="11" fill="#F7C748" stroke="#1A1D24" stroke-width="6.5" />
+      </g>
+
+      <!-- ===============================================================
+           KNIGHT HELMET + FLOWING RED PLUME + MOVABLE VISOR + GLOWING EYES
+           =============================================================== -->
+      <g class="knight-head">
+        <!-- Flowing Crimson Feather Plume (breaks cleanly above top border!) -->
+        <g class="knight-plume">
+          <path
+            d="M 218 110 C 208 82, 224 54, 260 54 C 288 54, 304 78, 298 106 C 296 118, 306 126, 316 124 C 306 140, 282 142, 272 126 C 266 114, 258 102, 240 112 Z"
+            fill="#D43235"
+            stroke="#1A1D24"
+            stroke-width="8"
+            stroke-linejoin="round"
+          />
+          <!-- Plume cel-shade shadow & highlight -->
+          <path d="M 244 106 C 264 96, 276 112, 286 124 C 292 132, 304 132, 310 126 C 298 138, 280 138, 272 122 C 264 108, 254 102, 244 106 Z" fill="#9E1E24" />
+          <path d="M 226 88 C 234 70, 252 62, 272 68" fill="none" stroke="#EE5D5A" stroke-width="5.5" stroke-linecap="round" />
+        </g>
+
+        <!-- Helmet Crest Holder -->
+        <path d="M 214 104 Q 228 96 244 106 L 240 118 L 214 114 Z" fill="#B0BDC9" stroke="#1A1D24" stroke-width="7" stroke-linejoin="round" />
+
+        <!-- Main Rounded Steel Helmet Dome -->
+        <path
+          d="M 162 172 C 162 118, 200 102, 232 106 C 266 110, 284 140, 280 198 L 284 222 C 268 238, 240 248, 204 252 C 178 248, 166 232, 164 214 Z"
+          fill="#B0BDC9"
+          stroke="#1A1D24"
+          stroke-width="8.5"
+          stroke-linejoin="round"
+        />
+        <!-- Helmet right cel-shade shadow -->
+        <path d="M 240 112 C 268 120, 280 148, 276 198 L 280 220 C 266 232, 252 240, 238 244 L 244 188 C 248 152, 246 128, 240 112 Z" fill="#8292A1" />
+        <!-- Specular helmet dome highlight -->
+        <path d="M 184 142 C 194 124, 214 116, 234 118" fill="none" stroke="#E2ECF5" stroke-width="7" stroke-linecap="round" />
+
+        <!-- Dark Interior Face Cavity -->
+        <path d="M 166 174 L 246 174 L 244 218 L 204 246 L 168 218 Z" fill="#1A1D24" />
+
+        <!-- Fierce Glowing Golden Eyes inside Visor Shadow -->
+        <g class="knight-eyes">
+          <path d="M 176 184 L 195 190 C 193 198, 180 198, 176 184 Z" fill="#FFF2A6" stroke="#FFD047" stroke-width="2.5" stroke-linejoin="round" />
+          <path d="M 234 184 L 213 190 C 215 198, 230 198, 234 184 Z" fill="#FFF2A6" stroke="#FFD047" stroke-width="2.5" stroke-linejoin="round" />
+        </g>
+
+        <!-- Steel Cheekguards (T-shaped knight face opening) -->
+        <path d="M 162 184 L 192 204 L 196 248 C 178 244, 166 232, 164 214 Z" fill="#B0BDC9" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+        <path d="M 250 184 L 214 204 L 210 248 C 234 244, 254 234, 260 218 Z" fill="#9AAAB8" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+
+        <!-- Movable Slotted Steel Visor (Snaps down!) -->
+        <g class="knight-visor">
+          <path
+            d="M 156 176 C 156 154, 176 138, 200 130 C 226 140, 254 156, 268 164 L 264 184 C 246 182, 224 180, 200 186 C 180 180, 166 178, 156 176 Z"
+            fill="#C2CEDB"
+            stroke="#1A1D24"
+            stroke-width="8"
+            stroke-linejoin="round"
+          />
+          <path d="M 200 134 C 224 142, 248 156, 264 166 L 261 180 C 244 178, 222 178, 200 182 Z" fill="#95A5B5" />
+          <!-- Crisp vertical breathing/visor slits -->
+          <path d="M 167 158 L 166 170 M 178 150 L 177 170 M 190 144 L 189 170 M 212 146 L 212 171 M 225 152 L 224 171 M 238 158 L 236 171" fill="none" stroke="#1A1D24" stroke-width="5.5" stroke-linecap="round" />
+        </g>
+        <!-- Visor Side Pivot Rivet (anchored firmly on the helmet!) -->
+        <circle cx="264" cy="176" r="11" fill="#B0BDC9" stroke="#1A1D24" stroke-width="6.5" />
+        <circle cx="264" cy="176" r="4" fill="#6D7C8C" />
+      </g>
+      </g>
+
+    </g>
+  </g>
+</svg>

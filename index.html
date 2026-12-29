@@ -129,6 +129,47 @@
                       </div>
                       <input type="checkbox" class="rule-toggle" id="chk-pref-hex-tooltips" />
                     </label>
+                    <label class="rule-card">
+                      <div class="rule-text">
+                        <strong data-i18n="prefEmotesTitle">Enable Emotes</strong>
+                        <small data-i18n="prefEmotesDesc">Show emote button and animated player reactions</small>
+                      </div>
+                      <input type="checkbox" class="rule-toggle" id="chk-pref-emotes" checked />
+                    </label>
+                  </div>
+                </section>
+
+                <section id="settings-save-group" class="settings-group hidden">
+                  <h3 class="settings-group-title" data-i18n="settingsGroupSave">Match Savegame</h3>
+                  <div class="settings-save-list">
+                    <div id="settings-export-card" class="adv-card settings-export-card hidden">
+                      <div class="settings-export-head">
+                        <div class="rule-text">
+                          <strong data-i18n="prefExportSaveTitle">Export Match Snapshot (Base64)</strong>
+                          <small data-i18n="prefExportSaveDesc">Save current board and turn state to re-host later</small>
+                        </div>
+                        <button type="button" id="btn-settings-export-save" class="btn btn-ghost btn-compact" data-i18n="prefExportSaveBtn">Copy Base64</button>
+                      </div>
+                      <textarea id="txt-settings-export-save" class="mp-import-textarea hidden" rows="2" readonly aria-label="Base64 Save Snapshot"></textarea>
+                    </div>
+
+                    <div id="settings-import-card" class="adv-card settings-export-card hidden">
+                      <div class="settings-export-head">
+                        <div class="rule-text">
+                          <strong data-i18n="prefImportSaveTitle">Import Match Snapshot (Base64)</strong>
+                          <small data-i18n="prefImportSaveDesc">Paste an exported snapshot to re-host as host in a lobby</small>
+                        </div>
+                        <button type="button" id="btn-settings-import-toggle" class="btn btn-ghost btn-compact" data-i18n="prefImportSaveBtn">Import</button>
+                      </div>
+                      <div id="mp-import-panel" class="mp-import-subpanel hidden">
+                        <textarea id="input-mp-import" class="mp-import-textarea" rows="3" data-i18n-placeholder="mpImportPlaceholder" placeholder="Paste Base64 snapshot"></textarea>
+                        <p id="settings-import-status" class="mp-status-text hidden" aria-live="polite"></p>
+                        <div class="mp-import-actions">
+                          <button type="button" id="btn-mp-import-cancel" class="btn btn-ghost btn-compact" data-i18n="mpImportCloseBtn">Close</button>
+                          <button type="button" id="btn-mp-import-submit" class="btn btn-primary btn-compact" data-i18n="mpImportSubmitBtn">Import &amp; Host</button>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 </section>
               </div>
@@ -321,40 +362,6 @@
                     </div>
                   </div>
                 </section>
-
-                <section id="settings-save-group" class="settings-group hidden">
-                  <h3 class="settings-group-title" data-i18n="settingsGroupSave">Match Savegame</h3>
-                  <div class="settings-save-list">
-                    <div id="settings-export-card" class="adv-card settings-export-card hidden">
-                      <div class="settings-export-head">
-                        <div class="rule-text">
-                          <strong data-i18n="prefExportSaveTitle">Export Match Snapshot (Base64)</strong>
-                          <small data-i18n="prefExportSaveDesc">Save current board and turn state to re-host later</small>
-                        </div>
-                        <button type="button" id="btn-settings-export-save" class="btn btn-ghost btn-compact" data-i18n="prefExportSaveBtn">Copy Base64</button>
-                      </div>
-                      <textarea id="txt-settings-export-save" class="mp-import-textarea hidden" rows="2" readonly aria-label="Base64 Save Snapshot"></textarea>
-                    </div>
-
-                    <div id="settings-import-card" class="adv-card settings-export-card hidden">
-                      <div class="settings-export-head">
-                        <div class="rule-text">
-                          <strong data-i18n="prefImportSaveTitle">Import Match Snapshot (Base64)</strong>
-                          <small data-i18n="prefImportSaveDesc">Paste an exported snapshot to re-host as host in a lobby</small>
-                        </div>
-                        <button type="button" id="btn-settings-import-toggle" class="btn btn-ghost btn-compact" data-i18n="prefImportSaveBtn">Import</button>
-                      </div>
-                      <div id="mp-import-panel" class="mp-import-subpanel hidden">
-                        <textarea id="input-mp-import" class="mp-import-textarea" rows="3" data-i18n-placeholder="mpImportPlaceholder" placeholder="Paste Base64 snapshot"></textarea>
-                        <p id="settings-import-status" class="mp-status-text hidden" aria-live="polite"></p>
-                        <div class="mp-import-actions">
-                          <button type="button" id="btn-mp-import-cancel" class="btn btn-ghost btn-compact" data-i18n="mpImportCloseBtn">Close</button>
-                          <button type="button" id="btn-mp-import-submit" class="btn btn-primary btn-compact" data-i18n="mpImportSubmitBtn">Import &amp; Host</button>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </section>
               </div>
             </div>
 
@@ -479,6 +486,9 @@
           <div id="hand-cards" class="hand-cards hidden"></div>
 
           <div id="game-build-bar" class="game-build-bar hide-costs">
+            <button type="button" id="btn-open-emotes" class="game-tool-btn undo-dock-btn emote-dock-btn" title="Emotes (E)" aria-label="Emotes">
+              <span class="undo-dock-label">Emotes</span>
+            </button>
             <button type="button" id="btn-undo-action" class="game-tool-btn undo-dock-btn" data-i18n-title="btnUndoTitle" data-i18n-aria="btnUndoAria" title="Undo Last Action" aria-label="Undo Last Action" disabled>
               <span class="undo-dock-label" data-i18n="btnUndo">Undo</span>
             </button>
@@ -841,6 +851,29 @@
             <button type="button" id="btn-mp-disc-bot" class="btn btn-ghost" data-i18n="mpDisconnectBotBtn">Replace with Bot</button>
             <button type="button" id="btn-mp-disc-wait" class="btn btn-primary" data-i18n="mpDisconnectWaitBtn">Wait for Player</button>
           </div>
+        </div>
+      </div>
+
+      <!-- Centered 5x4 Emote Picker Popup (auto-closes on important game modals) -->
+      <div id="modal-emotes" class="emote-picker-overlay hidden" role="dialog" aria-label="Emotes">
+        <div class="emote-picker-card">
+          <div class="emote-picker-head">
+            <span class="emote-picker-title">Emotes</span>
+            <button type="button" id="btn-close-emotes" class="emote-picker-close" aria-label="Close">×</button>
+          </div>
+          <div id="emote-picker-grid" class="emote-picker-grid"></div>
+        </div>
+      </div>
+
+      <!-- One-Time "What's New: Emotes" Announcement Modal (shown once per browser) -->
+      <div id="modal-emotes-promo" class="modal-backdrop emote-promo-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="emotes-promo-heading">
+        <div class="emote-promo-card">
+          <button type="button" id="btn-close-emotes-promo" class="emote-picker-close emote-promo-close" aria-label="Close">×</button>
+          <div class="emote-promo-head">
+            <span class="emote-promo-badge" data-i18n="emotesPromoBadge">NEW</span>
+            <h2 id="emotes-promo-heading" class="emote-promo-title" data-i18n="emotesPromoTitle">Emotes are here!</h2>
+          </div>
+          <div id="emote-promo-grid" class="emote-picker-grid emote-promo-grid"></div>
         </div>
       </div>
 

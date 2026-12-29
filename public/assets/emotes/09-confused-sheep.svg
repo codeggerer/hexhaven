@@ -1,0 +1,190 @@
+<svg class="hexhaven-emote-svg show-white-rim" viewBox="0 0 400 408" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Hexhaven Verwirrtes Schaf Emote mit Fragezeichen">
+  <style>
+    .hexhaven-emote-svg { overflow: visible; --speed: 1; }
+    .emote-pop { transform-origin: 200px 210px; animation: cr-pop-in calc(0.62s / var(--speed)) cubic-bezier(0.22, 1.35, 0.36, 1) both; }
+    .emote-float { transform-origin: 200px 210px; animation: cr-idle-float calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .sunburst-spin { transform-origin: 200px 205px; animation: cr-sunburst calc(16s / var(--speed)) linear infinite; }
+    .confused-body { transform-origin: 200px 330px; animation: cr-confused-body calc(3.6s / var(--speed)) ease-in-out infinite; }
+    .confused-head { transform-origin: 200px 256px; animation: cr-confused-tilt calc(3.6s / var(--speed)) ease-in-out infinite; }
+    .confused-brow-r { transform-origin: 226px 150px; animation: cr-confused-brow calc(3.6s / var(--speed)) ease-in-out infinite; }
+    .confused-pupils { animation: cr-confused-eyes calc(3.6s / var(--speed)) ease-in-out infinite; }
+    .q-mark { transform-origin: 304px 110px; animation: cr-qmark-sway calc(1.8s / var(--speed)) ease-in-out infinite; }
+    .white-rim { opacity: 1; }
+
+    @keyframes cr-pop-in {
+      0%   { transform: scale(0.15) rotate(-14deg); opacity: 0; }
+      45%  { transform: scale(1.1, 0.94) rotate(3.5deg); opacity: 1; }
+      70%  { transform: scale(0.95, 1.04) rotate(-1.8deg); }
+      88%  { transform: scale(1.02, 0.99) rotate(0.6deg); }
+      100% { transform: scale(1) rotate(0deg); opacity: 1; }
+    }
+    @keyframes cr-idle-float {
+      0%, 100% { transform: translateY(0px); }
+      50%      { transform: translateY(-3px); }
+    }
+    @keyframes cr-sunburst {
+      from { transform: rotate(0deg); }
+      to   { transform: rotate(360deg); }
+    }
+    @keyframes cr-confused-body {
+      0%       { transform: rotate(0deg); }
+      18%      { transform: rotate(-2deg); }
+      52%      { transform: rotate(-1.2deg); }
+      80%      { transform: rotate(-2.3deg); }
+      100%     { transform: rotate(-1.6deg); }
+    }
+    @keyframes cr-confused-tilt {
+      0%       { transform: rotate(1deg) translateY(0px); }
+      18%      { transform: rotate(-8deg) translateY(-1.5px); }
+      48%      { transform: rotate(-5.5deg) translateY(0.5px); }
+      76%      { transform: rotate(-8.5deg) translateY(-1px); }
+      100%     { transform: rotate(-6.5deg) translateY(0px); }
+    }
+    @keyframes cr-confused-brow {
+      0%       { transform: translateY(2px); }
+      20%      { transform: translateY(-5px) rotate(-4deg); }
+      55%      { transform: translateY(-3.5px) rotate(-2.5deg); }
+      80%      { transform: translateY(-5.5px) rotate(-4.5deg); }
+      100%     { transform: translateY(-4px) rotate(-3deg); }
+    }
+    @keyframes cr-confused-eyes {
+      0%       { transform: translate(-2px, 1px); }
+      18%, 100%{ transform: translate(3.2px, -2.2px); }
+    }
+    @keyframes cr-qmark-sway {
+      0%, 100% { transform: rotate(-10deg) scale(0.95); }
+      50%      { transform: rotate(13deg) scale(1.06); }
+    }
+  </style>
+  <defs>
+    <clipPath id="bubbleClip-confused">
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" />
+    </clipPath>
+  </defs>
+
+  <g class="emote-pop">
+    <g class="emote-float">
+
+      <!-- Optional crisp white sticker outer rim -->
+      <path class="white-rim" d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="26" stroke-linejoin="round" stroke-linecap="round" />
+
+      <!-- Sticker Base Fill -->
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="#20B8C2" />
+
+      <!-- CLIPPED INSIDE FRAME: Vibrant Turquoise Sunburst + Fluffy Wool Body -->
+      <g clip-path="url(#bubbleClip-confused)">
+        <g class="sunburst-spin">
+          <circle cx="200" cy="205" r="300" fill="#1BAEB8" />
+          <polygon points="200,205 120,-105 218,-105" fill="#4CE0E6" />
+          <polygon points="200,205 302,-85 390,-25" fill="#108591" />
+          <polygon points="200,205 456,51 498,139" fill="#52E5EB" />
+          <polygon points="200,205 498,231 462,321" fill="#108591" />
+          <polygon points="200,205 404,413 322,471" fill="#4CE0E6" />
+          <polygon points="200,205 226,493 128,489" fill="#108591" />
+          <polygon points="200,205 30,457 -48,391" fill="#52E5EB" />
+          <polygon points="200,205 -96,297 -118,201" fill="#108591" />
+          <polygon points="200,205 -106,101 -58,11" fill="#4CE0E6" />
+          <polygon points="200,205 10,-63 86,-101" fill="#108591" />
+        </g>
+
+        <circle cx="200" cy="205" r="108" fill="#8BF2F5" opacity="0.25" />
+
+        <!-- Fluffy Wool Shoulders -->
+        <g class="confused-body">
+          <path d="M 88 334 C 78 308, 86 286, 102 276 C 98 256, 114 238, 136 240 L 264 240 C 286 238, 302 256, 298 276 C 314 286, 322 308, 312 334 Z" fill="#FBF3E0" stroke="#1A1D24" stroke-width="9" stroke-linejoin="round" />
+          <path d="M 102 332 C 106 312, 126 306, 146 314 C 164 302, 188 304, 200 314 C 214 304, 238 302, 254 314 C 274 306, 294 312, 298 332 Z" fill="#E5D7BC" />
+        </g>
+      </g>
+
+      <!-- Outer Sticker Frame Thick Dark Ink Outline -->
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="none" stroke="#1A1D24" stroke-width="12" stroke-linejoin="round" stroke-linecap="round" />
+
+      <!-- ===============================================================
+           CONFUSED HEXHAVEN SHEEP HEAD (Tilts skeptically toward the "?"!)
+           =============================================================== -->
+      <g class="confused-head">
+        <!-- Left & Right Floppy Ears -->
+        <g>
+          <path d="M 126 168 C 102 168, 72 178, 68 192 C 66 206, 92 208, 122 198 Z" fill="#6D5E54" stroke="#1A1D24" stroke-width="8.5" stroke-linejoin="round" />
+          <path d="M 118 182 C 98 184, 82 190, 78 196 C 88 200, 106 198, 118 192 Z" fill="#473C35" />
+        </g>
+        <g>
+          <path d="M 274 168 C 298 168, 328 178, 332 192 C 334 206, 308 208, 278 198 Z" fill="#6D5E54" stroke="#1A1D24" stroke-width="8.5" stroke-linejoin="round" />
+          <path d="M 282 182 C 302 184, 318 190, 322 196 C 312 200, 294 198, 282 192 Z" fill="#473C35" />
+        </g>
+
+        <!-- Fluffy Wool Framing Sides of Head -->
+        <path d="M 124 148 C 108 164, 106 194, 114 218 C 110 242, 124 268, 152 276 L 248 276 C 276 268, 290 242, 286 218 C 294 194, 292 164, 276 148 Z" fill="#FBF3E0" stroke="#1A1D24" stroke-width="9" stroke-linejoin="round" />
+
+        <!-- Dark Charcoal-Brown Sheep Face -->
+        <path d="M 134 152 C 134 118, 266 118, 266 152 C 272 190, 264 238, 246 262 C 232 280, 168 280, 154 262 C 136 238, 128 190, 134 152 Z" fill="#6E5F55" stroke="#1A1D24" stroke-width="8.5" stroke-linejoin="round" />
+        <path d="M 140 162 C 154 142, 246 142, 260 162 C 254 134, 146 134, 140 162 Z" fill="#554840" />
+        <path d="M 152 254 C 170 274, 230 274, 248 254 C 234 278, 166 278, 152 254 Z" fill="#4F423B" />
+
+        <!-- Fluffy Cream Wool Crown on Top -->
+        <path d="M 118 156 C 102 142, 108 112, 130 106 C 128 84, 152 68, 174 74 C 186 52, 224 52, 234 76 C 258 70, 278 88, 274 110 C 294 118, 294 146, 276 158 C 266 164, 250 160, 242 150 C 228 158, 208 156, 200 146 C 192 156, 172 158, 158 150 C 148 160, 130 164, 118 156 Z" fill="#FBF3E0" stroke="#1A1D24" stroke-width="9" stroke-linejoin="round" />
+        <path d="M 122 148 C 134 156, 150 154, 160 144 C 174 152, 192 150, 200 140 C 208 150, 226 152, 240 144 C 250 154, 266 156, 274 146 C 272 158, 254 162, 242 152 C 228 160, 208 158, 200 148 C 192 158, 172 160, 158 152 C 146 162, 128 158, 122 148 Z" fill="#E4D5B8" />
+        <path d="M 142 98 C 146 84, 162 78, 176 80 M 184 72 C 194 60, 214 60, 224 72" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" />
+
+        <!-- Asymmetric Confused Eyes (Left Squint + Right Huge Round Eye!) -->
+        <g>
+          <!-- Left skeptical half-lidded eye -->
+          <path d="M 144 179 L 182 180 C 182 191, 172 196, 160 195 C 149 194, 144 188, 144 179 Z" fill="#FFFFFF" stroke="#1A1D24" stroke-width="6" stroke-linejoin="round" />
+          <!-- Right huge surprised/confused eye -->
+          <circle cx="232" cy="184" r="18" fill="#FFFFFF" stroke="#1A1D24" stroke-width="6.5" />
+
+          <!-- Animated Pupils glancing up-right at the "?" -->
+          <g class="confused-pupils">
+            <circle cx="171" cy="187" r="5.5" fill="#1A1D24" />
+            <circle cx="173" cy="185" r="2" fill="#FFFFFF" />
+
+            <circle cx="239" cy="182" r="6.5" fill="#1A1D24" />
+            <circle cx="241.5" cy="179.5" r="2.4" fill="#FFFFFF" />
+          </g>
+
+          <!-- Re-stroke left flat skeptical eyelid crisp over pupil -->
+          <line x1="142" y1="179" x2="184" y2="180" stroke="#1A1D24" stroke-width="6.5" stroke-linecap="round" />
+
+          <!-- Left furrowed brow + Right high-raised skeptical brow -->
+          <path d="M 148 168 Q 165 172 180 164" fill="none" stroke="#1A1D24" stroke-width="7.5" stroke-linecap="round" />
+          <g class="confused-brow-r">
+            <path d="M 212 156 Q 230 144 248 156" fill="none" stroke="#1A1D24" stroke-width="7.5" stroke-linecap="round" />
+          </g>
+        </g>
+
+        <!-- Cute Sheep Nose -->
+        <path d="M 188 210 Q 200 220 212 210" fill="none" stroke="#1A1D24" stroke-width="6" stroke-linecap="round" />
+        <line x1="200" y1="216" x2="200" y2="229" stroke="#1A1D24" stroke-width="5.5" stroke-linecap="round" />
+
+        <!-- Crooked Puzzled Mouth ("Huh?!") -->
+        <g>
+          <path d="M 184 244 Q 204 226 226 232 C 232 238, 228 248, 218 248 C 204 248, 194 248, 184 244 Z" fill="#562228" stroke="#1A1D24" stroke-width="6.5" stroke-linejoin="round" />
+          <path d="M 196 236 Q 210 230 222 234 L 220 239 Q 208 237 196 240 Z" fill="#FFFFFF" />
+          <path d="M 204 246 Q 214 241 222 246 Z" fill="#EC747C" />
+        </g>
+      </g>
+
+      <!-- ===============================================================
+           BOLD GOLDEN-YELLOW "?" QUESTION MARK (Upper Right, breaking border!)
+           =============================================================== -->
+      <g class="q-mark">
+        <g transform="rotate(14 304 108)">
+          <!-- Main "?" hook with crisp paint-order stroke -->
+          <path
+            d="M 282 84 C 282 62, 326 62, 326 84 C 326 98, 310 102, 308 114 L 296 114 C 296 98, 312 94, 312 84 C 312 75, 296 75, 296 84 Z"
+            fill="#FFC933"
+            stroke="#1A1D24"
+            stroke-width="13"
+            stroke-linejoin="round"
+            paint-order="stroke"
+          />
+          <!-- "?" Dot -->
+          <circle cx="302" cy="133" r="9" fill="#FFC933" stroke="#1A1D24" stroke-width="12" paint-order="stroke" />
+          <!-- Top glossy highlight -->
+          <path d="M 290 74 Q 302 68 314 74" fill="none" stroke="#FFF099" stroke-width="4" stroke-linecap="round" />
+        </g>
+      </g>
+
+    </g>
+  </g>
+</svg>

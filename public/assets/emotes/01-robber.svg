@@ -1,0 +1,272 @@
+<svg class="robber-emote-svg show-white-rim" viewBox="0 0 400 408" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Hexhaven Räuber Emote mit Kapuze, Sonnenbrille, Holz- und Lehmkarte">
+  <style>
+    .robber-emote-svg { overflow: visible; --speed: 1; }
+    .emote-pop { transform-origin: 200px 210px; animation: cr-pop-in calc(0.62s / var(--speed)) cubic-bezier(0.22, 1.35, 0.36, 1) both; }
+    .emote-float { transform-origin: 200px 210px; animation: cr-idle-float calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .sunburst-spin { transform-origin: 196px 190px; animation: cr-sunburst calc(15s / var(--speed)) linear infinite; }
+    .robber-head { transform-origin: 196px 248px; animation: cr-head-nod calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .robber-brows { transform-origin: 186px 146px; animation: cr-brows-raise calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .robber-pupils { transform-origin: 186px 162px; animation: cr-eye-glance calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .glasses-arm { transform-origin: 132px 266px; animation: cr-glasses-pull calc(2.4s / var(--speed)) cubic-bezier(0.35, 0, 0.25, 1) infinite; }
+    .lens-glint { animation: cr-lens-glint calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .robber-grin { transform-origin: 194px 218px; animation: cr-grin-pop calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .tooth-sparkle { transform-origin: 211px 216px; animation: cr-tooth-sparkle calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .cards-arm { transform-origin: 266px 282px; animation: cr-cards-flaunt calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .card-brick { transform-origin: 318px 255px; animation: cr-card-fan calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .big-sparkle { transform-origin: 298px 128px; animation: cr-big-sparkle calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .white-rim { opacity: 1; }
+    @keyframes cr-pop-in { 0% { transform: scale(0.15) rotate(-14deg); opacity: 0; } 45% { transform: scale(1.1, 0.94) rotate(3.5deg); opacity: 1; } 70% { transform: scale(0.95, 1.04) rotate(-1.8deg); } 88% { transform: scale(1.02, 0.99) rotate(0.6deg); } 100% { transform: scale(1) rotate(0deg); opacity: 1; } }
+    @keyframes cr-idle-float { 0%, 100% { transform: translateY(0px) scale(1); } 50% { transform: translateY(-4px) scale(1.012); } }
+    @keyframes cr-sunburst { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    @keyframes cr-head-nod { 0%, 100% { transform: rotate(0deg) translateY(0px); } 18% { transform: rotate(-2deg) translateY(-2px); } 38% { transform: rotate(2.5deg) translateY(2px); } 68% { transform: rotate(2deg) translateY(1.5px); } 86% { transform: rotate(-0.8deg) translateY(-1px); } }
+    @keyframes cr-brows-raise { 0%, 16% { transform: translateY(2px); } 32%, 70% { transform: translateY(-4px) rotate(-1.5deg); } 86%, 100% { transform: translateY(2px); } }
+    @keyframes cr-eye-glance { 0%, 18% { transform: translate(0px, 0px); } 32%, 70% { transform: translate(3.5px, -0.5px); } 84%, 100% { transform: translate(0px, 0px); } }
+    @keyframes cr-glasses-pull { 0%, 12% { transform: translate(1px, -11px) rotate(3.2deg); } 28% { transform: translate(-2px, 5px) rotate(-2.4deg); } 40%, 72% { transform: translate(-1px, 2px) rotate(-1.2deg); } 88%, 100% { transform: translate(1px, -11px) rotate(3.2deg); } }
+    @keyframes cr-lens-glint { 0%, 24% { transform: translateX(-24px); opacity: 0.72; } 48% { transform: translateX(16px); opacity: 1; } 70% { transform: translateX(0px); opacity: 0.9; } 100% { transform: translateX(-24px); opacity: 0.72; } }
+    @keyframes cr-grin-pop { 0%, 22% { transform: scale(0.94, 0.92); } 36%, 72% { transform: scale(1.06, 1.07); } 88%, 100% { transform: scale(0.94, 0.92); } }
+    @keyframes cr-tooth-sparkle { 0%, 30% { transform: scale(0) rotate(-35deg); opacity: 0; } 42% { transform: scale(1.35) rotate(12deg); opacity: 1; } 54% { transform: scale(0.95) rotate(32deg); opacity: 1; } 68% { transform: scale(1.15) rotate(55deg); opacity: 0.95; } 80%, 100% { transform: scale(0) rotate(90deg); opacity: 0; } }
+    @keyframes cr-cards-flaunt { 0%, 100% { transform: rotate(0deg) translate(0px, 0px); } 22% { transform: rotate(7deg) translate(4px, -6px); } 36% { transform: rotate(-4deg) translate(-2px, -2px); } 52% { transform: rotate(6deg) translate(3px, -5px); } 70% { transform: rotate(-2deg) translate(-1px, -1px); } }
+    @keyframes cr-card-fan { 0%, 100% { transform: rotate(0deg); } 25%, 58% { transform: rotate(8deg); } }
+    @keyframes cr-big-sparkle { 0%, 14% { transform: scale(0.2) rotate(-25deg); opacity: 0; } 30% { transform: scale(1.18) rotate(8deg); opacity: 1; } 46% { transform: scale(0.92) rotate(0deg); opacity: 1; } 64% { transform: scale(1.08) rotate(14deg); opacity: 1; } 84%, 100% { transform: scale(0.2) rotate(45deg); opacity: 0; } }
+  </style>
+  <defs>
+    <!-- Speech bubble interior clip (used for sunburst + lower torso) -->
+    <clipPath id="bubbleClip-export">
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z"></path>
+    </clipPath>
+
+    <!-- Clip paths for blue sunglass lenses + animated reflections -->
+    <clipPath id="leftLensClip-export">
+      <path d="M 136 177 L 171 173 Q 175 173 175 178 L 172 197 Q 170 205 157 206 L 146 206 Q 137 205 135 196 L 132 183 Q 131 178 136 177 Z"></path>
+    </clipPath>
+    <clipPath id="rightLensClip-export">
+      <path d="M 193 170 L 228 164 Q 233 163 232 169 L 230 189 Q 228 197 215 199 L 204 200 Q 195 200 192 191 L 190 176 Q 189 171 193 170 Z"></path>
+    </clipPath>
+  </defs>
+
+  <g class="emote-pop">
+    <g class="emote-float">
+
+      <!-- Optional crisp white sticker outer rim -->
+      <path class="white-rim" d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="26" stroke-linejoin="round" stroke-linecap="round"></path>
+
+      <!-- Speech Bubble Base Fill -->
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="#FFB71B"></path>
+
+      <!-- CLIPPED INSIDE SPEECH BUBBLE: Sunburst + Cloak Torso -->
+      <g clip-path="url(#bubbleClip-export)">
+        <!-- Rotating Yellow-Orange Cel-Shaded Sunburst -->
+        <g class="sunburst-spin">
+          <circle cx="196" cy="190" r="300" fill="#FF9E16"></circle>
+          <polygon points="196,190 120,-120 218,-120" fill="#FFD147"></polygon>
+          <polygon points="196,190 302,-100 388,-42" fill="#FFB319"></polygon>
+          <polygon points="196,190 450,36 492,124" fill="#FFD147"></polygon>
+          <polygon points="196,190 496,216 462,306" fill="#FF8C0E"></polygon>
+          <polygon points="196,190 404,398 322,456" fill="#FFD147"></polygon>
+          <polygon points="196,190 226,482 128,478" fill="#FF8C0E"></polygon>
+          <polygon points="196,190 30,442 -48,376" fill="#FFC933"></polygon>
+          <polygon points="196,190 -96,282 -118,186" fill="#FF8A0E"></polygon>
+          <polygon points="196,190 -106,86 -58,-4" fill="#FFD147"></polygon>
+          <polygon points="196,190 10,-78 86,-116" fill="#FF8E12"></polygon>
+        </g>
+
+        <!-- Soft warm glow disc behind hood -->
+        <circle cx="196" cy="192" r="106" fill="#FFE066" opacity="0.32"></circle>
+
+        <!-- Cloak Torso (clipped cleanly at bottom border; shoulder capelets & scarf sit in front of arms!) -->
+        <g class="robber-body">
+          <!-- Back cape dark drop -->
+          <path d="M 114 334 L 132 252 L 266 248 L 288 334 Z" fill="#2A2D33" stroke="#1A1D24" stroke-width="8.5" stroke-linejoin="round"></path>
+          <!-- Main charcoal cloak torso -->
+          <path d="M 134 334 C 136 278, 146 254, 174 246 L 236 244 C 266 250, 276 280, 278 334 Z" fill="#484B52" stroke="#1A1D24" stroke-width="8.5" stroke-linejoin="round"></path>
+          <!-- Cel-shaded right torso shadow -->
+          <path d="M 232 248 C 258 254, 270 282, 274 334 L 240 334 C 242 294, 238 268, 232 248 Z" fill="#35383E"></path>
+        </g>
+      </g>
+
+      <!-- Outer Speech Bubble Thick Dark Ink Outline -->
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="none" stroke="#1A1D24" stroke-width="12" stroke-linejoin="round" stroke-linecap="round"></path>
+
+      <!-- ===============================================================
+           ROBBER HEAD & HOOD GROUP (breaks cleanly above top bubble border)
+           =============================================================== -->
+      <g class="robber-head">
+        <!-- Outer Hood Silhouette (smooth, geometric, iconic!) -->
+        <path d="M 122 214 C 110 156, 126 70, 198 54 C 254 44, 276 114, 282 184 C 284 216, 256 238, 222 252 C 178 266, 134 252, 122 214 Z" fill="#46494F" stroke="#1A1D24" stroke-width="9.5" stroke-linejoin="round"></path>
+        <!-- Cel-shaded right side of hood -->
+        <path d="M 218 58 C 256 68, 274 126, 278 184 C 279 208, 260 228, 232 242 C 252 214, 258 164, 246 116 C 240 88, 230 70, 218 58 Z" fill="#34373C"></path>
+        <!-- Subtle highlight rim along upper-left hood -->
+        <path d="M 136 138 C 142 96, 166 70, 200 64" fill="none" stroke="#62666E" stroke-width="6" stroke-linecap="round"></path>
+
+        <!-- Dark Inner Hood Cavity behind the face -->
+        <path d="M 134 198 C 126 154, 140 104, 184 96 C 228 88, 258 134, 258 188 C 258 228, 226 250, 188 250 C 154 250, 140 226, 134 198 Z" fill="#22252B" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round"></path>
+
+        <!-- Face Shape -->
+        <path d="M 142 156 C 140 116, 162 104, 192 108 C 226 112, 244 142, 242 184 C 240 222, 216 244, 186 244 C 158 244, 144 218, 142 156 Z" fill="#F7B68A" stroke="#1A1D24" stroke-width="8" stroke-linejoin="round"></path>
+
+        <!-- Cel-Shaded Forehead Hood Shadow -->
+        <path d="M 146 132 C 156 110, 178 106, 204 114 C 222 120, 232 132, 236 146 C 216 128, 178 122, 146 132 Z" fill="#DC9266"></path>
+        <!-- Cel-Shaded Right Cheek & Jaw Shadow -->
+        <path d="M 228 158 C 238 176, 236 212, 212 232 C 198 242, 180 242, 168 236 C 194 236, 218 222, 224 196 C 228 182, 228 168, 228 158 Z" fill="#DF9569"></path>
+
+        <!-- Smug Eyes peeking over the sunglasses -->
+        <g class="robber-eyes">
+          <!-- Left eye white -->
+          <path d="M 146 164 Q 160 156 174 162 L 173 172 Q 160 175 147 171 Z" fill="#FFFFFF" stroke="#1A1D24" stroke-width="5.5" stroke-linejoin="round"></path>
+          <!-- Right eye white -->
+          <path d="M 192 156 Q 207 148 222 152 L 221 163 Q 207 167 193 164 Z" fill="#FFFFFF" stroke="#1A1D24" stroke-width="5.5" stroke-linejoin="round"></path>
+
+          <!-- Animated Pupils -->
+          <g class="robber-pupils">
+            <circle cx="163" cy="166" r="5" fill="#1A1D24"></circle>
+            <circle cx="165" cy="164" r="1.8" fill="#FFFFFF"></circle>
+
+            <circle cx="209" cy="158" r="5" fill="#1A1D24"></circle>
+            <circle cx="211" cy="156" r="1.8" fill="#FFFFFF"></circle>
+          </g>
+
+          <!-- Expressive Smug Eyebrows -->
+          <g class="robber-brows">
+            <path d="M 144 148 Q 158 139 175 150" fill="none" stroke="#1A1D24" stroke-width="8" stroke-linecap="round"></path>
+            <path d="M 190 147 Q 205 135 224 138" fill="none" stroke="#1A1D24" stroke-width="8" stroke-linecap="round"></path>
+          </g>
+        </g>
+
+        <!-- Clean Cartoon Nose -->
+        <path d="M 176 184 C 172 195, 174 203, 184 202 C 190 201, 193 198, 194 194" fill="#F7B68A" stroke="#1A1D24" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"></path>
+
+        <!-- Big Cheeky Grin -->
+        <g class="robber-grin">
+          <path d="M 170 214 Q 196 212 220 201 C 218 220, 202 229, 184 228 C 175 227, 171 221, 170 214 Z" fill="#FFFFFF" stroke="#1A1D24" stroke-width="6.5" stroke-linejoin="round"></path>
+          <!-- Subtle bottom-lip shadow under grin -->
+          <path d="M 180 233 Q 194 236 205 231" fill="none" stroke="#C97D52" stroke-width="4" stroke-linecap="round"></path>
+        </g>
+
+        <!-- Golden Tooth Sparkle -->
+        <g class="tooth-sparkle">
+          <path d="M 211 203 L 214 213 L 224 216 L 214 219 L 211 229 L 208 219 L 198 216 L 208 213 Z" fill="#FFE53B" stroke="#1A1D24" stroke-width="3.8" stroke-linejoin="round"></path>
+        </g>
+      </g>
+
+      <!-- ===============================================================
+           LEFT ARM + HAND + SUNGLASSES (Connected Sleeve! Pulls down!)
+           =============================================================== -->
+      <g class="glasses-arm">
+        <!-- Connected Dark Cloak Arm (Shoulder -> Bent Elbow -> Forearm) -->
+        <path d="M 138 286 C 102 308, 66 306, 62 276 C 58 250, 74 214, 84 198 L 124 212 C 118 232, 114 248, 116 258 C 122 254, 134 252, 144 256 L 138 286 Z" fill="#484B52" stroke="#1A1D24" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round"></path>
+        <!-- Cel-shaded underside of bent arm -->
+        <path d="M 68 278 C 72 296, 102 298, 132 280 L 126 268 C 100 282, 80 282, 74 268 Z" fill="#34373C"></path>
+        <!-- Sleeve Cuff Rim -->
+        <path d="M 84 202 Q 104 214 124 212" fill="none" stroke="#1A1D24" stroke-width="7.5" stroke-linecap="round"></path>
+
+        <!-- Wrist connecting sleeve cleanly to hand -->
+        <path d="M 88 202 L 94 184 L 122 190 L 116 211 Q 102 213 88 202 Z" fill="#F7B68A" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round"></path>
+
+        <!-- Sunglasses Frame & Cel-Shaded Blue Lenses -->
+        <g>
+          <!-- Right temple arm tucking into hood -->
+          <path d="M 232 167 L 246 161" fill="none" stroke="#2E5E99" stroke-width="10" stroke-linecap="round"></path>
+          <path d="M 232 167 L 246 161" fill="none" stroke="#1A1D24" stroke-width="14" stroke-linecap="round" opacity="0.25"></path>
+
+          <!-- Outer thick frame silhouette -->
+          <path d="M 125 174 L 175 168 Q 182 167 187 166 L 234 159 Q 241 158 240 166 L 236 191 Q 233 204 216 206 L 201 207 Q 188 207 185 194 L 183 185 Q 182 182 179 185 L 177 195 Q 174 211 158 212 L 144 212 Q 129 211 126 196 L 123 181 Q 122 175 125 174 Z" fill="#2E63A3" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round"></path>
+
+          <!-- Left Lens with Cel-Shading & Animated Reflection -->
+          <g clip-path="url(#leftLensClip-export)">
+            <rect x="128" y="168" width="52" height="44" fill="#1C4673"></rect>
+            <rect x="128" y="168" width="52" height="14" fill="#3272B8"></rect>
+            <rect x="128" y="195" width="52" height="18" fill="#102945"></rect>
+            <g class="lens-glint">
+              <polygon points="140,166 154,166 144,212 130,212" fill="#C9E2FA"></polygon>
+              <polygon points="159,166 165,166 155,212 149,212" fill="#FFFFFF" opacity="0.8"></polygon>
+            </g>
+          </g>
+
+          <!-- Right Lens with Cel-Shading & Animated Reflection -->
+          <g clip-path="url(#rightLensClip-export)">
+            <rect x="186" y="160" width="52" height="44" fill="#1C4673"></rect>
+            <rect x="186" y="160" width="52" height="14" fill="#3272B8"></rect>
+            <rect x="186" y="187" width="52" height="18" fill="#102945"></rect>
+            <g class="lens-glint">
+              <polygon points="198,158 212,158 202,204 188,204" fill="#C9E2FA"></polygon>
+              <polygon points="217,158 223,158 213,204 207,204" fill="#FFFFFF" opacity="0.8"></polygon>
+            </g>
+          </g>
+
+          <!-- Crisp inner lens outlines -->
+          <path d="M 136 177 L 171 173 Q 175 173 175 178 L 172 197 Q 170 205 157 206 L 146 206 Q 137 205 135 196 L 132 183 Q 131 178 136 177 Z" fill="none" stroke="#1A1D24" stroke-width="4.5" stroke-linejoin="round"></path>
+          <path d="M 193 170 L 228 164 Q 233 163 232 169 L 230 189 Q 228 197 215 199 L 204 200 Q 195 200 192 191 L 190 176 Q 189 171 193 170 Z" fill="none" stroke="#1A1D24" stroke-width="4.5" stroke-linejoin="round"></path>
+        </g>
+
+        <!-- Simplified Chunky Hand gripping the left rim of the sunglasses -->
+        <g>
+          <!-- Palm -->
+          <path d="M 88 184 C 84 168, 96 154, 114 152 L 130 154 C 138 156, 138 166, 128 168 L 122 170 C 128 176, 128 194, 116 200 C 102 204, 90 196, 88 184 Z" fill="#F7B68A" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round"></path>
+          <!-- Cel-shaded palm shadow -->
+          <path d="M 94 192 C 102 198, 116 196, 122 186 C 114 191, 102 192, 94 192 Z" fill="#DF9569"></path>
+          <!-- Clean simplified finger curl lines -->
+          <path d="M 102 167 Q 114 164 123 170" fill="none" stroke="#1A1D24" stroke-width="5.5" stroke-linecap="round"></path>
+          <path d="M 100 178 Q 112 176 119 182" fill="none" stroke="#1A1D24" stroke-width="5.5" stroke-linecap="round"></path>
+        </g>
+      </g>
+
+      <!-- ===============================================================
+           RIGHT ARM + HAND + AUTHENTIC HEXHAVEN CARDS (Wood & Brick!)
+           =============================================================== -->
+      <g class="cards-arm">
+        <!-- Connected Thick Dark Cloak Arm (Shoulder -> Bent Elbow -> Raised Wrist) -->
+        <path d="M 248 261 L 274 259 C 282 275, 290 284, 296 282 C 300 280, 300 272, 298 264 L 328 270 C 334 296, 328 318, 308 322 C 286 326, 264 307, 246 287 Z" fill="#484B52" stroke="#1A1D24" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round"></path>
+        <!-- Cel-shaded underside of right arm -->
+        <path d="M 254 285 C 272 305, 292 318, 310 316 C 318 314, 324 306, 324 296 C 314 304, 296 306, 278 293 L 262 275 Z" fill="#34373C"></path>
+
+        <!-- Back Card: HEXHAVEN WOOD / HOLZ (Forest Green + Pine Tree) -->
+        <g class="card-wood">
+          <rect x="280" y="168" width="52" height="72" rx="9" transform="rotate(-4 306 204)" fill="#F7EED4" stroke="#1A1D24" stroke-width="6.5" stroke-linejoin="round"></rect>
+          <rect x="286" y="174" width="40" height="60" rx="5" transform="rotate(-4 306 204)" fill="#5A9A49"></rect>
+          <!-- Simple Geometric Pine Tree Icon -->
+          <g transform="rotate(-4 306 204)">
+            <rect x="303" y="216" width="6" height="10" rx="1.5" fill="#6E4427" stroke="#1A1D24" stroke-width="2.8"></rect>
+            <polygon points="306,181 319,200 313,200 321,217 291,217 299,200 293,200" fill="#3B7A33" stroke="#1A1D24" stroke-width="3.2" stroke-linejoin="round"></polygon>
+          </g>
+        </g>
+
+        <!-- Front Card: HEXHAVEN BRICK / LEHM (Brick Red + 3-Brick Icon) -->
+        <g class="card-brick">
+          <rect x="312" y="178" width="52" height="72" rx="9" transform="rotate(19 338 214)" fill="#F7EED4" stroke="#1A1D24" stroke-width="6.5" stroke-linejoin="round"></rect>
+          <rect x="318" y="184" width="40" height="60" rx="5" transform="rotate(19 338 214)" fill="#C7472F"></rect>
+          <!-- Simple Geometric 3-Brick Wall Icon -->
+          <g transform="rotate(19 338 214)" fill="#E06447" stroke="#1A1D24" stroke-width="3" stroke-linejoin="round">
+            <rect x="329" y="200" width="18" height="10" rx="1.5"></rect>
+            <rect x="321" y="210" width="17" height="10" rx="1.5"></rect>
+            <rect x="338" y="210" width="17" height="10" rx="1.5"></rect>
+          </g>
+        </g>
+
+        <!-- Wrist + Simplified Chunky Hand gripping the Hexhaven Cards -->
+        <g>
+          <!-- Wrist & Palm -->
+          <path d="M 294 268 C 292 250, 304 236, 318 228 C 324 224, 334 228, 338 236 L 344 248 C 348 258, 342 272, 328 282 L 316 292 C 304 294, 294 282, 294 268 Z" fill="#F7B68A" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round"></path>
+          <!-- Cel-shaded hand shadow -->
+          <path d="M 304 284 C 316 286, 332 276, 338 262 C 334 276, 322 288, 304 284 Z" fill="#DF9569"></path>
+          <!-- Thumb wrapping cleanly over the Brick card -->
+          <path d="M 306 244 C 302 232, 312 222, 322 230 L 330 242" fill="#F7B68A" stroke="#1A1D24" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"></path>
+          <!-- Clean simplified finger lines -->
+          <path d="M 318 242 L 328 254" fill="none" stroke="#1A1D24" stroke-width="5.5" stroke-linecap="round"></path>
+          <path d="M 309 252 L 318 262" fill="none" stroke="#1A1D24" stroke-width="5.5" stroke-linecap="round"></path>
+        </g>
+      </g>
+
+      <!-- ===============================================================
+           CLOAK SHOULDER CAPELETS & RED SCARF (Layered OVER shoulder joints!)
+           =============================================================== -->
+      <g class="robber-shoulders-front">
+        <path d="M 124 262 C 136 240, 162 238, 186 250 L 164 278 C 148 278, 134 272, 124 262 Z" fill="#484B52" stroke="#1A1D24" stroke-width="8" stroke-linejoin="round"></path>
+        <path d="M 218 250 C 244 236, 272 242, 284 264 C 266 280, 242 280, 224 274 Z" fill="#484B52" stroke="#1A1D24" stroke-width="8" stroke-linejoin="round"></path>
+        <path d="M 148 242 C 176 256, 226 248, 260 222 C 268 232, 264 244, 250 256 C 228 274, 206 286, 184 302 C 166 284, 152 266, 148 242 Z" fill="#C92A35" stroke="#1A1D24" stroke-width="8.5" stroke-linejoin="round"></path>
+        <path d="M 156 260 C 186 270, 226 258, 254 234 C 246 254, 218 274, 184 294 C 172 280, 162 270, 156 260 Z" fill="#9C1D26"></path>
+        <path d="M 158 246 C 178 255, 204 252, 222 244 C 204 258, 176 260, 158 246 Z" fill="#E34954"></path>
+      </g>
+
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,197 @@
+<svg class="hexhaven-emote-svg show-white-rim" viewBox="0 0 400 408" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Hexhaven Daumen drücken und Schwitzen Emote mit nervösem Siedler">
+  <style>
+    .hexhaven-emote-svg { overflow: visible; --speed: 1; }
+    .emote-pop { transform-origin: 200px 210px; animation: cr-pop-in calc(0.62s / var(--speed)) cubic-bezier(0.22, 1.35, 0.36, 1) both; }
+    .emote-float { transform-origin: 200px 210px; animation: cr-idle-float calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .sunburst-spin { transform-origin: 200px 205px; animation: cr-sunburst calc(16s / var(--speed)) linear infinite; }
+    .ns-body { transform-origin: 200px 330px; animation: cr-ns-body calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .ns-head { transform-origin: 200px 248px; animation: cr-ns-head calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .ns-arms { transform-origin: 200px 300px; animation: cr-ns-arms calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .ns-sweat { transform-origin: 152px 172px; animation: cr-ns-sweat calc(2.4s / var(--speed)) ease-in infinite; }
+    .white-rim { opacity: 1; }
+
+    @keyframes cr-pop-in {
+      0%   { transform: scale(0.15) rotate(-14deg); opacity: 0; }
+      45%  { transform: scale(1.1, 0.94) rotate(3.5deg); opacity: 1; }
+      70%  { transform: scale(0.95, 1.04) rotate(-1.8deg); }
+      88%  { transform: scale(1.02, 0.99) rotate(0.6deg); }
+      100% { transform: scale(1) rotate(0deg); opacity: 1; }
+    }
+    @keyframes cr-idle-float {
+      0%, 100% { transform: translateY(0px); }
+      50%      { transform: translateY(-2.5px); }
+    }
+    @keyframes cr-sunburst {
+      from { transform: rotate(0deg); }
+      to   { transform: rotate(360deg); }
+    }
+    /* Tense hopeful shiver in torso */
+    @keyframes cr-ns-body {
+      0%, 100% { transform: translate(0px, 0px); }
+      18%      { transform: translate(-1.2px, -1.5px); }
+      28%      { transform: translate(1.2px, -1px); }
+      38%      { transform: translate(-1px, -1.5px); }
+      50%      { transform: translate(0px, 0px); }
+      68%      { transform: translate(-1.2px, -1px); }
+      78%      { transform: translate(1.2px, -1.5px); }
+      88%      { transform: translate(0px, 0px); }
+    }
+    /* Head trembles anxiously while peeking up hopefully */
+    @keyframes cr-ns-head {
+      0%, 100% { transform: translate(0px, 0px) rotate(0deg); }
+      16%      { transform: translate(-1.5px, -2px) rotate(-1.5deg); }
+      26%      { transform: translate(1.5px, -1.5px) rotate(1.2deg); }
+      36%      { transform: translate(-1.5px, -2px) rotate(-1.2deg); }
+      48%      { transform: translate(0px, -1px) rotate(0deg); }
+      66%      { transform: translate(1.5px, -2px) rotate(1.5deg); }
+      76%      { transform: translate(-1.5px, -1.5px) rotate(-1.2deg); }
+      86%      { transform: translate(0px, 0px) rotate(0deg); }
+    }
+    /* Clasped hands + sleeves squeeze and tremble together as one rigid unit */
+    @keyframes cr-ns-arms {
+      0%, 100% { transform: translate(0px, 0px) scale(1); }
+      18%      { transform: translate(-2px, -3px) scale(1.02); }
+      26%      { transform: translate(2px, -2px) scale(1.02); }
+      34%      { transform: translate(-2px, -3.5px) scale(1.03); }
+      44%      { transform: translate(1.5px, -2px) scale(1.01); }
+      54%      { transform: translate(0px, 0px) scale(1); }
+      68%      { transform: translate(-2px, -3px) scale(1.02); }
+      76%      { transform: translate(2px, -2.5px) scale(1.02); }
+      84%      { transform: translate(-1px, -1.5px) scale(1.01); }
+    }
+    /* Big cartoon sweat drop swells at temple and drips down */
+    @keyframes cr-ns-sweat {
+      0%, 8%   { transform: translateY(-4px) scale(0.4); opacity: 0; }
+      22%      { transform: translateY(0px) scale(1.06); opacity: 1; }
+      34%      { transform: translateY(2px) scale(1); opacity: 1; }
+      66%      { transform: translateY(24px) scale(0.96, 1.08); opacity: 1; }
+      82%      { transform: translateY(40px) scale(0.75, 1.12); opacity: 0; }
+      100%     { transform: translateY(40px) scale(0.75, 1.12); opacity: 0; }
+    }
+  </style>
+  <defs>
+    <clipPath id="bubbleClip-ns">
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" />
+    </clipPath>
+  </defs>
+
+  <g class="emote-pop">
+    <g class="emote-float">
+
+      <!-- Optional crisp white sticker outer rim -->
+      <path class="white-rim" d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="26" stroke-linejoin="round" stroke-linecap="round" />
+
+      <!-- Sticker Base Fill -->
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="#E85A75" />
+
+      <!-- CLIPPED INSIDE FRAME: Vibrant Coral-Pink Sunburst + Settler Torso -->
+      <g clip-path="url(#bubbleClip-ns)">
+        <g class="sunburst-spin">
+          <circle cx="200" cy="205" r="300" fill="#E85A75" />
+          <polygon points="200,205 120,-105 218,-105" fill="#FF8DA1" />
+          <polygon points="200,205 302,-85 390,-25" fill="#C43B56" />
+          <polygon points="200,205 456,51 498,139" fill="#FF98AA" />
+          <polygon points="200,205 498,231 462,321" fill="#C43B56" />
+          <polygon points="200,205 404,413 322,471" fill="#FF8DA1" />
+          <polygon points="200,205 226,493 128,489" fill="#C43B56" />
+          <polygon points="200,205 30,457 -48,391" fill="#FF98AA" />
+          <polygon points="200,205 -96,297 -118,201" fill="#C43B56" />
+          <polygon points="200,205 -106,101 -58,11" fill="#FF8DA1" />
+          <polygon points="200,205 10,-63 86,-101" fill="#C43B56" />
+        </g>
+        <circle cx="200" cy="205" r="112" fill="#FFC2CE" opacity="0.28" />
+
+        <!-- Settler Torso (Steel-Blue Vest + Unified Y-Collar) -->
+        <g class="ns-body">
+          <path d="M 134 338 L 130 264 C 156 246, 244 246, 268 264 L 264 338 Z" fill="#3D6C9E" />
+          <path d="M 226 256 C 246 262, 258 282, 260 336 L 232 336 C 232 298, 230 272, 226 256 Z" fill="#2A4E75" />
+          <path d="M 134 338 L 130 264 C 156 246, 244 246, 268 264 L 264 338 Z" fill="none" stroke="#1A1D24" stroke-width="8.5" stroke-linejoin="round" />
+          <!-- Neck & Unified Seamless Y-Shaped Cream V-Collar -->
+          <path d="M 168 242 L 232 242 L 234 276 L 200 300 L 166 276 Z" fill="#F2AF82" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+          <path d="M 172 244 L 228 244 L 224 266 Q 200 276 176 266 Z" fill="#D48960" />
+          <path d="M 156 254 L 172 252 C 176 274, 186 286, 200 296 C 214 286, 224 274, 228 252 L 244 254 C 236 282, 222 300, 206 310 L 206 338 L 194 338 L 194 310 C 178 300, 164 282, 156 254 Z" fill="#E6D6B5" stroke="#1A1D24" stroke-width="7" stroke-linejoin="round" />
+        </g>
+      </g>
+
+      <!-- Outer Sticker Frame Thick Dark Ink Outline -->
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="none" stroke="#1A1D24" stroke-width="12" stroke-linejoin="round" stroke-linecap="round" />
+
+      <!-- ===============================================================
+           NERVOUS HOPEFUL SETTLER HEAD + DRIPPING SWEAT DROP
+           =============================================================== -->
+      <g class="ns-head">
+        <g transform="translate(20, 14) scale(0.90)">
+          <!-- Back hair tufts -->
+          <path d="M 122 214 L 110 236 L 126 238 L 122 254 L 146 244 Z" fill="#633F26" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+          <path d="M 278 214 L 290 236 L 274 238 L 278 254 L 254 244 Z" fill="#633F26" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+          <!-- Ears -->
+          <path d="M 134 176 C 118 172, 114 196, 122 212 C 126 220, 136 222, 142 216 Z" fill="#F2AF82" stroke="#1A1D24" stroke-width="8" stroke-linejoin="round" />
+          <path d="M 266 176 C 282 172, 286 196, 278 212 C 274 220, 264 222, 258 216 Z" fill="#F2AF82" stroke="#1A1D24" stroke-width="8" stroke-linejoin="round" />
+          <!-- Face Shape -->
+          <path d="M 134 134 Q 200 94 266 134 L 262 214 C 258 244, 240 264, 220 272 C 208 276, 192 276, 180 272 C 160 264, 142 244, 138 214 Z" fill="#F6B88C" />
+          <path d="M 146 234 C 158 258, 178 270, 200 272 C 222 270, 242 258, 254 234 C 240 256, 222 264, 200 264 C 178 264, 160 256, 146 234 Z" fill="#DC9368" />
+          <ellipse cx="162" cy="204" rx="16" ry="9" fill="#ED7968" opacity="0.45" />
+          <ellipse cx="238" cy="204" rx="16" ry="9" fill="#ED7968" opacity="0.45" />
+          <path d="M 134 134 Q 200 94 266 134 L 262 214 C 258 244, 240 264, 220 272 C 208 276, 192 276, 180 272 C 160 264, 142 244, 138 214 Z" fill="none" stroke="#1A1D24" stroke-width="9" stroke-linejoin="round" />
+          <!-- Spiky Brown Settler Hair -->
+          <path d="M 122 178 L 106 168 L 122 146 L 108 132 L 130 110 C 134 96, 146 82, 160 76 L 154 66 C 176 66, 192 60, 214 60 L 222 52 C 236 62, 246 72, 256 80 C 274 92, 282 114, 280 134 L 292 144 L 278 156 L 290 172 L 274 182 L 264 150 L 254 132 L 246 148 L 238 118 L 214 134 L 216 112 L 178 136 L 180 114 L 146 146 L 144 126 L 130 156 Z" fill="#875A39" stroke="#1A1D24" stroke-width="9" stroke-linejoin="round" />
+          <path d="M 152 94 C 170 76, 206 68, 234 78 C 212 80, 184 86, 152 94 Z" fill="#AA7852" />
+
+          <!-- Wide Anxious Hopeful Almond Eyes Looking Slightly Up -->
+          <path d="M 152 184 C 154 166, 186 166, 188 184 C 186 196, 154 196, 152 184 Z" fill="#FFFFFF" stroke="#1A1D24" stroke-width="6.5" stroke-linejoin="round" />
+          <circle cx="172" cy="181" r="9.5" fill="#1A1D24" />
+          <circle cx="168" cy="177" r="3.5" fill="#FFFFFF" />
+          <circle cx="176" cy="184" r="1.8" fill="#FFFFFF" />
+
+          <path d="M 212 184 C 214 166, 246 166, 248 184 C 246 196, 214 196, 212 184 Z" fill="#FFFFFF" stroke="#1A1D24" stroke-width="6.5" stroke-linejoin="round" />
+          <circle cx="232" cy="181" r="9.5" fill="#1A1D24" />
+          <circle cx="228" cy="177" r="3.5" fill="#FFFFFF" />
+          <circle cx="236" cy="184" r="1.8" fill="#FFFFFF" />
+
+          <!-- Worried Upturned Eyebrows -->
+          <path d="M 148 164 Q 168 158 186 150" fill="none" stroke="#1A1D24" stroke-width="9.5" stroke-linecap="round" />
+          <path d="M 214 150 Q 232 158 252 164" fill="none" stroke="#1A1D24" stroke-width="9.5" stroke-linecap="round" />
+
+          <!-- Cute Rounded Nose -->
+          <path d="M 188 202 C 190 212, 210 212, 212 202" fill="#EB8F73" stroke="#1A1D24" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" />
+
+          <!-- Tight Nervous Clenched-Teeth Grin -->
+          <path d="M 166 228 Q 200 232 232 226 C 238 226, 238 242, 228 244 Q 200 248 170 246 C 160 245, 158 229, 166 228 Z" fill="#FFFFFF" stroke="#1A1D24" stroke-width="7" stroke-linejoin="round" />
+          <path d="M 168 237 Q 200 240 230 235" fill="none" stroke="#C5CFD9" stroke-width="3" stroke-linecap="round" />
+
+          <!-- Bold Cartoon Sweat Drop on Left Temple -->
+          <g class="ns-sweat">
+            <path d="M 139 162 C 139 162, 130 177, 130 185 C 130 191, 134 195, 139 195 C 144 195, 148 191, 148 185 C 148 177, 139 162, 139 162 Z" fill="#6CD3F5" stroke="#1A1D24" stroke-width="5.5" stroke-linejoin="round" />
+            <ellipse cx="136.5" cy="183" rx="2.3" ry="4.5" fill="#FFFFFF" opacity="0.85" />
+          </g>
+        </g>
+      </g>
+
+      <!-- ===============================================================
+           CLEAN #12-STYLE STRUCTURED ARMS + UNIFIED CLASPED HANDS (No Banana Arms!)
+           =============================================================== -->
+      <g class="ns-arms">
+        <g transform="translate(0, 8)">
+          <!-- Unified Hopeful Clasped Hands Drawn BEHIND Sleeves So Wrists Emerge Cleanly -->
+          <g>
+            <path d="M 200 264 C 190 264, 182 276, 178 296 L 174 320 L 194 328 L 200 322 Z" fill="#F6B88C" />
+            <path d="M 200 264 C 210 264, 218 276, 222 296 L 226 320 L 206 328 L 200 322 Z" fill="#EAA678" />
+            <path d="M 200 264 C 190 264, 182 276, 178 296 L 174 320 L 194 328 L 200 322 L 206 328 L 226 320 L 222 296 C 218 276, 210 264, 200 264 Z" fill="none" stroke="#1A1D24" stroke-width="7" stroke-linejoin="round" />
+            <line x1="200" y1="266" x2="200" y2="322" stroke="#1A1D24" stroke-width="4.5" stroke-linecap="round" />
+          </g>
+
+          <!-- Left Arm (Structured #12-style Straight Upper Arm + Clean Elbow -> Sleeve Ends Over Left Wrist) -->
+          <path d="M 136 258 C 118 264, 112 278, 112 298 L 112 318 C 112 336, 124 342, 144 340 L 196 324 L 180 302 L 146 312 L 142 266 Z" fill="#E3D2B0" />
+          <path d="M 116 324 C 120 338, 132 340, 148 338 L 194 322 L 188 313 L 146 326 C 130 328, 122 324, 116 314 Z" fill="#C4B08A" />
+          <path d="M 136 258 C 118 264, 112 278, 112 298 L 112 318 C 112 336, 124 342, 144 340 L 196 324 L 180 302 L 146 312 L 142 266 Z" fill="none" stroke="#1A1D24" stroke-width="8" stroke-linejoin="round" />
+
+          <!-- Right Arm (Exact Mirror -> Sleeve Ends Over Right Wrist) -->
+          <path d="M 264 258 C 282 264, 288 278, 288 298 L 288 318 C 288 336, 276 342, 256 340 L 204 324 L 220 302 L 254 312 L 258 266 Z" fill="#E3D2B0" />
+          <path d="M 284 324 C 280 338, 268 340, 252 338 L 206 322 L 212 313 L 254 326 C 270 328, 278 324, 284 314 Z" fill="#C4B08A" />
+          <path d="M 264 258 C 282 264, 288 278, 288 298 L 288 318 C 288 336, 276 342, 256 340 L 204 324 L 220 302 L 254 312 L 258 266 Z" fill="none" stroke="#1A1D24" stroke-width="8" stroke-linejoin="round" />
+        </g>
+      </g>
+
+    </g>
+  </g>
+</svg>

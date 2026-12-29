@@ -1,0 +1,192 @@
+<svg class="hexhaven-emote-svg show-white-rim" viewBox="0 0 400 408" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Hexhaven NOPE Emote mit verschränkten Armen, Kopfschütteln und rotem X">
+  <style>
+    .hexhaven-emote-svg { overflow: visible; --speed: 1; }
+    .emote-pop { transform-origin: 200px 210px; animation: cr-pop-in calc(0.62s / var(--speed)) cubic-bezier(0.22, 1.35, 0.36, 1) both; }
+    .emote-float { transform-origin: 200px 210px; animation: cr-idle-float calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .sunburst-spin { transform-origin: 200px 205px; animation: cr-sunburst calc(16s / var(--speed)) linear infinite; }
+    .nope-body { transform-origin: 196px 320px; animation: cr-nope-body calc(2.2s / var(--speed)) ease-in-out infinite; }
+    .nope-head { transform-origin: 196px 248px; animation: cr-nope-shake calc(2.2s / var(--speed)) ease-in-out infinite; }
+    .nope-x { transform-origin: 314px 112px; animation: cr-x-stamp calc(2.2s / var(--speed)) cubic-bezier(0.22, 1.25, 0.36, 1) infinite; }
+    .white-rim { opacity: 1; }
+
+    @keyframes cr-pop-in {
+      0%   { transform: scale(0.15) rotate(-14deg); opacity: 0; }
+      45%  { transform: scale(1.1, 0.94) rotate(3.5deg); opacity: 1; }
+      70%  { transform: scale(0.95, 1.04) rotate(-1.8deg); }
+      88%  { transform: scale(1.02, 0.99) rotate(0.6deg); }
+      100% { transform: scale(1) rotate(0deg); opacity: 1; }
+    }
+    @keyframes cr-idle-float {
+      0%, 100% { transform: translateY(0px); }
+      50%      { transform: translateY(-2.5px); }
+    }
+    @keyframes cr-sunburst {
+      from { transform: rotate(0deg); }
+      to   { transform: rotate(360deg); }
+    }
+    @keyframes cr-nope-body {
+      0%, 100% { transform: translateX(0px) rotate(0deg); }
+      18%      { transform: translateX(-2.5px) rotate(-1deg); }
+      32%      { transform: translateX(2.5px) rotate(1deg); }
+      46%      { transform: translateX(-2px) rotate(-0.8deg); }
+      60%      { transform: translateX(1.5px) rotate(0.6deg); }
+      74%      { transform: translateX(0px) rotate(0deg); }
+    }
+    /* Crisp, organic tapering "No-no-no!" head shake */
+    @keyframes cr-nope-shake {
+      0%, 8%   { transform: translateX(0px) rotate(0deg); }
+      18%      { transform: translateX(-8px) rotate(-4deg); }
+      32%      { transform: translateX(8px) rotate(4deg); }
+      46%      { transform: translateX(-6px) rotate(-3deg); }
+      60%      { transform: translateX(4.5px) rotate(2deg); }
+      74%, 100%{ transform: translateX(0px) rotate(-1deg); }
+    }
+    /* Red X slams down like a stamp and stays stamped! */
+    @keyframes cr-x-stamp {
+      0%, 10%  { transform: scale(1.7) rotate(-20deg); opacity: 0; }
+      22%      { transform: scale(0.86) rotate(5deg); opacity: 1; }
+      32%      { transform: scale(1.08) rotate(-3deg); opacity: 1; }
+      44%, 100%{ transform: scale(1) rotate(0deg); opacity: 1; }
+    }
+  </style>
+  <defs>
+    <clipPath id="bubbleClip-nope">
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" />
+    </clipPath>
+  </defs>
+
+  <g class="emote-pop">
+    <g class="emote-float">
+
+      <!-- Optional crisp white sticker outer rim -->
+      <path class="white-rim" d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="26" stroke-linejoin="round" stroke-linecap="round" />
+
+      <!-- Sticker Base Fill -->
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="#4B5563" />
+
+      <!-- CLIPPED INSIDE FRAME: Cool Graphite-Charcoal Sunburst (Makes Red X Pop!) -->
+      <g clip-path="url(#bubbleClip-nope)">
+        <g class="sunburst-spin">
+          <circle cx="200" cy="205" r="300" fill="#4B5563" />
+          <polygon points="200,205 120,-105 218,-105" fill="#6B7687" />
+          <polygon points="200,205 302,-85 390,-25" fill="#323A46" />
+          <polygon points="200,205 456,51 498,139" fill="#748091" />
+          <polygon points="200,205 498,231 462,321" fill="#323A46" />
+          <polygon points="200,205 404,413 322,471" fill="#6B7687" />
+          <polygon points="200,205 226,493 128,489" fill="#323A46" />
+          <polygon points="200,205 30,457 -48,391" fill="#748091" />
+          <polygon points="200,205 -96,297 -118,201" fill="#323A46" />
+          <polygon points="200,205 -106,101 -58,11" fill="#6B7687" />
+          <polygon points="200,205 10,-63 86,-101" fill="#323A46" />
+        </g>
+        <circle cx="200" cy="205" r="108" fill="#9CA7B8" opacity="0.22" />
+      </g>
+
+      <!-- Outer Sticker Frame Thick Dark Ink Outline -->
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="none" stroke="#1A1D24" stroke-width="12" stroke-linejoin="round" stroke-linecap="round" />
+
+      <!-- ===============================================================
+           SETTLER TORSO + FIRMLY CROSSED ARMS (Breaks slightly over bottom!)
+           =============================================================== -->
+      <g class="nope-body">
+        <!-- Dark-Slate Vest Torso (cleanly behind both crossed arms!) -->
+        <path d="M 134 328 L 130 254 C 148 238, 244 238, 262 254 L 258 328 Z" fill="#4C555E" stroke="#1A1D24" stroke-width="8.5" stroke-linejoin="round" />
+        <path d="M 224 246 C 244 252, 254 274, 256 326 L 230 326 C 230 288, 228 262, 224 246 Z" fill="#363E46" />
+
+        <!-- Neck & Cream V-Collar -->
+        <path d="M 164 232 L 228 232 L 232 266 L 196 288 L 160 266 Z" fill="#F2AF82" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+        <path d="M 168 234 L 224 234 L 220 256 Q 196 266 172 256 Z" fill="#D48960" />
+        <path d="M 150 242 L 166 240 C 170 262, 182 274, 196 284 C 210 274, 222 262, 226 240 L 242 242 C 234 272, 218 292, 196 302 C 174 292, 158 272, 150 242 Z" fill="#E6D6B5" stroke="#1A1D24" stroke-width="7" stroke-linejoin="round" />
+
+        <!-- Right Crossed Arm (starts cleanly at right vest edge x=262, IN FRONT of torso!) -->
+        <path d="M 262 254 C 288 268, 296 298, 282 326 C 272 346, 236 346, 192 336 L 198 306 C 228 312, 248 310, 254 302 C 260 294, 260 274, 262 254 Z" fill="#E3D2B0" stroke="#1A1D24" stroke-width="8" stroke-linejoin="round" />
+        <path d="M 198 326 C 238 336, 268 336, 278 320 C 274 340, 240 344, 194 334 Z" fill="#C4B08A" />
+        <!-- Right Hand tucked over left elbow -->
+        <path d="M 214 298 C 228 292, 248 298, 252 312 C 242 322, 222 322, 210 314 Z" fill="#F6B88C" stroke="#1A1D24" stroke-width="7" stroke-linejoin="round" />
+
+        <!-- Left Crossed Arm (starts cleanly at left vest edge x=130, IN FRONT of torso!) -->
+        <path d="M 130 254 C 104 268, 98 298, 114 326 C 128 350, 166 354, 218 330 L 234 312 C 228 298, 214 294, 198 302 C 174 314, 150 316, 144 308 C 138 300, 134 274, 130 254 Z" fill="#E3D2B0" stroke="#1A1D24" stroke-width="8" stroke-linejoin="round" />
+        <path d="M 118 324 C 134 346, 168 348, 214 326 L 208 316 C 166 334, 138 334, 124 314 Z" fill="#C4B08A" />
+
+        <!-- Left Hand resting prominently on upper arm -->
+        <g>
+          <path d="M 142 296 C 144 282, 162 278, 178 286 C 186 290, 186 306, 174 312 C 158 316, 142 308, 142 296 Z" fill="#F6B88C" stroke="#1A1D24" stroke-width="7" stroke-linejoin="round" />
+          <path d="M 148 292 L 168 292 M 148 301 L 166 301" fill="none" stroke="#1A1D24" stroke-width="4.5" stroke-linecap="round" />
+        </g>
+      </g>
+
+      <!-- ===============================================================
+           EXACT SAME SETTLER HEAD (Unimpressed Half-Lidded "Nope!" Face!)
+           =============================================================== -->
+      <g class="nope-head">
+        <g transform="translate(14, 8) scale(0.91)">
+          <!-- Back hair tufts -->
+          <path d="M 122 214 L 110 236 L 126 238 L 122 254 L 146 244 Z" fill="#633F26" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+          <path d="M 278 214 L 290 236 L 274 238 L 278 254 L 254 244 Z" fill="#633F26" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+
+          <!-- Ears -->
+          <path d="M 134 176 C 118 172, 114 196, 122 212 C 126 220, 136 222, 142 216 Z" fill="#F2AF82" stroke="#1A1D24" stroke-width="8" stroke-linejoin="round" />
+          <path d="M 266 176 C 282 172, 286 196, 278 212 C 274 220, 264 222, 258 216 Z" fill="#F2AF82" stroke="#1A1D24" stroke-width="8" stroke-linejoin="round" />
+
+          <!-- Face Shape (arched cleanly behind bangs!) -->
+          <path d="M 134 134 Q 200 94 266 134 L 262 214 C 258 244, 240 264, 220 272 C 208 276, 192 276, 180 272 C 160 264, 142 244, 138 214 Z" fill="#F6B88C" stroke="#1A1D24" stroke-width="9" stroke-linejoin="round" />
+          <path d="M 146 234 C 158 258, 178 270, 200 272 C 222 270, 242 258, 254 234 C 240 256, 222 264, 200 264 C 178 264, 160 256, 146 234 Z" fill="#DC9368" />
+          <ellipse cx="158" cy="200" rx="16" ry="9" fill="#ED7968" opacity="0.45" />
+          <ellipse cx="242" cy="200" rx="16" ry="9" fill="#ED7968" opacity="0.45" />
+          <path d="M 134 134 Q 200 94 266 134 L 262 214 C 258 244, 240 264, 220 272 C 208 276, 192 276, 180 272 C 160 264, 142 244, 138 214 Z" fill="none" stroke="#1A1D24" stroke-width="9" stroke-linejoin="round" />
+
+          <!-- Spiky Brown Settler Hair -->
+          <path
+            d="M 122 178 L 106 168 L 122 146 L 108 132 L 130 110 C 134 96, 146 82, 160 76 L 154 66 C 176 66, 192 60, 214 60 L 222 52 C 236 62, 246 72, 256 80 C 274 92, 282 114, 280 134 L 292 144 L 278 156 L 290 172 L 274 182 L 264 150 L 254 132 L 246 148 L 238 118 L 214 134 L 216 112 L 178 136 L 180 114 L 146 146 L 144 126 L 130 156 Z"
+            fill="#875A39"
+            stroke="#1A1D24"
+            stroke-width="9"
+            stroke-linejoin="round"
+          />
+          <path d="M 152 94 C 170 76, 206 68, 234 78 C 212 80, 184 86, 152 94 Z" fill="#AA7852" />
+
+          <!-- Unimpressed Half-Lidded Eyes -->
+          <g>
+            <path d="M 150 174 L 186 175 C 185 186, 174 191, 162 190 C 152 189, 149 182, 150 174 Z" fill="#FFFFFF" stroke="#1A1D24" stroke-width="6" stroke-linejoin="round" />
+            <path d="M 214 175 L 250 174 C 251 182, 248 189, 238 190 C 226 191, 215 186, 214 175 Z" fill="#FFFFFF" stroke="#1A1D24" stroke-width="6" stroke-linejoin="round" />
+            <!-- Unimpressed Pupils -->
+            <circle cx="166" cy="180" r="5.5" fill="#1A1D24" />
+            <circle cx="168" cy="178" r="2" fill="#FFFFFF" />
+            <circle cx="230" cy="180" r="5.5" fill="#1A1D24" />
+            <circle cx="232" cy="178" r="2" fill="#FFFFFF" />
+            <!-- Heavy flat upper eyelids -->
+            <line x1="147" y1="174" x2="189" y2="175" stroke="#1A1D24" stroke-width="7" stroke-linecap="round" />
+            <line x1="211" y1="175" x2="253" y2="174" stroke="#1A1D24" stroke-width="7" stroke-linecap="round" />
+            <!-- Skeptical Eyebrows -->
+            <path d="M 146 160 Q 168 156 188 162" fill="none" stroke="#1A1D24" stroke-width="9" stroke-linecap="round" />
+            <path d="M 212 158 Q 232 146 252 154" fill="none" stroke="#1A1D24" stroke-width="9" stroke-linecap="round" />
+          </g>
+
+          <!-- Cute Rounded Nose -->
+          <path d="M 188 198 C 190 209, 210 209, 212 198" fill="#EB8F73" stroke="#1A1D24" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" />
+
+          <!-- Flat Unimpressed "Nope" Frown -->
+          <path d="M 174 238 Q 200 226 226 232" fill="none" stroke="#1A1D24" stroke-width="7.5" stroke-linecap="round" />
+          <path d="M 194 246 Q 202 248 210 245" fill="none" stroke="#C97D52" stroke-width="4.5" stroke-linecap="round" />
+        </g>
+      </g>
+
+      <!-- ===============================================================
+           BIG CHUNKY RED "X" STAMP (Upper Right, breaking border!)
+           =============================================================== -->
+      <g class="nope-x">
+        <path
+          d="M 278 82 L 292 68 L 314 90 L 336 68 L 350 82 L 328 104 L 350 126 L 336 140 L 314 118 L 292 140 L 278 126 L 300 104 Z"
+          fill="#EE3B33"
+          stroke="#1A1D24"
+          stroke-width="11"
+          stroke-linejoin="round"
+          paint-order="stroke"
+        />
+        <!-- Crisp cel-shaded highlight on upper arms of X -->
+        <path d="M 286 82 L 292 76 L 314 98 L 336 76 L 342 82" fill="none" stroke="#FF7870" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" />
+      </g>
+
+    </g>
+  </g>
+</svg>

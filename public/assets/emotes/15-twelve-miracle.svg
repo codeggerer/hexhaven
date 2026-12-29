@@ -1,0 +1,260 @@
+<svg class="hexhaven-emote-svg show-white-rim" viewBox="0 0 400 408" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Hexhaven 2/12-Wunder Emote mit heruntergeklappter Kinnlade, drehenden Sternenaugen und leuchtender 12">
+  <style>
+    .hexhaven-emote-svg { overflow: visible; --speed: 1; }
+    .emote-pop { transform-origin: 200px 210px; animation: cr-pop-in calc(0.62s / var(--speed)) cubic-bezier(0.22, 1.35, 0.36, 1) both; }
+    .emote-float { transform-origin: 200px 210px; animation: cr-idle-float calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .sunburst-spin { transform-origin: 200px 205px; animation: cr-sunburst calc(14s / var(--speed)) linear infinite; }
+    .miracle-body { transform-origin: 200px 330px; animation: cr-miracle-body calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .miracle-head { transform-origin: 200px 248px; animation: cr-miracle-head calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .miracle-brows { transform-origin: 200px 152px; animation: cr-miracle-brows calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .miracle-mouth { transform-origin: 200px 226px; animation: cr-miracle-jaw calc(2.4s / var(--speed)) cubic-bezier(0.22, 1.25, 0.36, 1) infinite; }
+    .star-eye-l { transform-origin: 168px 180px; animation: cr-star-spin-cw calc(1.2s / var(--speed)) linear infinite; }
+    .star-eye-r { transform-origin: 232px 180px; animation: cr-star-spin-ccw calc(1.2s / var(--speed)) linear infinite; }
+    .twelve-token { transform-origin: 322px 98px; animation: cr-twelve-pop calc(2.4s / var(--speed)) cubic-bezier(0.22, 1.3, 0.36, 1) infinite; }
+    .twelve-glow { transform-origin: 322px 98px; animation: cr-twelve-glow calc(1.2s / var(--speed)) ease-in-out infinite; }
+    .two-token { transform-origin: 78px 98px; animation: cr-two-pop calc(2.4s / var(--speed)) cubic-bezier(0.22, 1.3, 0.36, 1) infinite; }
+    .two-glow { transform-origin: 78px 98px; animation: cr-twelve-glow calc(1.2s / var(--speed)) ease-in-out infinite; }
+    .white-rim { opacity: 1; }
+
+    @keyframes cr-pop-in {
+      0%   { transform: scale(0.15) rotate(-14deg); opacity: 0; }
+      45%  { transform: scale(1.1, 0.94) rotate(3.5deg); opacity: 1; }
+      70%  { transform: scale(0.95, 1.04) rotate(-1.8deg); }
+      88%  { transform: scale(1.02, 0.99) rotate(0.6deg); }
+      100% { transform: scale(1) rotate(0deg); opacity: 1; }
+    }
+    @keyframes cr-idle-float {
+      0%, 100% { transform: translateY(0px); }
+      50%      { transform: translateY(-2.5px); }
+    }
+    @keyframes cr-sunburst {
+      from { transform: rotate(0deg); }
+      to   { transform: rotate(360deg); }
+    }
+    @keyframes cr-miracle-body {
+      0%, 10%  { transform: translateY(0px) scale(1, 1); }
+      22%      { transform: translateY(-4px) scale(0.98, 1.03); }
+      38%      { transform: translateY(2px) scale(1.02, 0.98); }
+      58%, 100%{ transform: translateY(0px) scale(1, 1); }
+    }
+    @keyframes cr-miracle-head {
+      0%, 10%  { transform: translateY(0px) rotate(0deg) scale(1); }
+      22%      { transform: translateY(-7px) rotate(-2.5deg) scale(1.04); }
+      38%      { transform: translateY(2px) rotate(1.5deg) scale(0.99); }
+      54%      { transform: translateY(-2px) rotate(-1deg) scale(1.01); }
+      72%, 100%{ transform: translateY(0px) rotate(0deg) scale(1); }
+    }
+    @keyframes cr-miracle-brows {
+      0%, 10%  { transform: translateY(4px); }
+      22%      { transform: translateY(-7px); }
+      38%, 100%{ transform: translateY(-4px); }
+    }
+    /* Jaw drops wide open naturally from a normal open mouth (never squashed too high!) */
+    @keyframes cr-miracle-jaw {
+      0%, 10%  { transform: scaleY(0.76) scaleX(0.92); }
+      24%      { transform: scaleY(1.14) scaleX(1.04); }
+      38%      { transform: scaleY(0.97) scaleX(1); }
+      54%      { transform: scaleY(1.05) scaleX(1.02); }
+      72%, 100%{ transform: scaleY(1) scaleX(1); }
+    }
+    @keyframes cr-star-spin-cw {
+      from { transform: rotate(0deg) scale(1); }
+      50%  { transform: rotate(180deg) scale(1.12); }
+      to   { transform: rotate(360deg) scale(1); }
+    }
+    @keyframes cr-star-spin-ccw {
+      from { transform: rotate(0deg) scale(1); }
+      50%  { transform: rotate(-180deg) scale(1.12); }
+      to   { transform: rotate(-360deg) scale(1); }
+    }
+    /* Glowing 12 Hexhaven token pops in dramatically and stays visible! */
+    @keyframes cr-twelve-pop {
+      0%, 8%   { transform: scale(0.2) rotate(-24deg); opacity: 0; }
+      22%      { transform: scale(1.22) rotate(10deg); opacity: 1; }
+      34%      { transform: scale(0.92) rotate(-4deg); opacity: 1; }
+      48%      { transform: scale(1.06) rotate(3deg); opacity: 1; }
+      64%, 100%{ transform: scale(1) rotate(0deg); opacity: 1; }
+    }
+    @keyframes cr-two-pop {
+      0%, 14%  { transform: scale(0.2) rotate(24deg); opacity: 0; }
+      28%      { transform: scale(1.22) rotate(-10deg); opacity: 1; }
+      40%      { transform: scale(0.92) rotate(4deg); opacity: 1; }
+      54%      { transform: scale(1.06) rotate(-3deg); opacity: 1; }
+      70%, 100%{ transform: scale(1) rotate(0deg); opacity: 1; }
+    }
+    @keyframes cr-twelve-glow {
+      0%, 100% { transform: scale(0.96); opacity: 0.45; }
+      50%      { transform: scale(1.12); opacity: 0.85; }
+    }
+  </style>
+  <defs>
+    <clipPath id="bubbleClip-miracle">
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" />
+    </clipPath>
+  </defs>
+
+  <g class="emote-pop">
+    <g class="emote-float">
+
+      <!-- Optional crisp white sticker outer rim -->
+      <path class="white-rim" d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="26" stroke-linejoin="round" stroke-linecap="round" />
+
+      <!-- Sticker Base Fill -->
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="#FFC82C" />
+
+      <!-- CLIPPED INSIDE FRAME: Yellow & Purple Sunburst + Clean Settler Bust -->
+      <g clip-path="url(#bubbleClip-miracle)">
+        <g class="sunburst-spin">
+          <circle cx="200" cy="205" r="300" fill="#FFC82C" />
+          <polygon points="200,205 120,-105 218,-105" fill="#7D3EC4" />
+          <polygon points="200,205 302,-85 390,-25" fill="#FFE052" />
+          <polygon points="200,205 456,51 498,139" fill="#7D3EC4" />
+          <polygon points="200,205 498,231 462,321" fill="#FFE052" />
+          <polygon points="200,205 404,413 322,471" fill="#7D3EC4" />
+          <polygon points="200,205 226,493 128,489" fill="#FFE052" />
+          <polygon points="200,205 30,457 -48,391" fill="#7D3EC4" />
+          <polygon points="200,205 -96,297 -118,201" fill="#FFE052" />
+          <polygon points="200,205 -106,101 -58,11" fill="#7D3EC4" />
+          <polygon points="200,205 10,-63 86,-101" fill="#FFE052" />
+        </g>
+        <circle cx="200" cy="205" r="115" fill="#FFF2A6" opacity="0.34" />
+
+        <!-- Clean Settler Bust (Relaxed shoulders & arms, seamless Y-shaped collar!) -->
+        <g class="miracle-body">
+          <!-- Left & Right Cream Sleeves -->
+          <path d="M 132 268 C 110 278, 96 302, 90 338 L 138 338 Z" fill="#E3D2B0" stroke="#1A1D24" stroke-width="8" stroke-linejoin="round" />
+          <path d="M 114 294 C 106 308, 100 322, 96 336 L 122 336 Z" fill="#C4B08A" />
+          <path d="M 268 268 C 290 278, 304 302, 310 338 L 262 338 Z" fill="#E3D2B0" stroke="#1A1D24" stroke-width="8" stroke-linejoin="round" />
+          <path d="M 286 294 C 294 308, 300 322, 304 336 L 278 336 Z" fill="#C4B08A" />
+
+          <!-- Forest-Green Vest -->
+          <path d="M 132 338 L 126 266 C 152 248, 248 248, 274 266 L 268 338 Z" fill="#3D7A44" />
+          <path d="M 228 258 C 248 264, 262 284, 264 336 L 236 336 C 236 298, 234 274, 228 258 Z" fill="#2A5930" />
+          <path d="M 132 338 L 126 266 C 152 248, 248 248, 274 266 L 268 338 Z" fill="none" stroke="#1A1D24" stroke-width="8.5" stroke-linejoin="round" />
+
+          <!-- Neck & Unified Seamless Y-Shaped Cream V-Collar -->
+          <path d="M 168 244 L 232 244 L 234 278 L 200 302 L 166 278 Z" fill="#F2AF82" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+          <path d="M 172 246 L 228 246 L 224 268 Q 200 278 176 268 Z" fill="#D48960" />
+          <path d="M 154 256 L 170 254 C 174 276, 186 288, 200 298 C 214 288, 226 276, 230 254 L 246 256 C 238 284, 224 302, 206 312 L 206 338 L 194 338 L 194 312 C 176 302, 162 284, 154 256 Z" fill="#E6D6B5" stroke="#1A1D24" stroke-width="7" stroke-linejoin="round" />
+        </g>
+      </g>
+
+      <!-- Outer Sticker Frame Thick Dark Ink Outline -->
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="none" stroke="#1A1D24" stroke-width="12" stroke-linejoin="round" stroke-linecap="round" />
+
+      <!-- ===============================================================
+           JAW-DROPPED STARRY-EYED SETTLER HEAD
+           =============================================================== -->
+      <g class="miracle-head">
+        <g transform="translate(18, 20) scale(0.91)">
+          <!-- Back hair tufts -->
+          <path d="M 122 214 L 110 236 L 126 238 L 122 254 L 146 244 Z" fill="#633F26" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+          <path d="M 278 214 L 290 236 L 274 238 L 278 254 L 254 244 Z" fill="#633F26" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+          <!-- Ears -->
+          <path d="M 134 176 C 118 172, 114 196, 122 212 C 126 220, 136 222, 142 216 Z" fill="#F2AF82" stroke="#1A1D24" stroke-width="8" stroke-linejoin="round" />
+          <path d="M 266 176 C 282 172, 286 196, 278 212 C 274 220, 264 222, 258 216 Z" fill="#F2AF82" stroke="#1A1D24" stroke-width="8" stroke-linejoin="round" />
+          <!-- Face Shape -->
+          <path d="M 134 134 Q 200 94 266 134 L 262 214 C 258 244, 240 264, 220 272 C 208 276, 192 276, 180 272 C 160 264, 142 244, 138 214 Z" fill="#F6B88C" />
+          <path d="M 146 234 C 158 258, 178 270, 200 272 C 222 270, 242 258, 254 234 C 240 256, 222 264, 200 264 C 178 264, 160 256, 146 234 Z" fill="#DC9368" />
+          <ellipse cx="154" cy="208" rx="17" ry="10" fill="#ED7968" opacity="0.5" />
+          <ellipse cx="246" cy="208" rx="17" ry="10" fill="#ED7968" opacity="0.5" />
+          <path d="M 134 134 Q 200 94 266 134 L 262 214 C 258 244, 240 264, 220 272 C 208 276, 192 276, 180 272 C 160 264, 142 244, 138 214 Z" fill="none" stroke="#1A1D24" stroke-width="9" stroke-linejoin="round" />
+          <!-- Spiky Brown Settler Hair -->
+          <path d="M 122 178 L 106 168 L 122 146 L 108 132 L 130 110 C 134 96, 146 82, 160 76 L 154 66 C 176 66, 192 60, 214 60 L 222 52 C 236 62, 246 72, 256 80 C 274 92, 282 114, 280 134 L 292 144 L 278 156 L 290 172 L 274 182 L 264 150 L 254 132 L 246 148 L 238 118 L 214 134 L 216 112 L 178 136 L 180 114 L 146 146 L 144 126 L 130 156 Z" fill="#875A39" stroke="#1A1D24" stroke-width="9" stroke-linejoin="round" />
+          <path d="M 152 94 C 170 76, 206 68, 234 78 C 212 80, 184 86, 152 94 Z" fill="#AA7852" />
+
+          <!-- Huge Amazed Eyes with Spinning Golden 5-Point Stars! -->
+          <ellipse cx="168" cy="180" rx="21" ry="20" fill="#FFFFFF" stroke="#1A1D24" stroke-width="6.5" />
+          <ellipse cx="232" cy="180" rx="21" ry="20" fill="#FFFFFF" stroke="#1A1D24" stroke-width="6.5" />
+
+          <!-- Left Spinning Golden Star -->
+          <g class="star-eye-l">
+            <polygon points="168,163 172.8,173.6 184.4,174.8 175.8,182.6 178.2,194 168,188.2 157.8,194 160.2,182.6 151.6,174.8 163.2,173.6" fill="#FFE047" stroke="#1A1D24" stroke-width="4.5" stroke-linejoin="round" />
+            <circle cx="168" cy="180" r="3" fill="#FFF9C4" />
+          </g>
+          <!-- Right Spinning Golden Star -->
+          <g class="star-eye-r">
+            <polygon points="232,163 236.8,173.6 248.4,174.8 239.8,182.6 242.2,194 232,188.2 221.8,194 224.2,182.6 215.6,174.8 227.2,173.6" fill="#FFE047" stroke="#1A1D24" stroke-width="4.5" stroke-linejoin="round" />
+            <circle cx="232" cy="180" r="3" fill="#FFF9C4" />
+          </g>
+
+          <!-- Shot-Up Disbelieving Eyebrows -->
+          <g class="miracle-brows">
+            <path d="M 146 154 Q 168 140 188 150" fill="none" stroke="#1A1D24" stroke-width="9" stroke-linecap="round" />
+            <path d="M 212 150 Q 232 140 254 154" fill="none" stroke="#1A1D24" stroke-width="9" stroke-linecap="round" />
+          </g>
+
+          <!-- Cute Rounded Nose -->
+          <path d="M 188 202 C 190 212, 210 212, 212 202" fill="#EB8F73" stroke="#1A1D24" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" />
+
+          <!-- Jaw-Dropped Wide-Open "WHOA!" Mouth -->
+          <g class="miracle-mouth">
+            <path d="M 174 226 C 174 214, 226 214, 226 226 C 228 248, 218 260, 200 260 C 182 260, 172 248, 174 226 Z" fill="#4A171C" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+            <!-- Top Teeth -->
+            <path d="M 180 222 Q 200 219 220 222 L 218 229 Q 200 227 182 229 Z" fill="#FFFFFF" stroke="#1A1D24" stroke-width="3.5" stroke-linejoin="round" />
+            <!-- Tongue -->
+            <path d="M 182 252 Q 200 236 218 252 C 210 258, 190 258, 182 252 Z" fill="#E8656C" stroke="#1A1D24" stroke-width="4" stroke-linejoin="round" />
+          </g>
+        </g>
+      </g>
+
+      <!-- ===============================================================
+           GLOWING HEXHAVEN "2" NUMBER TOKEN (Upper-Left, authentic 1 dot!)
+           =============================================================== -->
+      <g class="two-token">
+        <circle class="two-glow" cx="78" cy="98" r="54" fill="#FFE047" opacity="0.55" />
+        <circle cx="78" cy="98" r="46" fill="#FAF0D7" />
+        <path d="M 40 122 A 46 46 0 0 0 120 80 A 44 44 0 0 1 40 122 Z" fill="#DFCEAA" />
+        <circle cx="78" cy="98" r="46" fill="none" stroke="#1A1D24" stroke-width="9" />
+        <g transform="rotate(-8 78 98)">
+          <text
+            x="78"
+            y="112"
+            text-anchor="middle"
+            font-family="'Arial Black', 'Impact', system-ui, sans-serif"
+            font-weight="900"
+            font-size="54"
+            fill="#FFD026"
+            stroke="#1A1D24"
+            stroke-width="11"
+            stroke-linejoin="round"
+            paint-order="stroke"
+          >2</text>
+          <circle cx="78" cy="127" r="4.8" fill="#1A1D24" />
+        </g>
+      </g>
+
+      <!-- ===============================================================
+           GLOWING HEXHAVEN "12" NUMBER TOKEN (Upper-Right, authentic 1 dot!)
+           =============================================================== -->
+      <g class="twelve-token">
+        <!-- Soft Golden Aura Behind Token -->
+        <circle class="twelve-glow" cx="322" cy="98" r="54" fill="#FFE047" opacity="0.55" />
+        <!-- Hexhaven Number Token Disc -->
+        <circle cx="322" cy="98" r="46" fill="#FAF0D7" />
+        <path d="M 284 122 A 46 46 0 0 0 364 80 A 44 44 0 0 1 284 122 Z" fill="#DFCEAA" />
+        <circle cx="322" cy="98" r="46" fill="none" stroke="#1A1D24" stroke-width="9" />
+        <!-- Bold Chunky Golden "12" with paint-order="stroke" -->
+        <g transform="rotate(8 322 98)">
+          <text
+            x="320"
+            y="112"
+            text-anchor="middle"
+            font-family="'Arial Black', 'Impact', system-ui, sans-serif"
+            font-weight="900"
+            font-size="52"
+            letter-spacing="-2"
+            fill="#FFD026"
+            stroke="#1A1D24"
+            stroke-width="11"
+            stroke-linejoin="round"
+            paint-order="stroke"
+          >12</text>
+          <!-- Authentic Single Hexhaven Probability Dot Under 12! -->
+          <circle cx="322" cy="127" r="4.8" fill="#1A1D24" />
+        </g>
+      </g>
+
+    </g>
+  </g>
+</svg>

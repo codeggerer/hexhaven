@@ -1,0 +1,252 @@
+<svg class="hexhaven-emote-svg show-white-rim" viewBox="0 0 400 408" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Hexhaven GG-Krone und Pokal Emote mit Konfetti und ausklappendem GG-Banner">
+  <style>
+    .hexhaven-emote-svg { overflow: visible; --speed: 1; }
+    .emote-pop { transform-origin: 200px 210px; animation: cr-pop-in calc(0.62s / var(--speed)) cubic-bezier(0.22, 1.35, 0.36, 1) both; }
+    .emote-float { transform-origin: 200px 210px; animation: cr-idle-float calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .sunburst-spin { transform-origin: 200px 205px; animation: cr-sunburst calc(16s / var(--speed)) linear infinite; }
+    .gg-trophy { transform-origin: 200px 282px; animation: cr-gg-hop calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .gg-banner { transform-origin: 200px 312px; animation: cr-gg-banner calc(2.4s / var(--speed)) cubic-bezier(0.22, 1.28, 0.36, 1) infinite; }
+    .gg-fall-1 { animation: cr-gg-fall-a calc(2.4s / var(--speed)) linear infinite; }
+    .gg-fall-2 { animation: cr-gg-fall-b calc(2.4s / var(--speed)) calc(-0.8s / var(--speed)) linear infinite; }
+    .gg-fall-3 { animation: cr-gg-fall-c calc(2.4s / var(--speed)) calc(-1.6s / var(--speed)) linear infinite; }
+    .gg-glint { animation: cr-gg-glint calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .white-rim { opacity: 1; }
+
+    @keyframes cr-pop-in {
+      0%   { transform: scale(0.15) rotate(-14deg); opacity: 0; }
+      45%  { transform: scale(1.1, 0.94) rotate(3.5deg); opacity: 1; }
+      70%  { transform: scale(0.95, 1.04) rotate(-1.8deg); }
+      88%  { transform: scale(1.02, 0.99) rotate(0.6deg); }
+      100% { transform: scale(1) rotate(0deg); opacity: 1; }
+    }
+    @keyframes cr-idle-float {
+      0%, 100% { transform: translateY(0px); }
+      50%      { transform: translateY(-2.5px); }
+    }
+    @keyframes cr-sunburst {
+      from { transform: rotate(0deg); }
+      to   { transform: rotate(360deg); }
+    }
+    /* Joyful double celebratory trophy hop */
+    @keyframes cr-gg-hop {
+      0%, 6%   { transform: translateY(0px) scale(1, 1) rotate(0deg); }
+      13%      { transform: translateY(4px) scale(1.06, 0.92) rotate(0deg); }
+      25%      { transform: translateY(-15px) scale(0.96, 1.05) rotate(-3.5deg); }
+      37%      { transform: translateY(3px) scale(1.04, 0.95) rotate(1.5deg); }
+      49%      { transform: translateY(-9px) scale(0.98, 1.03) rotate(2.8deg); }
+      62%      { transform: translateY(1px) scale(1.02, 0.98) rotate(-0.8deg); }
+      74%, 100%{ transform: translateY(0px) scale(1, 1) rotate(0deg); }
+    }
+    /* Festive GG ribbon unfolds smoothly and stays open! */
+    @keyframes cr-gg-banner {
+      0%, 12%  { transform: scaleX(0.15) scaleY(0.65); opacity: 0; }
+      28%      { transform: scaleX(1.08) scaleY(1.04); opacity: 1; }
+      40%      { transform: scaleX(0.96) scaleY(0.98); opacity: 1; }
+      52%, 100%{ transform: scaleX(1) scaleY(1); opacity: 1; }
+    }
+    /* Colorful confetti falling gracefully from top to bottom with gentle flutter */
+    @keyframes cr-gg-fall-a {
+      0%   { transform: translate(0px, -40px); opacity: 0; }
+      14%  { opacity: 1; }
+      50%  { transform: translate(9px, 115px); opacity: 1; }
+      84%  { opacity: 0.95; }
+      100% { transform: translate(-6px, 265px); opacity: 0; }
+    }
+    @keyframes cr-gg-fall-b {
+      0%   { transform: translate(0px, -40px); opacity: 0; }
+      14%  { opacity: 1; }
+      50%  { transform: translate(-10px, 115px); opacity: 1; }
+      84%  { opacity: 0.95; }
+      100% { transform: translate(7px, 265px); opacity: 0; }
+    }
+    @keyframes cr-gg-fall-c {
+      0%   { transform: translate(0px, -40px); opacity: 0; }
+      14%  { opacity: 1; }
+      50%  { transform: translate(7px, 115px); opacity: 1; }
+      84%  { opacity: 0.95; }
+      100% { transform: translate(-8px, 265px); opacity: 0; }
+    }
+    @keyframes cr-gg-glint {
+      0%, 26%  { transform: translateX(-75px); opacity: 0; }
+      44%      { opacity: 0.7; }
+      68%, 100%{ transform: translateX(85px); opacity: 0; }
+    }
+  </style>
+  <defs>
+    <clipPath id="bubbleClip-gg">
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" />
+    </clipPath>
+    <clipPath id="cupClip-gg">
+      <path d="M 146 154 L 254 154 C 254 206, 232 246, 200 246 C 168 246, 146 206, 146 154 Z" />
+    </clipPath>
+  </defs>
+
+  <g class="emote-pop">
+    <g class="emote-float">
+
+      <!-- Optional crisp white sticker outer rim -->
+      <path class="white-rim" d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="26" stroke-linejoin="round" stroke-linecap="round" />
+
+      <!-- Sticker Base Fill -->
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="#F5B228" />
+
+      <!-- CLIPPED INSIDE FRAME: Festive Golden Sunburst -->
+      <g clip-path="url(#bubbleClip-gg)">
+        <g class="sunburst-spin">
+          <circle cx="200" cy="205" r="300" fill="#F5B228" />
+          <polygon points="200,205 120,-105 218,-105" fill="#FFE25E" />
+          <polygon points="200,205 302,-85 390,-25" fill="#D9871C" />
+          <polygon points="200,205 456,51 498,139" fill="#FFEA78" />
+          <polygon points="200,205 498,231 462,321" fill="#D9871C" />
+          <polygon points="200,205 404,413 322,471" fill="#FFE25E" />
+          <polygon points="200,205 226,493 128,489" fill="#D9871C" />
+          <polygon points="200,205 30,457 -48,391" fill="#FFEA78" />
+          <polygon points="200,205 -96,297 -118,201" fill="#D9871C" />
+          <polygon points="200,205 -106,101 -58,11" fill="#FFE25E" />
+          <polygon points="200,205 10,-63 86,-101" fill="#D9871C" />
+        </g>
+        <circle cx="200" cy="200" r="115" fill="#FFF7B8" opacity="0.34" />
+
+        <!-- Falling Colorful Confetti Shower (Clipped cleanly inside badge!) -->
+        <g class="gg-fall-1">
+          <rect x="74" y="88" width="16" height="9" rx="3" transform="rotate(-24 82 92)" fill="#E8453C" stroke="#1A1D24" stroke-width="3.2" />
+          <rect x="308" y="96" width="16" height="9" rx="3" transform="rotate(28 316 100)" fill="#3B8CE6" stroke="#1A1D24" stroke-width="3.2" />
+          <circle cx="116" cy="76" r="6" fill="#38C96A" stroke="#1A1D24" stroke-width="3" />
+          <rect x="272" y="76" width="15" height="8" rx="3" transform="rotate(-32 280 80)" fill="#FF5EA8" stroke="#1A1D24" stroke-width="3.2" />
+        </g>
+        <g class="gg-fall-2">
+          <rect x="92" y="82" width="15" height="9" rx="3" transform="rotate(22 100 86)" fill="#2FD4E6" stroke="#1A1D24" stroke-width="3.2" />
+          <circle cx="326" cy="84" r="6" fill="#E8453C" stroke="#1A1D24" stroke-width="3" />
+          <rect x="62" y="102" width="14" height="8" rx="3" transform="rotate(-18 69 106)" fill="#FFE45E" stroke="#1A1D24" stroke-width="3.2" />
+          <rect x="292" y="106" width="16" height="9" rx="3" transform="rotate(-26 300 110)" fill="#38C96A" stroke="#1A1D24" stroke-width="3.2" />
+        </g>
+        <g class="gg-fall-3">
+          <rect x="114" y="96" width="16" height="8" rx="3" transform="rotate(-28 122 100)" fill="#FF5EA8" stroke="#1A1D24" stroke-width="3.2" />
+          <rect x="318" y="88" width="15" height="9" rx="3" transform="rotate(34 326 92)" fill="#9B5DE5" stroke="#1A1D24" stroke-width="3.2" />
+          <circle cx="80" cy="82" r="5.8" fill="#3B8CE6" stroke="#1A1D24" stroke-width="3" />
+          <rect x="278" y="96" width="14" height="8" rx="3" transform="rotate(18 285 100)" fill="#2FD4E6" stroke="#1A1D24" stroke-width="3.2" />
+        </g>
+      </g>
+
+      <!-- Outer Sticker Frame Thick Dark Ink Outline -->
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="none" stroke="#1A1D24" stroke-width="12" stroke-linejoin="round" stroke-linecap="round" />
+
+      <!-- ===============================================================
+           GOLDEN TROPHY CUP + ROYAL HEXHAVEN CROWN (Hopping joyfully!)
+           =============================================================== -->
+      <g class="gg-trophy">
+        <!-- Left Trophy Handle -->
+        <path d="M 150 158 L 116 158 C 106 158, 108 188, 122 208 C 134 224, 148 232, 152 240 C 156 248, 166 244, 166 236 C 166 226, 152 216, 140 202 C 130 190, 124 176, 126 170 L 148 170 Z" fill="#FFD23F" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+        <path d="M 122 170 C 122 184, 132 198, 144 210 C 154 220, 162 228, 162 236 C 156 236, 144 226, 132 212 C 118 196, 114 176, 118 164 Z" fill="#E0911E" />
+        <path d="M 150 158 L 116 158 C 106 158, 108 188, 122 208 C 134 224, 148 232, 152 240 C 156 248, 166 244, 166 236 C 166 226, 152 216, 140 202 C 130 190, 124 176, 126 170 L 148 170 Z" fill="none" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+
+        <!-- Right Trophy Handle (Exact Mirror) -->
+        <path d="M 250 158 L 284 158 C 294 158, 292 188, 278 208 C 266 224, 252 232, 248 240 C 244 248, 234 244, 234 236 C 234 226, 248 216, 260 202 C 270 190, 276 176, 274 170 L 252 170 Z" fill="#FFD23F" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+        <path d="M 278 170 C 278 184, 268 198, 256 210 C 246 220, 238 228, 238 236 C 244 236, 256 226, 268 212 C 282 196, 286 176, 282 164 Z" fill="#E0911E" />
+        <path d="M 250 158 L 284 158 C 294 158, 292 188, 278 208 C 266 224, 252 232, 248 240 C 244 248, 234 244, 234 236 C 234 226, 248 216, 260 202 C 270 190, 276 176, 274 170 L 252 170 Z" fill="none" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+
+        <!-- Trophy Stem & Foot Base -->
+        <path d="M 186 244 L 214 244 C 212 260, 224 274, 236 280 L 236 290 L 164 290 L 164 280 C 176 274, 188 260, 186 244 Z" fill="#FFD23F" />
+        <path d="M 204 246 L 214 246 C 212 260, 222 272, 234 280 L 234 288 L 212 288 C 210 274, 206 260, 204 246 Z" fill="#DF8F1E" />
+        <path d="M 186 244 L 214 244 C 212 260, 224 274, 236 280 L 236 290 L 164 290 L 164 280 C 176 274, 188 260, 186 244 Z" fill="none" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+        <!-- Stem Collar Ring -->
+        <rect x="182" y="242" width="36" height="12" rx="6" fill="#FFE052" stroke="#1A1D24" stroke-width="6.5" />
+
+        <!-- Trophy Cup Body -->
+        <path d="M 146 154 L 254 154 C 254 206, 232 246, 200 246 C 168 246, 146 206, 146 154 Z" fill="#FFD23F" />
+        <!-- Right-Side Cel-Shade -->
+        <path d="M 228 156 L 252 156 C 250 204, 230 242, 200 244 C 218 232, 228 198, 228 156 Z" fill="#DF8F1E" />
+        <!-- Left Specular Highlight -->
+        <path d="M 158 164 L 172 164 C 172 198, 178 220, 186 232 C 168 222, 158 196, 158 164 Z" fill="#FFF5B8" />
+        <!-- Animated Shine Glint Inside Cup -->
+        <g clip-path="url(#cupClip-gg)">
+          <polygon class="gg-glint" points="165,148 188,148 158,254 135,254" fill="#FFFFFF" opacity="0" />
+        </g>
+        <!-- Crisp Cup Outline -->
+        <path d="M 146 154 L 254 154 C 254 206, 232 246, 200 246 C 168 246, 146 206, 146 154 Z" fill="none" stroke="#1A1D24" stroke-width="8" stroke-linejoin="round" />
+
+        <!-- Trophy Top Rim -->
+        <path d="M 142 150 C 142 138, 258 138, 258 150 L 256 160 C 234 152, 166 152, 144 160 Z" fill="#FFE052" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+
+        <!-- ===============================================================
+             ROYAL GOLDEN CROWN ON TOP OF TROPHY (Breaking top border!)
+             =============================================================== -->
+        <!-- Back Crown Peaks -->
+        <path d="M 154 102 L 164 82 L 180 106 Z" fill="#D9871C" stroke="#1A1D24" stroke-width="7" stroke-linejoin="round" />
+        <circle cx="164" cy="79" r="8" fill="#D9871C" stroke="#1A1D24" stroke-width="6.5" />
+        <path d="M 246 102 L 236 82 L 220 106 Z" fill="#D9871C" stroke="#1A1D24" stroke-width="7" stroke-linejoin="round" />
+        <circle cx="236" cy="79" r="8" fill="#D9871C" stroke="#1A1D24" stroke-width="6.5" />
+
+        <!-- Front 3-Point Royal Crown Body -->
+        <path d="M 148 138 L 136 82 L 172 108 L 200 66 L 228 108 L 264 82 L 252 138 C 228 130, 172 130, 148 138 Z" fill="#FFD23F" />
+        <!-- Right Crown Cel-Shade -->
+        <path d="M 228 108 L 264 82 L 252 138 L 224 134 Z" fill="#E0911E" />
+        <!-- Left Crown Highlight -->
+        <path d="M 152 134 L 142 90 L 166 108 L 168 132 Z" fill="#FFF2A0" />
+        <!-- Crisp Crown Outline -->
+        <path d="M 148 138 L 136 82 L 172 108 L 200 66 L 228 108 L 264 82 L 252 138 C 228 130, 172 130, 148 138 Z" fill="none" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+
+        <!-- 3 Golden Crown Pearls -->
+        <circle cx="136" cy="79" r="9.5" fill="#FFE45E" stroke="#1A1D24" stroke-width="7" />
+        <circle cx="200" cy="60" r="11" fill="#FFE45E" stroke="#1A1D24" stroke-width="7" />
+        <circle cx="197" cy="57" r="3" fill="#FFFDF0" />
+        <circle cx="264" cy="79" r="9.5" fill="#FFE45E" stroke="#1A1D24" stroke-width="7" />
+
+        <!-- Crown Gemstones (Ruby Center, Emerald Left, Sapphire Right) -->
+        <!-- Center Ruby -->
+        <polygon points="200,98 209,106 209,120 200,127 191,120 191,106" fill="#E63946" stroke="#1A1D24" stroke-width="4.5" stroke-linejoin="round" />
+        <polygon points="200,101 195,107 195,115 200,111" fill="#FF858D" />
+        <!-- Left Emerald Gems -->
+        <polygon points="169,112 175,118 169,124 163,118" fill="#38B05B" stroke="#1A1D24" stroke-width="4" stroke-linejoin="round" />
+        <polygon points="148,110 154,117 152,127 145,122" fill="#38B05B" stroke="#1A1D24" stroke-width="4" stroke-linejoin="round" />
+        <!-- Right Sapphire Gems -->
+        <polygon points="231,112 237,118 231,124 225,118" fill="#3A86FF" stroke="#1A1D24" stroke-width="4" stroke-linejoin="round" />
+        <polygon points="252,110 255,122 248,127 246,117" fill="#3A86FF" stroke="#1A1D24" stroke-width="4" stroke-linejoin="round" />
+      </g>
+
+      <!-- ===============================================================
+           FESTIVE CRIMSON-RED "GG" RIBBON BANNER (Unfolding cleanly!)
+           =============================================================== -->
+      <g class="gg-banner">
+        <!-- Left Swallowtail Ribbon Tail -->
+        <path d="M 122 304 L 74 306 L 88 328 L 76 350 L 134 342 Z" fill="#C92A26" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+        <path d="M 80 344 L 132 336" fill="none" stroke="#FFD23F" stroke-width="4.5" stroke-linecap="round" />
+        <!-- Right Swallowtail Ribbon Tail -->
+        <path d="M 278 304 L 326 306 L 312 328 L 324 350 L 266 342 Z" fill="#C92A26" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+        <path d="M 320 344 L 268 336" fill="none" stroke="#FFD23F" stroke-width="4.5" stroke-linecap="round" />
+
+        <!-- Underside Fold Shadows -->
+        <polygon points="108,334 134,328 134,344" fill="#7D1715" stroke="#1A1D24" stroke-width="5" stroke-linejoin="round" />
+        <polygon points="292,334 266,328 266,344" fill="#7D1715" stroke="#1A1D24" stroke-width="5" stroke-linejoin="round" />
+
+        <!-- Main Curved Front Ribbon Banner -->
+        <path d="M 106 290 Q 200 272 294 290 L 288 338 Q 200 322 112 338 Z" fill="#E33B33" />
+        <!-- Subtle Ribbon Side Shading -->
+        <path d="M 106 290 L 128 286 L 132 334 L 112 338 Z" fill="#C22B24" />
+        <path d="M 294 290 L 272 286 L 268 334 L 288 338 Z" fill="#C22B24" />
+        <!-- Golden Top & Bottom Trim Lines -->
+        <path d="M 110 296 Q 200 278 290 296" fill="none" stroke="#FFD23F" stroke-width="4.5" stroke-linecap="round" />
+        <path d="M 115 332 Q 200 316 285 332" fill="none" stroke="#FFD23F" stroke-width="4.5" stroke-linecap="round" />
+        <!-- Crisp Outer Ribbon Outline -->
+        <path d="M 106 290 Q 200 272 294 290 L 288 338 Q 200 322 112 338 Z" fill="none" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+
+        <!-- Bold Chunky Golden "GG" Text with paint-order="stroke" -->
+        <text
+          x="200"
+          y="323"
+          text-anchor="middle"
+          font-family="'Arial Black', 'Impact', system-ui, sans-serif"
+          font-weight="900"
+          font-size="42"
+          letter-spacing="1"
+          fill="#FFE45E"
+          stroke="#1A1D24"
+          stroke-width="10"
+          stroke-linejoin="round"
+          paint-order="stroke"
+        >GG</text>
+      </g>
+
+    </g>
+  </g>
+</svg>

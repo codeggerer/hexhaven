@@ -1,0 +1,183 @@
+<svg class="hexhaven-emote-svg show-white-rim" viewBox="0 0 400 408" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Hexhaven 7-Bombe Emote mit explodierender Bombe, 4+3 Würfeln, Holz- und Lehmkarte">
+  <style>
+    .hexhaven-emote-svg { --speed: 1; }
+    .white-rim { opacity: 1; }
+    .hexhaven-emote-svg { width: 100%; height: 100%; overflow: visible; display: block; filter: drop-shadow(rgba(0, 0, 0, 0.35) 0px 12px 18px); --speed: 1; }
+    .hexhaven-emote-svg .white-rim { opacity: 0; transition: opacity 0.2s; }
+    .hexhaven-emote-svg.show-white-rim .white-rim { opacity: 1; }
+    .hexhaven-emote-svg .emote-pop { transform-origin: 200px 210px; animation: cr-pop-in calc(0.62s / var(--speed)) cubic-bezier(0.22, 1.35, 0.36, 1) both; }
+    .hexhaven-emote-svg .emote-float { transform-origin: 200px 210px; animation: cr-idle-float calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .hexhaven-emote-svg .sunburst-spin { transform-origin: 198px 200px; animation: cr-sunburst calc(15s / var(--speed)) linear infinite; }
+    .hexhaven-emote-svg .big-sparkle { transform-origin: 298px 126px; animation: cr-big-sparkle calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .hexhaven-emote-svg .robber-head { transform-origin: 196px 248px; animation: cr-head-nod calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .hexhaven-emote-svg .robber-brows { transform-origin: 186px 146px; animation: cr-brows-raise calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .hexhaven-emote-svg .robber-pupils { transform-origin: 186px 162px; animation: cr-eye-glance calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .hexhaven-emote-svg .glasses-arm { transform-origin: 132px 266px; animation: cr-glasses-pull calc(2.4s / var(--speed)) cubic-bezier(0.35, 0, 0.25, 1) infinite; }
+    .hexhaven-emote-svg .lens-glint { animation: cr-lens-glint calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .hexhaven-emote-svg .robber-grin { transform-origin: 194px 218px; animation: cr-grin-pop calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .hexhaven-emote-svg .tooth-sparkle { transform-origin: 211px 216px; animation: cr-tooth-sparkle calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .hexhaven-emote-svg .cards-arm { transform-origin: 266px 282px; animation: cr-cards-flaunt calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .hexhaven-emote-svg .card-brick { transform-origin: 318px 255px; animation: cr-card-fan calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .hexhaven-emote-svg .blast-star { transform-origin: 200px 212px; animation: cr-blast-explode calc(2.6s / var(--speed)) cubic-bezier(0.2, 0.9, 0.25, 1.15) infinite; }
+    .hexhaven-emote-svg .boom-ring { transform-origin: 200px 214px; animation: cr-boom-ring calc(2.6s / var(--speed)) ease-out infinite; }
+    .hexhaven-emote-svg .bomb-shell { transform-origin: 200px 218px; animation: cr-bomb-detonate calc(2.6s / var(--speed)) ease-in-out infinite; }
+    .hexhaven-emote-svg .bomb-heat { animation: cr-bomb-heat calc(2.6s / var(--speed)) linear infinite; }
+    .hexhaven-emote-svg .seven-num { transform-origin: 200px 218px; animation: cr-seven-explode calc(2.6s / var(--speed)) cubic-bezier(0.22, 1.25, 0.36, 1) infinite; }
+    .hexhaven-emote-svg .fuse-spark { transform-origin: 248px 86px; animation: cr-spark-crackle calc(0.32s / var(--speed)) ease-in-out infinite; }
+    .hexhaven-emote-svg .die-four { transform-origin: 98px 162px; animation: cr-die-left-boom calc(2.6s / var(--speed)) cubic-bezier(0.18, 1.15, 0.32, 1) infinite; }
+    .hexhaven-emote-svg .die-three { transform-origin: 302px 264px; animation: cr-die-right-boom calc(2.6s / var(--speed)) cubic-bezier(0.18, 1.15, 0.32, 1) infinite; }
+    .hexhaven-emote-svg .card-wood-fly { transform-origin: 76px 262px; animation: cr-card-left-boom calc(2.6s / var(--speed)) cubic-bezier(0.18, 1.15, 0.32, 1) infinite; }
+    .hexhaven-emote-svg .card-wheat-fly { transform-origin: 330px 186px; animation: cr-card-right-boom calc(2.6s / var(--speed)) cubic-bezier(0.18, 1.15, 0.32, 1) infinite; }
+    .hexhaven-emote-svg.play-once .emote-float, .hexhaven-emote-svg.play-once .robber-head, .hexhaven-emote-svg.play-once .robber-brows, .hexhaven-emote-svg.play-once .robber-pupils, .hexhaven-emote-svg.play-once .glasses-arm, .hexhaven-emote-svg.play-once .lens-glint, .hexhaven-emote-svg.play-once .robber-grin, .hexhaven-emote-svg.play-once .tooth-sparkle, .hexhaven-emote-svg.play-once .cards-arm, .hexhaven-emote-svg.play-once .card-brick, .hexhaven-emote-svg.play-once .blast-star, .hexhaven-emote-svg.play-once .boom-ring, .hexhaven-emote-svg.play-once .bomb-shell, .hexhaven-emote-svg.play-once .bomb-heat, .hexhaven-emote-svg.play-once .seven-num, .hexhaven-emote-svg.play-once .die-four, .hexhaven-emote-svg.play-once .die-three, .hexhaven-emote-svg.play-once .card-wood-fly, .hexhaven-emote-svg.play-once .card-wheat-fly, .hexhaven-emote-svg.play-once .big-sparkle { animation-iteration-count: 1; animation-fill-mode: both; }
+    @keyframes cr-pop-in { 0% { transform: scale(0.15) rotate(-14deg); opacity: 0; } 45% { transform: scale(1.1, 0.94) rotate(3.5deg); opacity: 1; } 70% { transform: scale(0.95, 1.04) rotate(-1.8deg); } 88% { transform: scale(1.02, 0.99) rotate(0.6deg); } 100% { transform: scale(1) rotate(0deg); opacity: 1; } }
+    @keyframes cr-idle-float { 0%, 100% { transform: translateY(0px) scale(1); } 50% { transform: translateY(-4px) scale(1.012); } }
+    @keyframes cr-sunburst { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    @keyframes cr-big-sparkle { 0%, 14% { transform: scale(0.2) rotate(-25deg); opacity: 0; } 30% { transform: scale(1.18) rotate(8deg); opacity: 1; } 46% { transform: scale(0.92) rotate(0deg); opacity: 1; } 64% { transform: scale(1.08) rotate(14deg); opacity: 1; } 84%, 100% { transform: scale(0.2) rotate(45deg); opacity: 0; } }
+    @keyframes cr-head-nod { 0%, 100% { transform: rotate(0deg) translateY(0px); } 18% { transform: rotate(-2deg) translateY(-2px); } 38% { transform: rotate(2.5deg) translateY(2px); } 68% { transform: rotate(2deg) translateY(1.5px); } 86% { transform: rotate(-0.8deg) translateY(-1px); } }
+    @keyframes cr-brows-raise { 0%, 16% { transform: translateY(2px); } 32%, 70% { transform: translateY(-4px) rotate(-1.5deg); } 86%, 100% { transform: translateY(2px); } }
+    @keyframes cr-eye-glance { 0%, 18% { transform: translate(0px, 0px); } 32%, 70% { transform: translate(3.5px, -0.5px); } 84%, 100% { transform: translate(0px, 0px); } }
+    @keyframes cr-glasses-pull { 0%, 12% { transform: translate(1px, -11px) rotate(3.2deg); } 28% { transform: translate(-2px, 5px) rotate(-2.4deg); } 40%, 72% { transform: translate(-1px, 2px) rotate(-1.2deg); } 88%, 100% { transform: translate(1px, -11px) rotate(3.2deg); } }
+    @keyframes cr-lens-glint { 0%, 24% { transform: translateX(-24px); opacity: 0.72; } 48% { transform: translateX(16px); opacity: 1; } 70% { transform: translateX(0px); opacity: 0.9; } 100% { transform: translateX(-24px); opacity: 0.72; } }
+    @keyframes cr-grin-pop { 0%, 22% { transform: scale(0.94, 0.92); } 36%, 72% { transform: scale(1.06, 1.07); } 88%, 100% { transform: scale(0.94, 0.92); } }
+    @keyframes cr-tooth-sparkle { 0%, 30% { transform: scale(0) rotate(-35deg); opacity: 0; } 42% { transform: scale(1.35) rotate(12deg); opacity: 1; } 54% { transform: scale(0.95) rotate(32deg); opacity: 1; } 68% { transform: scale(1.15) rotate(55deg); opacity: 0.95; } 80%, 100% { transform: scale(0) rotate(90deg); opacity: 0; } }
+    @keyframes cr-cards-flaunt { 0%, 100% { transform: rotate(0deg) translate(0px, 0px); } 22% { transform: rotate(7deg) translate(4px, -6px); } 36% { transform: rotate(-4deg) translate(-2px, -2px); } 52% { transform: rotate(6deg) translate(3px, -5px); } 70% { transform: rotate(-2deg) translate(-1px, -1px); } }
+    @keyframes cr-card-fan { 0%, 100% { transform: rotate(0deg); } 25%, 58% { transform: rotate(8deg); } }
+    @keyframes cr-bomb-detonate { 0% { transform: scale(1, 1) rotate(0deg); opacity: 1; } 8% { transform: scale(1.04, 0.96) rotate(-3deg); opacity: 1; } 14% { transform: scale(0.96, 1.05) rotate(3.5deg); opacity: 1; } 20% { transform: scale(1.1, 0.91) rotate(-4.5deg); opacity: 1; } 26% { transform: scale(1.18, 0.87) rotate(4.5deg); opacity: 1; } 31% { transform: scale(1.28, 1.24) rotate(0deg); opacity: 1; } 35% { transform: scale(1.65) rotate(8deg); opacity: 0; } 84% { transform: scale(0.4) rotate(-8deg); opacity: 0; } 93% { transform: scale(1.06) rotate(2deg); opacity: 1; } 100% { transform: scale(1) rotate(0deg); opacity: 1; } }
+    @keyframes cr-bomb-heat { 0%, 14% { opacity: 0; } 28%, 33% { opacity: 0.72; } 36%, 100% { opacity: 0; } }
+    @keyframes cr-boom-ring { 0%, 30% { transform: scale(0.2); opacity: 0; } 34% { transform: scale(1.05); opacity: 0.95; } 48% { transform: scale(1.75); opacity: 0; } 100% { transform: scale(1.75); opacity: 0; } }
+    @keyframes cr-blast-explode { 0%, 28% { transform: scale(0.35) rotate(-10deg); opacity: 0; } 35% { transform: scale(1.26) rotate(5deg); opacity: 1; } 45% { transform: scale(1.06) rotate(-2deg); opacity: 1; } 68% { transform: scale(1.12) rotate(2deg); opacity: 1; } 82% { transform: scale(0.95) rotate(0deg); opacity: 0.85; } 92%, 100% { transform: scale(0.35) rotate(-10deg); opacity: 0; } }
+    @keyframes cr-seven-explode { 0% { transform: scale(1) rotate(0deg); } 12% { transform: scale(1.04) rotate(-4deg); } 22% { transform: scale(1.08) rotate(4deg); } 30% { transform: scale(0.86) rotate(0deg); } 37% { transform: scale(1.44) rotate(-6deg); } 48% { transform: scale(1.22) rotate(3deg); } 74% { transform: scale(1.26) rotate(-2deg); } 88%, 100% { transform: scale(1) rotate(0deg); } }
+    @keyframes cr-spark-crackle { 0%, 100% { transform: scale(0.84) rotate(-10deg); } 50% { transform: scale(1.24) rotate(12deg); } }
+    @keyframes cr-die-left-boom { 0%, 30% { transform: translate(96px, 54px) rotate(120deg) scale(0.25); opacity: 0; } 39% { transform: translate(-10px, -8px) rotate(-14deg) scale(1.12); opacity: 1; } 52% { transform: translate(0px, 0px) rotate(0deg) scale(1); opacity: 1; } 78% { transform: translate(-3px, -4px) rotate(-4deg) scale(1); opacity: 1; } 90%, 100% { transform: translate(96px, 54px) rotate(90deg) scale(0.25); opacity: 0; } }
+    @keyframes cr-die-right-boom { 0%, 30% { transform: translate(-96px, -48px) rotate(-120deg) scale(0.25); opacity: 0; } 39% { transform: translate(10px, 8px) rotate(14deg) scale(1.12); opacity: 1; } 52% { transform: translate(0px, 0px) rotate(0deg) scale(1); opacity: 1; } 78% { transform: translate(3px, 4px) rotate(4deg) scale(1); opacity: 1; } 90%, 100% { transform: translate(-96px, -48px) rotate(-90deg) scale(0.25); opacity: 0; } }
+    @keyframes cr-card-left-boom { 0%, 31% { transform: translate(110px, -40px) rotate(85deg) scale(0.2); opacity: 0; } 41% { transform: translate(-8px, 6px) rotate(-10deg) scale(1.08); opacity: 1; } 55% { transform: translate(0px, 0px) rotate(0deg) scale(1); opacity: 1; } 78% { transform: translate(-3px, 3px) rotate(-3deg) scale(1); opacity: 1; } 90%, 100% { transform: translate(110px, -40px) rotate(70deg) scale(0.2); opacity: 0; } }
+    @keyframes cr-card-right-boom { 0%, 31% { transform: translate(-115px, 26px) rotate(-85deg) scale(0.2); opacity: 0; } 41% { transform: translate(8px, -6px) rotate(10deg) scale(1.08); opacity: 1; } 55% { transform: translate(0px, 0px) rotate(0deg) scale(1); opacity: 1; } 78% { transform: translate(3px, -3px) rotate(3deg) scale(1); opacity: 1; } 90%, 100% { transform: translate(-115px, 26px) rotate(-70deg) scale(0.2); opacity: 0; } }
+  </style>
+  <defs>
+    <clipPath id="bubbleClip-export">
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z"></path>
+    </clipPath>
+  </defs>
+
+  <g class="emote-pop">
+    <g class="emote-float">
+      <path class="white-rim" d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="26" stroke-linejoin="round" stroke-linecap="round"></path>
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="#E34224"></path>
+
+      <g clip-path="url(#bubbleClip-export)">
+        <g class="sunburst-spin">
+          <circle cx="200" cy="210" r="300" fill="#DE3522"></circle>
+          <polygon points="200,210 120,-100 218,-100" fill="#F26A21"></polygon>
+          <polygon points="200,210 302,-80 390,-20" fill="#C9241B"></polygon>
+          <polygon points="200,210 456,56 498,144" fill="#F47920"></polygon>
+          <polygon points="200,210 498,236 462,326" fill="#C9241B"></polygon>
+          <polygon points="200,210 404,418 322,476" fill="#F26A21"></polygon>
+          <polygon points="200,210 226,498 128,494" fill="#C9241B"></polygon>
+          <polygon points="200,210 30,462 -48,396" fill="#F47920"></polygon>
+          <polygon points="200,210 -96,302 -118,206" fill="#C9241B"></polygon>
+          <polygon points="200,210 -106,106 -58,16" fill="#F26A21"></polygon>
+          <polygon points="200,210 10,-58 86,-96" fill="#C9241B"></polygon>
+        </g>
+
+        <g class="blast-star">
+          <path d="M 200 94 L 228 136 L 280 104 L 270 156 L 330 156 L 288 198 L 338 232 L 284 252 L 310 304 L 254 282 L 250 330 L 208 294 L 174 330 L 160 284 L 104 306 L 126 254 L 72 246 L 116 210 L 66 184 L 126 170 L 116 114 L 166 144 Z" fill="#FFA617" stroke="#1A1D24" stroke-width="8" stroke-linejoin="round"></path>
+          <path d="M 200 116 L 224 150 L 266 124 L 258 168 L 306 170 L 272 204 L 314 230 L 270 246 L 290 288 L 246 272 L 242 308 L 206 280 L 180 308 L 168 274 L 124 290 L 140 248 L 96 242 L 130 212 L 90 190 L 138 178 L 132 134 L 172 158 Z" fill="#FFE247"></path>
+          <circle cx="200" cy="214" r="56" fill="#FFF7B2"></circle>
+          <polygon points="108,116 122,126 116,136" fill="#FFC929" stroke="#1A1D24" stroke-width="4" stroke-linejoin="round"></polygon>
+          <polygon points="282,150 296,144 290,158" fill="#FFC929" stroke="#1A1D24" stroke-width="4" stroke-linejoin="round"></polygon>
+          <polygon points="296,192 312,188 308,200" fill="#FFC929" stroke="#1A1D24" stroke-width="4" stroke-linejoin="round"></polygon>
+          <polygon points="122,298 110,312 126,310" fill="#FFC929" stroke="#1A1D24" stroke-width="4" stroke-linejoin="round"></polygon>
+          <polygon points="274,296 288,314 272,312" fill="#FFC929" stroke="#1A1D24" stroke-width="4" stroke-linejoin="round"></polygon>
+        </g>
+
+        <g class="boom-ring">
+          <circle cx="200" cy="214" r="78" fill="#FFFBE0" stroke="#FFFFFF" stroke-width="14"></circle>
+        </g>
+      </g>
+
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="none" stroke="#1A1D24" stroke-width="12" stroke-linejoin="round" stroke-linecap="round"></path>
+
+      <g class="bomb-shell">
+        <g transform="rotate(16 216 146)">
+          <rect x="192" y="130" width="48" height="28" rx="8" fill="#464E5C" stroke="#1A1D24" stroke-width="8" stroke-linejoin="round"></rect>
+          <rect x="218" y="134" width="18" height="20" rx="4" fill="#2D333E"></rect>
+          <ellipse cx="216" cy="134" rx="22" ry="7" fill="#5E687A" stroke="#1A1D24" stroke-width="6"></ellipse>
+        </g>
+
+        <path d="M 218 134 C 218 112, 230 98, 246 90" fill="none" stroke="#1A1D24" stroke-width="20" stroke-linecap="round"></path>
+        <path d="M 218 134 C 218 112, 230 98, 246 90" fill="none" stroke="#C99D6B" stroke-width="11" stroke-linecap="round"></path>
+        <path d="M 215 126 L 224 122 M 219 116 L 228 112 M 225 106 L 235 104 M 234 97 L 243 96" stroke="#7A5632" stroke-width="3.5" stroke-linecap="round"></path>
+
+        <circle cx="200" cy="218" r="68" fill="#3B424F" stroke="#1A1D24" stroke-width="10"></circle>
+        <path d="M 250 174 A 64 64 0 0 1 148 256 A 60 60 0 0 0 250 174 Z" fill="#252A34"></path>
+        <path d="M 146 212 A 54 54 0 0 1 196 164" fill="none" stroke="#596375" stroke-width="8" stroke-linecap="round"></path>
+        <ellipse cx="164" cy="176" rx="16" ry="7.5" transform="rotate(-38 164 176)" fill="#BCC8D9"></ellipse>
+        <circle cx="147" cy="196" r="4.5" fill="#DCE5F2"></circle>
+
+        <circle class="bomb-heat" cx="200" cy="218" r="63" fill="#FF5917"></circle>
+
+        <g class="fuse-spark">
+          <path d="M 248 52 L 254 74 L 274 62 L 262 82 L 284 90 L 260 96 L 270 116 L 248 102 L 236 120 L 236 96 L 216 94 L 234 82 L 222 64 L 242 74 Z" fill="#FFD12E" stroke="#1A1D24" stroke-width="5.5" stroke-linejoin="round"></path>
+          <path d="M 248 66 L 252 79 L 264 73 L 256 84 L 268 89 L 254 92 L 259 104 L 248 95 L 240 104 L 241 92 L 229 90 L 240 83 L 234 73 L 244 79 Z" fill="#FFFAD1"></path>
+          <line x1="230" y1="54" x2="224" y2="44" stroke="#FFD12E" stroke-width="4" stroke-linecap="round"></line>
+          <line x1="266" y1="54" x2="274" y2="45" stroke="#FFD12E" stroke-width="4" stroke-linecap="round"></line>
+          <line x1="286" y1="76" x2="296" y2="73" stroke="#FFD12E" stroke-width="4" stroke-linecap="round"></line>
+        </g>
+      </g>
+
+      <g class="seven-num">
+        <g transform="rotate(8 200 220)">
+          <path d="M 173 190 L 230 190 L 230 206 L 201 262 L 180 262 L 207 208 L 173 208 Z" transform="translate(5, 6)" fill="#C95A12" stroke="#1A1D24" stroke-width="9" stroke-linejoin="round"></path>
+          <path d="M 173 190 L 230 190 L 230 206 L 201 262 L 180 262 L 207 208 L 173 208 Z" fill="#FFCA28" stroke="#1A1D24" stroke-width="8.5" stroke-linejoin="round"></path>
+          <path d="M 179 195 L 224 195 L 224 201 L 179 201 Z" fill="#FFF08A"></path>
+        </g>
+      </g>
+
+      <g class="die-four">
+        <g transform="rotate(-14 98 162)">
+          <rect x="72" y="136" width="52" height="52" rx="12" fill="#F8F3E6" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round"></rect>
+          <path d="M 119 144 L 119 175 Q 119 183 111 183 L 80 183 Q 110 181 114 174 Q 118 166 119 144 Z" fill="#D5CBB3"></path>
+          <path d="M 81 146 Q 81 142 87 142 L 106 142" fill="none" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round"></path>
+          <rect x="72" y="136" width="52" height="52" rx="12" fill="none" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round"></rect>
+          <circle cx="87" cy="151" r="5" fill="#1A1D24"></circle>
+          <circle cx="109" cy="151" r="5" fill="#1A1D24"></circle>
+          <circle cx="87" cy="173" r="5" fill="#1A1D24"></circle>
+          <circle cx="109" cy="173" r="5" fill="#1A1D24"></circle>
+        </g>
+      </g>
+
+      <g class="die-three">
+        <g transform="rotate(14 302 264)">
+          <rect x="276" y="238" width="52" height="52" rx="12" fill="#F8F3E6" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round"></rect>
+          <path d="M 323 246 L 323 277 Q 323 285 315 285 L 284 285 Q 314 283 318 276 Q 322 268 323 246 Z" fill="#D5CBB3"></path>
+          <path d="M 285 248 Q 285 244 291 244 L 310 244" fill="none" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round"></path>
+          <rect x="276" y="238" width="52" height="52" rx="12" fill="none" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round"></rect>
+          <circle cx="290" cy="252" r="5" fill="#1A1D24"></circle>
+          <circle cx="302" cy="264" r="5" fill="#1A1D24"></circle>
+          <circle cx="314" cy="276" r="5" fill="#1A1D24"></circle>
+        </g>
+      </g>
+
+      <g class="card-wood-fly">
+        <g transform="rotate(-24 76 262)">
+          <rect x="50" y="228" width="52" height="68" rx="8" fill="#F7EED4" stroke="#1A1D24" stroke-width="6.5" stroke-linejoin="round"></rect>
+          <rect x="56" y="234" width="40" height="56" rx="4.5" fill="#5A9A49"></rect>
+          <rect x="73" y="272" width="6" height="9" rx="1.5" fill="#6E4427" stroke="#1A1D24" stroke-width="2.6"></rect>
+          <polygon points="76,241 88,258 82,258 90,273 62,273 70,258 64,258" fill="#3B7A33" stroke="#1A1D24" stroke-width="3" stroke-linejoin="round"></polygon>
+        </g>
+      </g>
+
+      <g class="card-wheat-fly">
+        <g transform="rotate(24 330 186)">
+          <rect x="304" y="152" width="52" height="68" rx="8" fill="#F7EED4" stroke="#1A1D24" stroke-width="6.5" stroke-linejoin="round"></rect>
+          <rect x="310" y="158" width="40" height="56" rx="4.5" fill="#C7472F"></rect>
+          <g fill="#E06447" stroke="#1A1D24" stroke-width="3" stroke-linejoin="round">
+            <rect x="321" y="172" width="18" height="10" rx="1.5"></rect>
+            <rect x="313" y="182" width="17" height="10" rx="1.5"></rect>
+            <rect x="330" y="182" width="17" height="10" rx="1.5"></rect>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

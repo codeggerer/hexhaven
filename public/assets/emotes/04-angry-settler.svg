@@ -1,0 +1,263 @@
+<svg class="hexhaven-emote-svg show-white-rim" viewBox="0 0 400 408" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Hexhaven Kochender Siedler Emote mit Dampf aus den Ohren">
+  <style>
+    .hexhaven-emote-svg { overflow: visible; --speed: 1; }
+    .emote-pop { transform-origin: 200px 210px; animation: cr-pop-in calc(0.62s / var(--speed)) cubic-bezier(0.22, 1.35, 0.36, 1) both; }
+    .emote-float { transform-origin: 200px 210px; animation: cr-idle-float calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .sunburst-spin { transform-origin: 200px 205px; animation: cr-sunburst calc(14s / var(--speed)) linear infinite; }
+    .settler-body { transform-origin: 200px 330px; animation: cr-body-tremble calc(0.45s / var(--speed)) ease-in-out infinite; }
+    .angry-head { transform-origin: 200px 260px; animation: cr-rage-shake calc(0.45s / var(--speed)) ease-in-out infinite; }
+    .rage-flush { animation: cr-rage-flush calc(1.2s / var(--speed)) ease-in-out infinite; }
+    .anger-vein { transform-origin: 228px 152px; animation: cr-vein-throb calc(0.6s / var(--speed)) ease-in-out infinite; }
+    .angry-pupils { animation: cr-pupil-twitch calc(0.35s / var(--speed)) linear infinite; }
+    .angry-mouth { transform-origin: 200px 242px; animation: cr-teeth-grit calc(0.3s / var(--speed)) ease-in-out infinite; }
+    .steam-left { transform-origin: 132px 200px; animation: cr-steam-blast-l calc(1.2s / var(--speed)) cubic-bezier(0.2, 0.9, 0.25, 1.15) infinite; }
+    .steam-right { transform-origin: 268px 200px; animation: cr-steam-blast-r calc(1.2s / var(--speed)) cubic-bezier(0.2, 0.9, 0.25, 1.15) infinite; }
+    .white-rim { opacity: 1; }
+
+    @keyframes cr-pop-in {
+      0%   { transform: scale(0.15) rotate(-14deg); opacity: 0; }
+      45%  { transform: scale(1.1, 0.94) rotate(3.5deg); opacity: 1; }
+      70%  { transform: scale(0.95, 1.04) rotate(-1.8deg); }
+      88%  { transform: scale(1.02, 0.99) rotate(0.6deg); }
+      100% { transform: scale(1) rotate(0deg); opacity: 1; }
+    }
+    @keyframes cr-idle-float {
+      0%, 100% { transform: translateY(0px); }
+      50%      { transform: translateY(-2px); }
+    }
+    @keyframes cr-sunburst {
+      from { transform: rotate(0deg); }
+      to   { transform: rotate(360deg); }
+    }
+    @keyframes cr-body-tremble {
+      0%, 100% { transform: translateX(0px) rotate(0deg); }
+      20%      { transform: translateX(-1.3px) rotate(-0.5deg); }
+      40%      { transform: translateX(1.3px) rotate(0.5deg); }
+      60%      { transform: translateX(-1px) rotate(-0.4deg); }
+      80%      { transform: translateX(1px) rotate(0.4deg); }
+    }
+    @keyframes cr-rage-shake {
+      0%, 100% { transform: translate(0px, 0px) rotate(0deg); }
+      20%      { transform: translate(-2.5px, 1.5px) rotate(-1.4deg); }
+      40%      { transform: translate(2.5px, -1px) rotate(1.4deg); }
+      60%      { transform: translate(-2px, -1.5px) rotate(-1.1deg); }
+      80%      { transform: translate(2px, 1px) rotate(1.1deg); }
+    }
+    @keyframes cr-rage-flush {
+      0%, 100% { opacity: 0.72; }
+      45%      { opacity: 1; }
+    }
+    @keyframes cr-vein-throb {
+      0%, 100% { transform: scale(0.9); }
+      50%      { transform: scale(1.24); }
+    }
+    @keyframes cr-pupil-twitch {
+      0%, 100% { transform: translate(0px, 0px); }
+      25%      { transform: translate(-1.2px, 0.8px); }
+      50%      { transform: translate(1.2px, -0.8px); }
+      75%      { transform: translate(-0.8px, -1px); }
+    }
+    @keyframes cr-teeth-grit {
+      0%, 100% { transform: scale(1, 1); }
+      50%      { transform: scale(1.04, 0.94); }
+    }
+    @keyframes cr-steam-blast-l {
+      0%, 12%  { transform: scale(0.2, 0.4) translateX(12px); opacity: 0; }
+      28%      { transform: scale(1.14, 1.08) translateX(-6px); opacity: 1; }
+      55%      { transform: scale(0.98, 0.96) translateX(-2px); opacity: 1; }
+      78%      { transform: scale(1.08, 1.04) translateX(-5px); opacity: 0.92; }
+      96%, 100%{ transform: scale(0.85, 0.85) translateX(-14px); opacity: 0; }
+    }
+    @keyframes cr-steam-blast-r {
+      0%, 12%  { transform: scale(0.2, 0.4) translateX(-12px); opacity: 0; }
+      28%      { transform: scale(1.14, 1.08) translateX(6px); opacity: 1; }
+      55%      { transform: scale(0.98, 0.96) translateX(2px); opacity: 1; }
+      78%      { transform: scale(1.08, 1.04) translateX(5px); opacity: 0.92; }
+      96%, 100%{ transform: scale(0.85, 0.85) translateX(14px); opacity: 0; }
+    }
+  </style>
+  <defs>
+    <clipPath id="bubbleClip-angry">
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" />
+    </clipPath>
+    <linearGradient id="angryFaceGrad-angry" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#E63B32" />
+      <stop offset="48%" stop-color="#EC6A56" />
+      <stop offset="82%" stop-color="#EE9E74" />
+      <stop offset="100%" stop-color="#E8946A" />
+    </linearGradient>
+    <linearGradient id="rageOverlayGrad-angry" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#E3261E" stop-opacity="0.65" />
+      <stop offset="65%" stop-color="#E83B2E" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#E83B2E" stop-opacity="0" />
+    </linearGradient>
+  </defs>
+
+  <g class="emote-pop">
+    <g class="emote-float">
+
+      <!-- Optional crisp white sticker outer rim -->
+      <path class="white-rim" d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="26" stroke-linejoin="round" stroke-linecap="round" />
+
+      <!-- Speech Bubble Base Fill -->
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="#6E1118" />
+
+      <!-- CLIPPED INSIDE SPEECH BUBBLE: Deep Volcanic Crimson Sunburst + Settler Vest -->
+      <g clip-path="url(#bubbleClip-angry)">
+        <g class="sunburst-spin">
+          <circle cx="200" cy="205" r="300" fill="#6E1118" />
+          <polygon points="200,205 120,-105 218,-105" fill="#9E1D24" />
+          <polygon points="200,205 302,-85 390,-25" fill="#47080F" />
+          <polygon points="200,205 456,51 498,139" fill="#A82228" />
+          <polygon points="200,205 498,231 462,321" fill="#47080F" />
+          <polygon points="200,205 404,413 322,471" fill="#9E1D24" />
+          <polygon points="200,205 226,493 128,489" fill="#47080F" />
+          <polygon points="200,205 30,457 -48,391" fill="#A82228" />
+          <polygon points="200,205 -96,297 -118,201" fill="#47080F" />
+          <polygon points="200,205 -106,101 -58,11" fill="#9E1D24" />
+          <polygon points="200,205 10,-63 86,-101" fill="#47080F" />
+        </g>
+
+        <circle cx="200" cy="200" r="108" fill="#E03A2F" opacity="0.28" />
+
+        <!-- Settler Shoulders, Tunic & Brown Vest -->
+        <g class="settler-body">
+          <!-- Beige undershirt sleeves & shoulders -->
+          <path d="M 78 334 C 92 284, 126 266, 166 262 L 234 262 C 274 266, 308 284, 322 334 Z" fill="#C4AA82" stroke="#1A1D24" stroke-width="8.5" stroke-linejoin="round" />
+          <!-- Neck -->
+          <path d="M 164 256 L 236 256 L 242 292 L 200 320 L 158 292 Z" fill="#E89B72" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+          <path d="M 168 258 L 232 258 L 228 284 Q 200 296 172 284 Z" fill="#C4744F" />
+          <!-- Tunic V-collar -->
+          <path d="M 150 264 L 166 264 C 172 286, 184 300, 200 310 C 216 300, 228 286, 234 264 L 250 264 L 238 334 L 162 334 Z" fill="#D4BA92" stroke="#1A1D24" stroke-width="7" stroke-linejoin="round" />
+          <!-- Rugged Brown Leather Vest (Left & Right panels) -->
+          <path d="M 104 334 L 116 276 L 154 262 C 156 290, 174 310, 194 318 L 194 334 Z" fill="#8C5D3B" stroke="#1A1D24" stroke-width="8" stroke-linejoin="round" />
+          <path d="M 296 334 L 284 276 L 246 262 C 244 290, 226 310, 206 318 L 206 334 Z" fill="#8C5D3B" stroke="#1A1D24" stroke-width="8" stroke-linejoin="round" />
+          <!-- Cel-shaded vest folds -->
+          <path d="M 108 332 L 118 282 L 136 276 L 128 332 Z" fill="#6E472B" />
+          <path d="M 292 332 L 282 282 L 264 276 L 272 332 Z" fill="#6E472B" />
+        </g>
+      </g>
+
+      <!-- Outer Speech Bubble Thick Dark Ink Outline -->
+      <path d="M 86 78 L 314 78 Q 354 78 354 118 L 354 290 Q 354 330 314 330 L 86 330 Q 46 330 46 290 L 46 118 Q 46 78 86 78 Z" fill="none" stroke="#1A1D24" stroke-width="12" stroke-linejoin="round" stroke-linecap="round" />
+
+      <!-- ===============================================================
+           BOILING SETTLER HEAD + EARS + TWIN STEAM JETS (Locked together!)
+           =============================================================== -->
+      <g class="angry-head">
+        <!-- Back hair tufts sticking out near neck -->
+        <path d="M 122 214 L 110 236 L 126 238 L 122 254 L 146 244 Z" fill="#613D24" stroke="#1A1D24" stroke-width="7" stroke-linejoin="round" />
+        <path d="M 278 214 L 290 236 L 274 238 L 278 254 L 254 244 Z" fill="#613D24" stroke="#1A1D24" stroke-width="7" stroke-linejoin="round" />
+
+        <!-- Left & Right Ears -->
+        <path d="M 134 176 C 118 172, 114 196, 122 212 C 126 220, 136 222, 142 216 Z" fill="#E89B72" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+        <path d="M 266 176 C 282 172, 286 196, 278 212 C 274 220, 264 222, 258 216 Z" fill="#E89B72" stroke="#1A1D24" stroke-width="7.5" stroke-linejoin="round" />
+
+        <!-- Face Base Shape (smooth flushed angry gradient, arch extends behind bangs!) -->
+        <path d="M 134 134 Q 200 94 266 134 L 262 214 C 258 244, 240 264, 220 272 C 208 276, 192 276, 180 272 C 160 264, 142 244, 138 214 Z" fill="url(#angryFaceGrad-angry)" stroke="#1A1D24" stroke-width="8.5" stroke-linejoin="round" />
+
+        <!-- Smooth Pulsing Rage Flush Overlay -->
+        <path class="rage-flush" d="M 136 136 Q 200 98 264 136 L 260 214 C 256 244, 238 262, 218 270 C 206 274, 194 274, 182 270 C 162 262, 144 244, 140 214 Z" fill="url(#rageOverlayGrad-angry)" />
+        <!-- Cel-shaded jaw shadow -->
+        <path d="M 146 234 C 158 258, 178 270, 200 272 C 222 270, 242 258, 254 234 C 240 256, 222 264, 200 264 C 178 264, 160 256, 146 234 Z" fill="#CE7E56" />
+        <!-- Re-stroke face jaw cleanly -->
+        <path d="M 134 134 Q 200 94 266 134 L 262 214 C 258 244, 240 264, 220 272 C 208 276, 192 276, 180 272 C 160 264, 142 244, 138 214 Z" fill="none" stroke="#1A1D24" stroke-width="8.5" stroke-linejoin="round" />
+
+        <!-- Spiky Brown Settler Hair (breaks cleanly above top bubble border!) -->
+        <path
+          d="M 122 178 L 106 168 L 122 146 L 108 132 L 130 110 C 134 96, 146 82, 160 76 L 154 66 C 176 66, 192 60, 214 60 L 222 52 C 236 62, 246 72, 256 80 C 274 92, 282 114, 280 134 L 292 144 L 278 156 L 290 172 L 274 182 L 264 150 L 254 132 L 246 148 L 238 118 L 214 134 L 216 112 L 178 136 L 180 114 L 146 146 L 144 126 L 130 156 Z"
+          fill="#855837"
+          stroke="#1A1D24"
+          stroke-width="8.5"
+          stroke-linejoin="round"
+        />
+        <!-- Cel-shaded hair highlight on top -->
+        <path
+          d="M 152 94 C 170 76, 206 68, 234 78 C 212 80, 184 86, 152 94 Z"
+          fill="#A6744E"
+        />
+
+        <!-- Throbbing Comic Anger Vein Cross on Forehead (cleanly below bangs!) -->
+        <g class="anger-vein" fill="none" stroke="#8C1212" stroke-width="5" stroke-linecap="round">
+          <path d="M 218 143 Q 224 149 218 155" />
+          <path d="M 238 143 Q 232 149 238 155" />
+          <path d="M 222 139 Q 228 145 234 139" />
+          <path d="M 222 159 Q 228 153 234 159" />
+        </g>
+
+        <!-- Wide Intense Angry Eyes -->
+        <g>
+          <!-- Left eye -->
+          <path d="M 148 184 C 148 168, 174 166, 188 182 C 186 196, 156 198, 148 184 Z" fill="#FFFFFF" stroke="#1A1D24" stroke-width="6.5" stroke-linejoin="round" />
+          <!-- Right eye -->
+          <path d="M 252 184 C 252 168, 226 166, 212 182 C 214 196, 244 198, 252 184 Z" fill="#FFFFFF" stroke="#1A1D24" stroke-width="6.5" stroke-linejoin="round" />
+
+          <!-- Twitching tiny intense pupils -->
+          <g class="angry-pupils">
+            <circle cx="171" cy="184" r="5" fill="#1A1D24" />
+            <circle cx="173" cy="182" r="1.6" fill="#FFFFFF" />
+            <circle cx="229" cy="184" r="5" fill="#1A1D24" />
+            <circle cx="231" cy="182" r="1.6" fill="#FFFFFF" />
+          </g>
+
+          <!-- Sharp Furrowed Angry Eyebrows -->
+          <path d="M 144 166 L 158 158 L 190 178 L 184 185 L 154 168 Z" fill="#1A1D24" stroke="#1A1D24" stroke-width="4" stroke-linejoin="round" />
+          <path d="M 256 166 L 242 158 L 210 178 L 216 185 L 246 168 Z" fill="#1A1D24" stroke="#1A1D24" stroke-width="4" stroke-linejoin="round" />
+        </g>
+
+        <!-- Flushed Angry Nose -->
+        <path d="M 186 206 C 186 218, 214 218, 214 206" fill="#E35E50" stroke="#1A1D24" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" />
+
+        <!-- Wide Clenched-Teeth Shouting Grimace -->
+        <g class="angry-mouth">
+          <path
+            d="M 164 234 C 170 220, 186 224, 200 224 C 214 224, 230 220, 236 234 C 242 250, 234 256, 218 254 C 206 252, 194 252, 182 254 C 166 256, 158 250, 164 234 Z"
+            fill="#FFFFFF"
+            stroke="#1A1D24"
+            stroke-width="7.5"
+            stroke-linejoin="round"
+          />
+          <!-- Dark mouth corners -->
+          <path d="M 163 236 L 172 240 L 165 251 Z" fill="#4A171C" />
+          <path d="M 237 236 L 228 240 L 235 251 Z" fill="#4A171C" />
+          <!-- Clenched bite line -->
+          <path d="M 171 240 Q 200 236 229 240" fill="none" stroke="#1A1D24" stroke-width="4.5" stroke-linecap="round" />
+        </g>
+
+        <!-- =============================================================
+             TWIN STEAM JETS BLASTING OUT OF BOTH EARS (Locked to ears!)
+             ============================================================= -->
+        <g class="steam-left">
+          <path
+            d="M 132 195 L 86 184 C 84 166, 66 158, 52 168 C 36 158, 18 172, 24 190 C 12 198, 16 218, 32 222 C 34 238, 56 244, 68 232 C 80 238, 92 226, 88 214 L 132 204 Z"
+            fill="#F5FAFF"
+            stroke="#1A1D24"
+            stroke-width="7.5"
+            stroke-linejoin="round"
+          />
+          <path
+            d="M 32 218 C 38 232, 56 238, 68 226 C 78 232, 88 222, 86 212 L 128 202 L 82 208 C 72 220, 48 222, 32 218 Z"
+            fill="#CFE0EC"
+          />
+          <line x1="88" y1="196" x2="122" y2="198" stroke="#9DB6C9" stroke-width="3.5" stroke-linecap="round" />
+        </g>
+
+        <g class="steam-right">
+          <path
+            d="M 268 195 L 314 184 C 316 166, 334 158, 348 168 C 364 158, 382 172, 376 190 C 388 198, 384 218, 368 222 C 366 238, 344 244, 332 232 C 320 238, 308 226, 312 214 L 268 204 Z"
+            fill="#F5FAFF"
+            stroke="#1A1D24"
+            stroke-width="7.5"
+            stroke-linejoin="round"
+          />
+          <path
+            d="M 368 218 C 362 232, 344 238, 332 226 C 322 232, 312 222, 314 212 L 272 202 L 318 208 C 328 220, 352 222, 368 218 Z"
+            fill="#CFE0EC"
+          />
+          <line x1="312" y1="196" x2="278" y2="198" stroke="#9DB6C9" stroke-width="3.5" stroke-linecap="round" />
+        </g>
+      </g>
+
+    </g>
+  </g>
+</svg>
