@@ -33,7 +33,7 @@ import {
   setColorModeState,
   wcagSwatchHtml,
 } from './colorAccessibility.js';
-import { IslandNet } from './net.js';
+import { IslandNet, normalizeNetTransportMode } from './net.js';
 import { SEAFARERS_SCENARIOS } from './seafarersScenarios.js';
 import {
   sanitizePlayerName,
@@ -208,6 +208,8 @@ export class GameController {
     this.app.setOverviewStyle?.(this.userPrefs.overviewStyle);
     this.app.setGraphicsMode?.(this.userPrefs.graphicsMode);
     this._applyUiScale(this.userPrefs.uiScale);
+    this._netDebugTimer = null;
+    this._syncNetDebugOverlay();
     this._renderSandboxScenarios();
 
     // Setup Draft
@@ -1104,6 +1106,8 @@ export class GameController {
       lang: 'en',
       playerName: '',
       uiScale: 100,
+      showNetDebug: false,
+      netTransportMode: 'auto',
     };
     try {
       const raw = localStorage.getItem('inselbauer_prefs_v1');
@@ -1140,6 +1144,8 @@ export class GameController {
         lang: SUPPORTED_LANGS.includes(parsed.lang) ? parsed.lang : 'en',
         playerName: typeof parsed.playerName === 'string' ? parsed.playerName.slice(0, 16) : '',
         uiScale: Math.max(50, Math.min(200, Math.round(Number(parsed.uiScale) || 100))),
+        showNetDebug: Boolean(parsed.showNetDebug),
+        netTransportMode: normalizeNetTransportMode(parsed.netTransportMode),
       };
     } catch {
       return defaults;
@@ -1342,6 +1348,12 @@ export class GameController {
       graphicsSel.value = ['balanced', 'power_saver', 'high'].includes(this.userPrefs.graphicsMode)
         ? this.userPrefs.graphicsMode
         : 'balanced';
+    }
+    const netDebugChk = document.getElementById('chk-pref-net-debug');
+    if (netDebugChk) netDebugChk.checked = Boolean(this.userPrefs.showNetDebug);
+    const netTransportSel = document.getElementById('sel-pref-net-transport');
+    if (netTransportSel) {
+      netTransportSel.value = normalizeNetTransportMode(this.userPrefs.netTransportMode);
     }
     const scaleVal = document.getElementById('val-pref-scale');
     if (scaleVal) {
@@ -2439,36 +2451,159 @@ export class GameController {
 
   // --- Serverless P2P Multiplayer (Lobby, Sync & Broadcasts) ----------------
 
+  _syncNetDebugOverlay() {
+    const show = Boolean(this.userPrefs?.showNetDebug);
+    const el = document.getElementById('net-debug-panel');
+    if (el) el.classList.toggle('hidden', !show);
+    if (this._netDebugTimer) {
+      clearInterval(this._netDebugTimer);
+      this._netDebugTimer = null;
+    }
+    if (show) {
+      this._renderNetDebugPanel();
+      this._netDebugTimer = setInterval(() => this._renderNetDebugPanel(), 2000);
+    }
+  }
+
+  _renderNetDebugPanel(infoOverride = null) {
+    const el = document.getElementById('net-debug-panel');
+    if (!el || !this.userPrefs?.showNetDebug) return;
+
+    const info =
+      infoOverride ||
+      (this.net && typeof this.net.getDebugInfo === 'function'
+        ? this.net.getDebugInfo()
+        : {
+            requestedMode: normalizeNetTransportMode(this.userPrefs.netTransportMode),
+            activeTransport: 'idle',
+            fallbackActive: false,
+            role: 'idle',
+            roomCode: null,
+            trysteroPeers: 0,
+            peerJsPeers: 0,
+            openRelays: [],
+            totalRelays: 0,
+            lastError: null,
+          });
+
+    const transportLabels = {
+      idle: 'Idle',
+      'trystero-nostr': 'Trystero · Nostr',
+      'trystero-nostr-legacy': 'Trystero · Nostr (v0.22)',
+      'trystero-mqtt': 'Trystero · MQTT',
+      'trystero-torrent': 'Trystero · BitTorrent',
+      peerjs: 'PeerJS (0.peerjs.com)',
+      local: 'Local (BroadcastChannel)',
+    };
+    const modeLabels = {
+      auto: 'Auto',
+      trystero_nostr: 'Forced: Nostr',
+      trystero_mqtt: 'Forced: MQTT',
+      trystero_torrent: 'Forced: BitTorrent',
+      peerjs: 'Forced: PeerJS',
+      local: 'Forced: Local',
+    };
+
+    const activeLabel = transportLabels[info.activeTransport] || info.activeTransport || 'Idle';
+    const modeLabel = modeLabels[info.requestedMode] || info.requestedMode || 'Auto';
+
+    let dotClass = 'net-debug-dot';
+    if (info.activeTransport === 'local') dotClass += ' is-local';
+    else if (info.activeTransport === 'peerjs') dotClass += ' is-fallback';
+    else if (info.activeTransport && info.activeTransport !== 'idle') dotClass += ' is-online';
+
+    el.textContent = '';
+
+    const head = document.createElement('div');
+    head.className = 'net-debug-head';
+    const dot = document.createElement('span');
+    dot.className = dotClass;
+    const title = document.createElement('span');
+    title.textContent = `NET: ${activeLabel} (${modeLabel})`;
+    head.appendChild(dot);
+    head.appendChild(title);
+    el.appendChild(head);
+
+    const roleRow = document.createElement('div');
+    roleRow.className = 'net-debug-row';
+    const roleText =
+      info.role === 'host'
+        ? `Host · #${info.roomCode || '—'}`
+        : info.role === 'guest'
+          ? `Guest · #${info.roomCode || '—'}`
+          : 'Not in room';
+    const standbys = [];
+    if (info.activeTransport !== 'trystero-mqtt' && info.mqttStandby) standbys.push('MQTT');
+    if (info.activeTransport !== 'peerjs' && info.fallbackActive) standbys.push('PeerJS');
+    const standbyTag = standbys.length > 0 ? ` · ${standbys.join(' + ')} standby` : '';
+    roleRow.textContent = `${roleText}${standbyTag}`;
+    el.appendChild(roleRow);
+
+    const peersRow = document.createElement('div');
+    peersRow.className = 'net-debug-row';
+    const peerParts = [`Primary ${info.trysteroPeers || 0}`];
+    if (info.mqttStandby || info.mqttPeers) peerParts.push(`MQTT ${info.mqttPeers || 0}`);
+    peerParts.push(`PeerJS ${info.peerJsPeers || 0}`);
+    peersRow.textContent = `Peers: ${peerParts.join(' · ')}`;
+    el.appendChild(peersRow);
+
+    if (info.totalRelays > 0) {
+      const relayRow = document.createElement('div');
+      relayRow.className = 'net-debug-row';
+      const hosts = Array.isArray(info.openRelays) && info.openRelays.length > 0
+        ? ` (${info.openRelays.slice(0, 3).join(', ')})`
+        : '';
+      relayRow.textContent = `Relays: ${info.openRelays.length}/${info.totalRelays} open${hosts}`;
+      el.appendChild(relayRow);
+    }
+
+    if (info.lastError) {
+      const errRow = document.createElement('div');
+      errRow.className = 'net-debug-err';
+      errRow.textContent = `Last error: ${info.lastError}`;
+      el.appendChild(errRow);
+    }
+  }
+
   _ensureNet() {
-    if (this.net) return this.net;
-    this.net = new IslandNet({
-      onPeerJoin: (peerId) => {
-        if (!this.isNetHost || !peerId) return;
-        if (this.mpView === 'lobby' && this.mpHumans.some((h) => h.peerId === peerId)) {
-          this._mpBroadcastLobby(peerId);
-        } else if (this.isOnline && this.isGameActive && this.mpPeerToColor.has(peerId)) {
-          this._mpBroadcastGameState(null, peerId);
-        }
+    if (this.net) {
+      this.net.setTransportMode?.(this.userPrefs.netTransportMode);
+      return this.net;
+    }
+    this.net = new IslandNet(
+      {
+        onPeerJoin: (peerId) => {
+          if (!this.isNetHost || !peerId) return;
+          if (this.mpView === 'lobby' && this.mpHumans.some((h) => h.peerId === peerId)) {
+            this._mpBroadcastLobby(peerId);
+          } else if (this.isOnline && this.isGameActive && this.mpPeerToColor.has(peerId)) {
+            this._mpBroadcastGameState(null, peerId);
+          }
+        },
+        onPeerLeave: (peerId) => this._mpHandlePeerLeave(peerId),
+        onHostReceive: (msg, peerId) => this._mpHandleHostReceive(msg, peerId),
+        onGuestState: (msg) => this._mpHandleGuestState(msg),
+        onRemoteFx: (fx, peerId) => this._mpHandleRemoteFx(fx, peerId),
+        onDebugChange: (info) => this._renderNetDebugPanel(info),
+        onHostLost: () => {
+          if (!this.isOnline || this.isNetHost) return;
+          this._mpLeaveRoom();
+          this.isGameActive = false;
+          this.state = null;
+          this.app.setGameModeActive(false);
+          this._hideAllModals();
+          document.getElementById('phase-banner')?.classList.add('hidden');
+          document.getElementById('robber-alert-box')?.classList.add('is-hidden');
+          this.setupPlayTab = 'online';
+          this.mpView = null;
+          this.openSetupModal();
+          this._mpSetHubStatus(t('mpErrHostLeft'), true);
+        },
       },
-      onPeerLeave: (peerId) => this._mpHandlePeerLeave(peerId),
-      onHostReceive: (msg, peerId) => this._mpHandleHostReceive(msg, peerId),
-      onGuestState: (msg) => this._mpHandleGuestState(msg),
-      onRemoteFx: (fx, peerId) => this._mpHandleRemoteFx(fx, peerId),
-      onHostLost: () => {
-        if (!this.isOnline || this.isNetHost) return;
-        this._mpLeaveRoom();
-        this.isGameActive = false;
-        this.state = null;
-        this.app.setGameModeActive(false);
-        this._hideAllModals();
-        document.getElementById('phase-banner')?.classList.add('hidden');
-        document.getElementById('robber-alert-box')?.classList.add('is-hidden');
-        this.setupPlayTab = 'online';
-        this.mpView = null;
-        this.openSetupModal();
-        this._mpSetHubStatus(t('mpErrHostLeft'), true);
-      },
-    });
+      {
+        transportMode: this.userPrefs.netTransportMode,
+      }
+    );
     return this.net;
   }
 
@@ -10178,6 +10313,21 @@ export class GameController {
       this.userPrefs.graphicsMode = val;
       this._saveUserPrefs();
       this.app.setGraphicsMode?.(val);
+    });
+    document.getElementById('chk-pref-net-debug')?.addEventListener('change', (e) => {
+      this.userPrefs.showNetDebug = Boolean(e.target.checked);
+      this._saveUserPrefs();
+      this._syncNetDebugOverlay();
+    });
+    document.getElementById('sel-pref-net-transport')?.addEventListener('change', (e) => {
+      const val = normalizeNetTransportMode(e.target.value);
+      this.userPrefs.netTransportMode = val;
+      this._saveUserPrefs();
+      if (this.net) {
+        this.net.setTransportMode(val);
+      } else {
+        this._renderNetDebugPanel();
+      }
     });
     document.getElementById('sel-pref-color-mode')?.addEventListener('change', (e) => {
       this.userPrefs.colorMode = normalizeColorMode(e.target.value);

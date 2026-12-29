@@ -291,6 +291,37 @@
                   </div>
                 </section>
 
+                <section class="settings-group">
+                  <h3 class="settings-group-title" data-i18n="settingsGroupNetwork">Network &amp; Debug</h3>
+                  <div class="settings-group-list">
+                    <label class="rule-card">
+                      <div class="rule-text">
+                        <strong data-i18n="prefNetDebugTitle">Network Debug Overlay</strong>
+                        <small data-i18n="prefNetDebugDesc">Show active transport (Nostr / MQTT / BitTorrent / PeerJS), relays, and peers</small>
+                      </div>
+                      <input type="checkbox" class="rule-toggle" id="chk-pref-net-debug" />
+                    </label>
+
+                    <div class="rule-card settings-lang-row">
+                      <div class="rule-text">
+                        <strong data-i18n="prefNetTransportTitle">Connection Type</strong>
+                        <small data-i18n="prefNetTransportDesc">Auto uses Nostr with PeerJS fallback, or force a specific transport for next room</small>
+                      </div>
+                      <span class="lang-select-wrap">
+                        <select id="sel-pref-net-transport" class="lang-select" aria-label="Connection Type">
+                          <option value="auto" data-i18n="netTransportAuto">Auto (Nostr + MQTT + PeerJS)</option>
+                          <option value="trystero_nostr" data-i18n="netTransportNostr">Trystero (Nostr)</option>
+                          <option value="trystero_mqtt" data-i18n="netTransportMqtt">Trystero (MQTT)</option>
+                          <option value="trystero_torrent" data-i18n="netTransportTorrent">Trystero (BitTorrent)</option>
+                          <option value="peerjs" data-i18n="netTransportPeerJs">PeerJS (0.peerjs.com)</option>
+                          <option value="local" data-i18n="netTransportLocal">Local (Same Browser)</option>
+                        </select>
+                        <svg class="lang-select-chevron" viewBox="0 0 12 12" width="12" height="12" fill="none" aria-hidden="true"><path d="M2.5 4.5L6 8L9.5 4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                      </span>
+                    </div>
+                  </div>
+                </section>
+
                 <section id="settings-save-group" class="settings-group hidden">
                   <h3 class="settings-group-title" data-i18n="settingsGroupSave">Match Savegame</h3>
                   <div class="settings-save-list">
@@ -1037,6 +1068,7 @@
           <button type="button" id="btn-save-ui-scale" class="btn btn-primary" data-i18n="btnSave">Save</button>
         </div>
       </div>
+      <div id="net-debug-panel" class="net-debug-panel hidden" aria-live="polite"></div>
     </div>
     <script type="module" src="/src/main.js"></script>
   </body>
