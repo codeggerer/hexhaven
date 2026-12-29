@@ -49,6 +49,8 @@ import {
   NET_TRANSPORT_MODES,
   normalizeNetTransportMode,
   NOSTR_RELAYS,
+  TORRENT_TRACKERS,
+  TORRENT_RTC_CONFIG,
   TRYSTERO_STRATEGY_URLS,
   TRYSTERO_URLS,
   PEERJS_URLS,
@@ -1046,8 +1048,10 @@ function deterministicRng(seed = 42) {
   assert.equal(mqttCfg.relayUrls, undefined);
   assert.equal(mqttCfg.relayConfig?.urls, undefined);
   const torrentCfg = buildTrysteroRoomConfig('torrent');
-  assert.equal(torrentCfg.relayUrls, undefined);
-  assert.equal(torrentCfg.relayConfig?.urls, undefined);
+  assert.deepEqual(torrentCfg.relayUrls, TORRENT_TRACKERS);
+  assert.deepEqual(torrentCfg.relayConfig?.urls, TORRENT_TRACKERS);
+  assert.deepEqual(torrentCfg.rtcConfig, TORRENT_RTC_CONFIG);
+  assert.ok(!torrentCfg.rtcConfig.iceServers.some((s) => String(s.urls).startsWith('turn:')));
 }
 
 // Test 17: Längste Handelsstraße über Eck-Sechsecke, Gleichstandserhalt & Siedlungs-Unterbrechung
@@ -1294,6 +1298,141 @@ function deterministicRng(seed = 42) {
   assert.equal(forcedHost.getDebugInfo().requestedMode, 'peerjs');
   assert.equal(forcedHost.getDebugInfo().activeTransport, 'peerjs');
   forcedHost.leaveAll();
+
+  // Auto host (Nostr + passive MQTT) accepts forced-MQTT guest & Auto guest cascading Nostr -> MQTT
+  const mqttRooms = new Map();
+  function createMockMqttProvider(selfId) {
+    return {
+      kind: 'online',
+      transport: 'trystero-mqtt',
+      selfId,
+      joinRoom(_cfg, roomId) {
+        if (!mqttRooms.has(roomId)) mqttRooms.set(roomId, new Map());
+        const members = mqttRooms.get(roomId);
+        const entry = { selfId, joinCbs: [], leaveCbs: [], actions: new Map() };
+        members.set(selfId, entry);
+        for (const [otherId, other] of members.entries()) {
+          if (otherId === selfId) continue;
+          queueMicrotask(() => {
+            other.joinCbs.forEach((cb) => cb(selfId));
+            entry.joinCbs.forEach((cb) => cb(otherId));
+          });
+        }
+        return {
+          onPeerJoin(cb) {
+            entry.joinCbs.push(cb);
+          },
+          onPeerLeave(cb) {
+            entry.leaveCbs.push(cb);
+          },
+          getPeers() {
+            const out = {};
+            for (const otherId of members.keys()) {
+              if (otherId !== selfId) out[otherId] = true;
+            }
+            return out;
+          },
+          makeAction(ns) {
+            if (!entry.actions.has(ns)) entry.actions.set(ns, []);
+            return [
+              (payload, target) => {
+                for (const [otherId, other] of members.entries()) {
+                  if (otherId === selfId) continue;
+                  if (target && target !== otherId) continue;
+                  const cbs = other.actions.get(ns) || [];
+                  queueMicrotask(() => cbs.forEach((fn) => fn(payload, selfId)));
+                }
+              },
+              (cb) => entry.actions.get(ns).push(cb),
+            ];
+          },
+          leave() {
+            members.delete(selfId);
+            for (const other of members.values()) {
+              other.leaveCbs.forEach((cb) => cb(selfId));
+            }
+          },
+        };
+      },
+    };
+  }
+
+  const autoHostMsgs = [];
+  let autoHost;
+  autoHost = new IslandNet(
+    {
+      onHostReceive(msg, peerId) {
+        autoHostMsgs.push({ msg, peerId });
+        if (msg.t === 'hello') {
+          autoHost.broadcastState({ kind: 'lobby', roomCode: '246810' }, peerId);
+        }
+      },
+    },
+    {
+      transportMode: 'auto',
+      providerLoader: async () => ({
+        kind: 'online',
+        transport: 'trystero-nostr',
+        selfId: 'nostr-host-1',
+        joinRoom() {
+          return {
+            onPeerJoin() {},
+            onPeerLeave() {},
+            getPeers() {
+              return {};
+            },
+            makeAction() {
+              return [() => {}, () => {}];
+            },
+            leave() {},
+          };
+        },
+      }),
+      mqttLoader: async () => createMockMqttProvider('mqtt-host-1'),
+      peerJsLoader: async () => null,
+    }
+  );
+
+  await autoHost.hostRoom('246810', { open: false });
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(autoHost.getDebugInfo().mqttStandby, true);
+
+  // Forced-MQTT guest joins Auto host
+  const forcedMqttGuest = new IslandNet(
+    {},
+    {
+      transportMode: 'trystero_mqtt',
+      providerLoader: async (mode) => {
+        assert.equal(mode, 'trystero_mqtt');
+        return createMockMqttProvider('mqtt-guest-1');
+      },
+      peerJsLoader: async () => null,
+    }
+  );
+  const mqttJoined = await forcedMqttGuest.joinRoomByCode('246810', 'MqttPlayer', 3000);
+  assert.equal(mqttJoined.transport, 'trystero-mqtt');
+  assert.equal(mqttJoined.state.roomCode, '246810');
+  assert.ok(autoHostMsgs.some((m) => m.peerId === 'mqtt:mqtt-guest-1' && m.msg.t === 'hello'));
+  assert.equal(autoHost.getDebugInfo().mqttPeers, 1);
+
+  // Auto guest whose Nostr fails cascades to MQTT and joins the Auto host
+  const cascadeGuest = new IslandNet(
+    {},
+    {
+      transportMode: 'auto',
+      providerLoader: failingOnlineProvider,
+      mqttLoader: async () => createMockMqttProvider('mqtt-guest-2'),
+      peerJsLoader: async () => null,
+    }
+  );
+  const cascadeJoined = await cascadeGuest.joinRoomByCode('246810', 'CascadePlayer', 4000);
+  assert.equal(cascadeJoined.transport, 'trystero-mqtt');
+  assert.equal(cascadeJoined.state.roomCode, '246810');
+  assert.equal(autoHost.getDebugInfo().mqttPeers, 2);
+
+  forcedMqttGuest.leaveAll();
+  cascadeGuest.leaveAll();
+  autoHost.leaveAll();
 }
 
 console.log('ALL GAME ENGINE TESTS PASSED!');

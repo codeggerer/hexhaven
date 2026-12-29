@@ -1,7 +1,7 @@
 /* ============================================================================
    Hexhaven — Serverless Peer-to-Peer Multiplayer Transport
-   - Default (HTTPS & localhost): Trystero WebRTC over curated Nostr relays (wss://:443)
-     with MQTT backup and PeerJS (0.peerjs.com) fallback for direct room-code joins
+   - Default (Auto): Trystero Nostr primary + passive MQTT & PeerJS listeners on host,
+     cascading Nostr -> MQTT -> PeerJS on guest for direct room-code joins
    - Optional forced modes via Settings: Trystero (Nostr / MQTT / BitTorrent), PeerJS, Local
    - Offline fallback (?net=local or offline): Same-origin BroadcastChannel bus
    ============================================================================ */
@@ -10,6 +10,7 @@ const APP_ID = 'islebuilder-p2p-room-v1';
 const PUBLIC_DIR_ROOM = 'islebuilder-public-directory-v1';
 const PEERJS_ROOM_PREFIX = 'hexhaven-room-';
 const PEERJS_PEER_PREFIX = 'pjs:';
+const MQTT_PEER_PREFIX = 'mqtt:';
 
 export const NET_TRANSPORT_MODES = [
   'auto',
@@ -64,6 +65,12 @@ export const NOSTR_RELAYS = [
   'wss://yabu.me',
 ];
 
+// Live WebTorrent trackers only (dead/non-WS trackers excluded)
+export const TORRENT_TRACKERS = [
+  'wss://tracker.openwebtorrent.com',
+  'wss://tracker.webtorrent.dev',
+];
+
 export const ROOM_RTC_CONFIG = {
   iceCandidatePoolSize: 10,
   iceServers: [
@@ -93,14 +100,34 @@ export const ROOM_RTC_CONFIG = {
   ],
 };
 
+// Lightweight STUN-only config for BitTorrent (trickleIce: false requires full ICE gather before sending offer)
+export const TORRENT_RTC_CONFIG = {
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun.cloudflare.com:3478' },
+  ],
+};
+
 export function buildTrysteroRoomConfig(strategy = 'nostr') {
-  if (strategy === 'mqtt' || strategy === 'torrent') {
+  if (strategy === 'mqtt') {
     return {
       appId: APP_ID,
       relayConfig: {
         redundancy: 2,
       },
       rtcConfig: ROOM_RTC_CONFIG,
+    };
+  }
+  if (strategy === 'torrent') {
+    return {
+      appId: APP_ID,
+      relayUrls: TORRENT_TRACKERS,
+      relayRedundancy: 2,
+      relayConfig: {
+        urls: TORRENT_TRACKERS,
+        redundancy: 2,
+      },
+      rtcConfig: TORRENT_RTC_CONFIG,
     };
   }
   return {
@@ -182,6 +209,16 @@ function bindPeerEvent(room, primaryName, fallbackName, cb) {
     const pid = extractPeerId(arg);
     if (pid) cb(pid);
   });
+}
+
+function countRoomPeers(room) {
+  if (!room || typeof room.getPeers !== 'function') return 0;
+  try {
+    const p = room.getPeers();
+    return Array.isArray(p) ? p.length : p && typeof p === 'object' ? Object.keys(p).length : 0;
+  } catch {
+    return 0;
+  }
 }
 
 function createLocalBusProvider() {
@@ -432,6 +469,7 @@ export class IslandNet {
   constructor(callbacks = {}, options = {}) {
     this.cb = callbacks;
     this._providerLoader = options.providerLoader || resolveProvider;
+    this._mqttLoader = options.mqttLoader || (() => loadTrysteroStrategy('mqtt'));
     this._peerJsLoader = options.peerJsLoader || resolvePeerJsCtor;
     this.transportMode = normalizeNetTransportMode(options.transportMode);
     this.provider = null;
@@ -447,6 +485,12 @@ export class IslandNet {
     this.roomCode = null;
     this.selfId = null;
     this.hostPeerId = null;
+    // Secondary MQTT listener state (Auto host accepting forced-MQTT / fallback guests)
+    this._mqttProvider = null;
+    this._mqttRoom = null;
+    this._mqttSendH2C = null;
+    this._mqttSendFX = null;
+    this._mqttSessionId = 0;
     // PeerJS fallback / forced state (direct room-code joins)
     this._peerJsPeer = null;
     this._peerJsConns = new Map();
@@ -476,15 +520,8 @@ export class IslandNet {
   }
 
   getDebugInfo() {
-    let trysteroPeers = 0;
-    if (this.room && typeof this.room.getPeers === 'function') {
-      try {
-        const p = this.room.getPeers();
-        trysteroPeers = Array.isArray(p) ? p.length : p && typeof p === 'object' ? Object.keys(p).length : 0;
-      } catch {
-        trysteroPeers = 0;
-      }
-    }
+    const trysteroPeers = countRoomPeers(this.room);
+    const mqttPeers = countRoomPeers(this._mqttRoom);
 
     let peerJsPeers = 0;
     if (this.isHost) {
@@ -497,9 +534,13 @@ export class IslandNet {
 
     const openRelays = [];
     let totalRelays = 0;
-    if (this.provider && typeof this.provider.getRelaySockets === 'function') {
+    const relayProvider =
+      this._activeTransport === 'trystero-mqtt' && this._mqttProvider
+        ? this._mqttProvider
+        : this.provider;
+    if (relayProvider && typeof relayProvider.getRelaySockets === 'function') {
       try {
-        const sockets = this.provider.getRelaySockets() || {};
+        const sockets = relayProvider.getRelaySockets() || {};
         const entries = Object.entries(sockets);
         totalRelays = entries.length;
         for (const [url, sock] of entries) {
@@ -519,11 +560,13 @@ export class IslandNet {
     return {
       requestedMode: this.transportMode,
       activeTransport: this._activeTransport,
+      mqttStandby: Boolean(this._mqttRoom),
       fallbackActive: Boolean(this._peerJsReady || peerJsPeers > 0),
       role: this.roomCode ? (this.isHost ? 'host' : 'guest') : 'idle',
       roomCode: this.roomCode,
       selfId: this.selfId,
       trysteroPeers,
+      mqttPeers,
       peerJsPeers,
       openRelays,
       totalRelays,
@@ -546,6 +589,21 @@ export class IslandNet {
 
   generateRoomCode() {
     return String(Math.floor(100000 + Math.random() * 900000));
+  }
+
+  _closeMqtt() {
+    this._mqttSessionId += 1;
+    if (this._mqttRoom) {
+      try {
+        this._mqttRoom.leave();
+      } catch {
+        // ignore
+      }
+      this._mqttRoom = null;
+    }
+    this._mqttSendH2C = null;
+    this._mqttSendFX = null;
+    this._mqttProvider = null;
   }
 
   _closePeerJs() {
@@ -598,6 +656,65 @@ export class IslandNet {
           // ignore
         }
       }
+    }
+  }
+
+  async _startMqttHostFallback(code) {
+    const sessionId = ++this._mqttSessionId;
+    try {
+      const mqttProvider = await this._mqttLoader();
+      if (
+        !mqttProvider ||
+        typeof mqttProvider.joinRoom !== 'function' ||
+        sessionId !== this._mqttSessionId ||
+        !this.isHost ||
+        this.roomCode !== code
+      ) {
+        return false;
+      }
+
+      const room = mqttProvider.joinRoom({ appId: APP_ID }, `room-${code}`);
+      if (typeof room.onError === 'function') {
+        room.onError((err) => {
+          if (sessionId === this._mqttSessionId && !this.room) {
+            this._lastError = err?.message || err?.code || 'mqtt_error';
+            this._emitDebug();
+          }
+        });
+      }
+
+      const c2h = bindAction(room, 'c2h');
+      const h2c = bindAction(room, 'h2c');
+      const fx = bindAction(room, 'fx');
+
+      this._mqttProvider = mqttProvider;
+      this._mqttRoom = room;
+      this._mqttSendH2C = h2c.send;
+      this._mqttSendFX = fx.send;
+
+      c2h.listen((msg, peerId) => {
+        if (sessionId !== this._mqttSessionId || !peerId) return;
+        if (this.cb.onHostReceive) this.cb.onHostReceive(msg, `${MQTT_PEER_PREFIX}${peerId}`);
+      });
+      fx.listen((msg, peerId) => {
+        if (sessionId !== this._mqttSessionId || !peerId) return;
+        if (this.cb.onRemoteFx) this.cb.onRemoteFx(msg, `${MQTT_PEER_PREFIX}${peerId}`);
+      });
+      bindPeerEvent(room, 'onPeerJoin', 'onUserJoin', (peerId) => {
+        if (sessionId !== this._mqttSessionId) return;
+        if (this.cb.onPeerJoin) this.cb.onPeerJoin(`${MQTT_PEER_PREFIX}${peerId}`);
+        this._emitDebug();
+      });
+      bindPeerEvent(room, 'onPeerLeave', 'onUserLeave', (peerId) => {
+        if (sessionId !== this._mqttSessionId) return;
+        if (this.cb.onPeerLeave) this.cb.onPeerLeave(`${MQTT_PEER_PREFIX}${peerId}`);
+        this._emitDebug();
+      });
+
+      this._emitDebug();
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -667,7 +784,7 @@ export class IslandNet {
       });
 
       peer.on('error', (err) => {
-        if (sessionId === this._peerJsSessionId && !this.room) {
+        if (sessionId === this._peerJsSessionId && !this.room && !this._mqttRoom) {
           this._lastError = err?.message || err?.type || 'peerjs_error';
           this._emitDebug();
         }
@@ -737,18 +854,22 @@ export class IslandNet {
       this.sendFX = null;
     }
 
-    const allowPeerJsFallback = this.transportMode === 'auto' && this.provider.kind === 'online';
-    if (allowPeerJsFallback) {
+    const allowMultiTransport = this.transportMode === 'auto' && this.provider.kind === 'online';
+    const needsSecondaryMqtt = this._activeTransport !== 'trystero-mqtt';
+
+    if (allowMultiTransport) {
       if (trysteroOk) {
-        // Passive PeerJS fallback listener in the background (0 RTCPeerConnections until used)
+        // Passive MQTT & PeerJS listeners so forced-MQTT / forced-PeerJS / fallback guests can join an Auto host
+        if (needsSecondaryMqtt) this._startMqttHostFallback(code);
         this._startPeerJsHostFallback(code);
       } else {
-        const fallbackOk = await this._startPeerJsHostFallback(code);
-        if (!fallbackOk) {
+        const mqttOk = needsSecondaryMqtt ? await this._startMqttHostFallback(code) : false;
+        const pjsOk = await this._startPeerJsHostFallback(code);
+        if (!mqttOk && !pjsOk) {
           this.leaveAll();
           throw new Error('host_failed');
         }
-        this._activeTransport = 'peerjs';
+        this._activeTransport = mqttOk ? 'trystero-mqtt' : 'peerjs';
       }
     } else if (!trysteroOk) {
       this.leaveAll();
@@ -821,7 +942,7 @@ export class IslandNet {
     }
   }
 
-  _joinRoomViaPrimary(code, playerName, timeoutMs, reconnectMeta) {
+  _joinRoomViaTrysteroProvider(provider, code, playerName, timeoutMs, reconnectMeta) {
     return new Promise((resolve, reject) => {
       let settled = false;
       let helloTimer = null;
@@ -832,8 +953,11 @@ export class IslandNet {
         if (timeoutId) clearTimeout(timeoutId);
       };
 
+      const transportName =
+        provider.transport || (provider.kind === 'local' ? 'local' : 'trystero-nostr');
+
       try {
-        this.room = this.provider.joinRoom({ appId: APP_ID }, `room-${code}`);
+        this.room = provider.joinRoom({ appId: APP_ID }, `room-${code}`);
         if (typeof this.room.onError === 'function') {
           this.room.onError((err) => {
             this._lastError = err?.message || err?.code || 'trystero_error';
@@ -845,6 +969,11 @@ export class IslandNet {
         this._emitDebug();
         reject(err || new Error('primary_join_failed'));
         return;
+      }
+
+      this._activeTransport = transportName;
+      if (transportName === 'trystero-mqtt') {
+        this._mqttProvider = provider;
       }
 
       const c2h = bindAction(this.room, 'c2h');
@@ -898,7 +1027,7 @@ export class IslandNet {
             settled = true;
             cleanupTimers();
             this._emitDebug();
-            resolve({ kind: this.provider.kind, transport: this._activeTransport, state: msg });
+            resolve({ kind: provider.kind, transport: transportName, state: msg });
           }
           if (this.cb.onGuestState) this.cb.onGuestState(msg);
         }
@@ -914,12 +1043,26 @@ export class IslandNet {
         if (!settled) {
           settled = true;
           cleanupTimers();
-          this._lastError = 'primary_timeout';
+          this._lastError = `${transportName}_timeout`;
           this._emitDebug();
           reject(new Error('timeout'));
         }
       }, timeoutMs);
     });
+  }
+
+  _cleanupFailedPrimaryRoom() {
+    if (this.room) {
+      try {
+        this.room.leave();
+      } catch {
+        // ignore
+      }
+      this.room = null;
+    }
+    this.sendC2H = null;
+    this.sendFX = null;
+    this.hostPeerId = null;
   }
 
   async _joinRoomViaPeerJs(code, playerName, timeoutMs, reconnectMeta) {
@@ -1063,44 +1206,63 @@ export class IslandNet {
       }
     }
 
-    // Forced single strategy or local bus: do not fall back to PeerJS
+    // Forced single strategy or local bus: do not cascade
     if (this.provider.kind !== 'online' || this.transportMode !== 'auto') {
       try {
-        return await this._joinRoomViaPrimary(code, playerName, timeoutMs, reconnectMeta);
+        return await this._joinRoomViaTrysteroProvider(
+          this.provider,
+          code,
+          playerName,
+          timeoutMs,
+          reconnectMeta
+        );
       } catch (err) {
         this.leaveAll();
         throw err;
       }
     }
 
-    const primaryTimeout = Math.max(3000, Math.floor(timeoutMs * 0.6));
-    const fallbackTimeout = Math.max(3000, timeoutMs - primaryTimeout);
+    // Auto cascade: Primary (Nostr) -> MQTT -> PeerJS
+    const primaryTimeout = Math.max(2800, Math.floor(timeoutMs * 0.45));
+    const mqttTimeout = Math.max(2500, Math.floor(timeoutMs * 0.3));
+    const peerJsTimeout = Math.max(2500, timeoutMs - primaryTimeout - mqttTimeout);
 
     try {
-      return await this._joinRoomViaPrimary(code, playerName, primaryTimeout, reconnectMeta);
+      return await this._joinRoomViaTrysteroProvider(
+        this.provider,
+        code,
+        playerName,
+        primaryTimeout,
+        reconnectMeta
+      );
     } catch (err) {
-      if (err && err.isHostReject) {
-        throw err;
-      }
-      // Clean up failed Trystero room before attempting PeerJS fallback
-      if (this.room) {
-        try {
-          this.room.leave();
-        } catch {
-          // ignore
-        }
-        this.room = null;
-      }
-      this.sendC2H = null;
-      this.sendFX = null;
-      this.hostPeerId = null;
+      if (err && err.isHostReject) throw err;
+      this._cleanupFailedPrimaryRoom();
+    }
 
+    if (this.provider.transport !== 'trystero-mqtt') {
       try {
-        return await this._joinRoomViaPeerJs(code, playerName, fallbackTimeout, reconnectMeta);
-      } catch (fallbackErr) {
-        this.leaveAll();
-        throw fallbackErr;
+        const mqttProvider = await this._mqttLoader();
+        if (mqttProvider && typeof mqttProvider.joinRoom === 'function') {
+          return await this._joinRoomViaTrysteroProvider(
+            mqttProvider,
+            code,
+            playerName,
+            mqttTimeout,
+            reconnectMeta
+          );
+        }
+      } catch (mqttErr) {
+        if (mqttErr && mqttErr.isHostReject) throw mqttErr;
+        this._cleanupFailedPrimaryRoom();
       }
+    }
+
+    try {
+      return await this._joinRoomViaPeerJs(code, playerName, peerJsTimeout, reconnectMeta);
+    } catch (fallbackErr) {
+      this.leaveAll();
+      throw fallbackErr;
     }
   }
 
@@ -1161,40 +1323,53 @@ export class IslandNet {
   broadcastState(statePayload, targetPeerId) {
     if (!this.isHost) return;
     const msg = { t: 'state', ...statePayload };
-    if (targetPeerId && String(targetPeerId).startsWith(PEERJS_PEER_PREFIX)) {
-      this._sendToPeerJs('h2c', msg, targetPeerId);
+    if (targetPeerId) {
+      const targetStr = String(targetPeerId);
+      if (targetStr.startsWith(PEERJS_PEER_PREFIX)) {
+        this._sendToPeerJs('h2c', msg, targetStr);
+        return;
+      }
+      if (targetStr.startsWith(MQTT_PEER_PREFIX)) {
+        if (this._mqttSendH2C) {
+          this._mqttSendH2C(msg, targetStr.slice(MQTT_PEER_PREFIX.length));
+        }
+        return;
+      }
+      if (this.sendH2C) this.sendH2C(msg, targetPeerId);
       return;
     }
-    if (this.sendH2C) {
-      this.sendH2C(msg, targetPeerId);
-    }
-    if (!targetPeerId && this._peerJsConns.size > 0) {
-      this._sendToPeerJs('h2c', msg);
-    }
+    if (this.sendH2C) this.sendH2C(msg);
+    if (this._mqttSendH2C) this._mqttSendH2C(msg);
+    if (this._peerJsConns.size > 0) this._sendToPeerJs('h2c', msg);
   }
 
   sendReject(targetPeerId, reason) {
     if (!this.isHost) return;
     const msg = { t: 'reject', reason };
-    if (targetPeerId && String(targetPeerId).startsWith(PEERJS_PEER_PREFIX)) {
-      this._sendToPeerJs('h2c', msg, targetPeerId);
-      return;
+    if (targetPeerId) {
+      const targetStr = String(targetPeerId);
+      if (targetStr.startsWith(PEERJS_PEER_PREFIX)) {
+        this._sendToPeerJs('h2c', msg, targetStr);
+        return;
+      }
+      if (targetStr.startsWith(MQTT_PEER_PREFIX)) {
+        if (this._mqttSendH2C) {
+          this._mqttSendH2C(msg, targetStr.slice(MQTT_PEER_PREFIX.length));
+        }
+        return;
+      }
     }
-    if (this.sendH2C) {
-      this.sendH2C(msg, targetPeerId);
-    }
+    if (this.sendH2C) this.sendH2C(msg, targetPeerId);
   }
 
   broadcastRoomDeleted(roomCode) {
     if (!this.isHost) return;
     const rejMsg = { t: 'reject', reason: 'deleted', roomCode };
     const fxMsg = { fx: 'room_deleted', roomCode };
-    if (this.sendH2C) {
-      this.sendH2C(rejMsg);
-    }
-    if (this.sendFX) {
-      this.sendFX(fxMsg);
-    }
+    if (this.sendH2C) this.sendH2C(rejMsg);
+    if (this.sendFX) this.sendFX(fxMsg);
+    if (this._mqttSendH2C) this._mqttSendH2C(rejMsg);
+    if (this._mqttSendFX) this._mqttSendFX(fxMsg);
     if (this._peerJsConns.size > 0) {
       this._sendToPeerJs('h2c', rejMsg);
       this._sendToPeerJs('fx', fxMsg);
@@ -1208,20 +1383,31 @@ export class IslandNet {
   }
 
   broadcastFx(fxPayload, targetPeerId = null) {
-    if (targetPeerId && String(targetPeerId).startsWith(PEERJS_PEER_PREFIX)) {
-      this._sendToPeerJs('fx', fxPayload, targetPeerId);
+    if (targetPeerId) {
+      const targetStr = String(targetPeerId);
+      if (targetStr.startsWith(PEERJS_PEER_PREFIX)) {
+        this._sendToPeerJs('fx', fxPayload, targetStr);
+        return;
+      }
+      if (targetStr.startsWith(MQTT_PEER_PREFIX)) {
+        if (this._mqttSendFX) {
+          this._mqttSendFX(fxPayload, targetStr.slice(MQTT_PEER_PREFIX.length));
+        }
+        return;
+      }
+      if (this.sendFX) this.sendFX(fxPayload, targetPeerId);
       return;
     }
-    if (this.sendFX) {
-      this.sendFX(fxPayload, targetPeerId);
-    }
-    if (this.isHost && !targetPeerId && this._peerJsConns.size > 0) {
-      this._sendToPeerJs('fx', fxPayload);
+    if (this.sendFX) this.sendFX(fxPayload);
+    if (this.isHost) {
+      if (this._mqttSendFX) this._mqttSendFX(fxPayload);
+      if (this._peerJsConns.size > 0) this._sendToPeerJs('fx', fxPayload);
     }
   }
 
   leaveAll() {
     this._closeDirectory();
+    this._closeMqtt();
     this._closePeerJs();
     if (this.room) {
       try {

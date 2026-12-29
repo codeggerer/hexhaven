@@ -2531,14 +2531,19 @@ export class GameController {
         : info.role === 'guest'
           ? `Guest · #${info.roomCode || '—'}`
           : 'Not in room';
-    const pjsTag =
-      info.activeTransport !== 'peerjs' && info.fallbackActive ? ' · PeerJS standby' : '';
-    roleRow.textContent = `${roleText}${pjsTag}`;
+    const standbys = [];
+    if (info.activeTransport !== 'trystero-mqtt' && info.mqttStandby) standbys.push('MQTT');
+    if (info.activeTransport !== 'peerjs' && info.fallbackActive) standbys.push('PeerJS');
+    const standbyTag = standbys.length > 0 ? ` · ${standbys.join(' + ')} standby` : '';
+    roleRow.textContent = `${roleText}${standbyTag}`;
     el.appendChild(roleRow);
 
     const peersRow = document.createElement('div');
     peersRow.className = 'net-debug-row';
-    peersRow.textContent = `Peers: Trystero ${info.trysteroPeers || 0} · PeerJS ${info.peerJsPeers || 0}`;
+    const peerParts = [`Primary ${info.trysteroPeers || 0}`];
+    if (info.mqttStandby || info.mqttPeers) peerParts.push(`MQTT ${info.mqttPeers || 0}`);
+    peerParts.push(`PeerJS ${info.peerJsPeers || 0}`);
+    peersRow.textContent = `Peers: ${peerParts.join(' · ')}`;
     el.appendChild(peersRow);
 
     if (info.totalRelays > 0) {
