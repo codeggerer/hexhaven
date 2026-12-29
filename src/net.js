@@ -11,13 +11,13 @@ const TRYSTERO_URLS = [
   'https://cdn.jsdelivr.net/npm/trystero@0.22.0/nostr/+esm',
 ];
 
-// Curated reliable public Nostr relays (broken/rate-limited relays removed)
+// Curated reliable public Nostr relays (broken/rate-limited relays like damus.io & nostr.band removed)
 export const NOSTR_RELAYS = [
-  'wss://relay.damus.io',
-  'wss://nos.lol',
   'wss://relay.primal.net',
-  'wss://relay.nostr.band',
+  'wss://nos.lol',
   'wss://nostr.mom',
+  'wss://relay.nostrplebs.com',
+  'wss://nostr.bitcoiner.social',
 ];
 
 export const ROOM_RTC_CONFIG = {

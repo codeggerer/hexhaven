@@ -7,6 +7,9 @@ export const RESOURCE_LABELS = {
   lehm: 'Lehm (Hügelland)',
   erz: 'Erz (Gebirge)',
   wueste: 'Wüste',
+  goldfluss: 'Goldfluss',
+  meer: 'Meer',
+  nebel: 'Nebel (Unbekannt)',
 };
 
 const DECKS = {
@@ -340,7 +343,7 @@ export function generateShuffledBoard(
         hexId: slot.id,
         resource,
         token,
-        rotationY: (rotationStep * Math.PI) / 2,
+        rotationY: resource === 'goldfluss' ? -Math.PI / 2 : (rotationStep * Math.PI) / 2,
       };
     }),
   };

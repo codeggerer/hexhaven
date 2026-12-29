@@ -187,6 +187,8 @@ function configureStandardModel(root) {
     if (isTrans) {
       mat.depthWrite = true;
       mat.roughness = 0.08;
+      mat.metalness = 0.05;
+      mat.envMapIntensity = 0.8;
       obj.renderOrder = 3;
     }
   });
@@ -216,6 +218,9 @@ export class AssetStore {
     this.questionToken = null;
     this.robber = null;
     this.road = null;
+    this.ship = null;
+    this.plainChip = null;
+    this.chips = new Map();
     this.settlements = [];
     this.cities = [];
     this.playerMaterials = new Map();
@@ -267,7 +272,7 @@ export class AssetStore {
       this.layouts.set('5-6', optimizeLayoutGroup(g.scene));
     }));
 
-    for (const res of ['erz', 'holz', 'lehm', 'schaf', 'weizen', 'wueste']) {
+    for (const res of ['erz', 'holz', 'lehm', 'schaf', 'weizen', 'wueste', 'meer', 'meer_cutout', 'goldfluss', 'nebel']) {
       register(`Landschaft: ${res}`, loadGLTF(`./assets/models/hex_${res}.glb`).then((g) => {
         this.hexes.set(res, configureStandardModel(g.scene));
       }));
@@ -290,6 +295,24 @@ export class AssetStore {
     register('Straße', loadGLTF('./assets/models/road.glb').then((g) => {
       this.road = configureStandardModel(g.scene);
     }));
+
+    register('Schiff', loadGLTF('./assets/models/ship.glb').then((g) => {
+      this.ship = configureStandardModel(g.scene);
+    }));
+
+    register('Spieler-Chip', loadGLTF('./assets/models/chip_plain.glb').then((g) => {
+      this.plainChip = configureStandardModel(g.scene);
+    }));
+
+    for (const [chipKey, chipFile] of [
+      ['fabric', 'chip_fabric'],
+      ['pirate', 'chip_pirate'],
+      ['vp', 'chip_vp'],
+    ]) {
+      register(`Chip (${chipKey})`, loadGLTF(`./assets/models/${chipFile}.glb`).then((g) => {
+        this.chips.set(chipKey, configureStandardModel(g.scene));
+      }));
+    }
 
     for (let i = 0; i < 5; i++) {
       register(`Siedlung ${i + 1}`, loadGLTF(`./assets/models/settlement_${i}.glb`).then((g) => {

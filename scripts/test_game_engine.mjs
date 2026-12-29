@@ -1012,6 +1012,8 @@ function deterministicRng(seed = 42) {
   const cfg = buildTrysteroRoomConfig();
   assert.ok(Array.isArray(NOSTR_RELAYS) && NOSTR_RELAYS.length >= 3);
   assert.ok(NOSTR_RELAYS.every((u) => u.startsWith('wss://')));
+  assert.ok(!NOSTR_RELAYS.includes('wss://relay.damus.io'));
+  assert.ok(!NOSTR_RELAYS.includes('wss://relay.nostr.band'));
   assert.deepEqual(cfg.relayUrls, NOSTR_RELAYS);
   assert.ok(cfg.relayRedundancy >= 2);
   assert.ok(Array.isArray(cfg.rtcConfig?.iceServers) && cfg.rtcConfig.iceServers.length >= 1);

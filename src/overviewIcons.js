@@ -16,6 +16,9 @@ const ICON_PALETTE = {
   weizen: { fill: '#e8b923', accent: '#ffe57f' },
   erz: { fill: '#8b9bb0', accent: '#d2dde8' },
   wueste: { fill: '#d8ad5e', accent: '#f6dfa8' },
+  goldfluss: { fill: '#eab308', accent: '#fef08a' },
+  meer: { fill: '#1d6fd6', accent: '#7dd3fc' },
+  nebel: { fill: '#64748b', accent: '#cbd5e1' },
 };
 
 function drawDefaultResourceGlyph(ctx, resKey, s) {
@@ -142,6 +145,44 @@ function drawDefaultResourceGlyph(ctx, resKey, s) {
     ctx.lineTo(s * 0.88, s * 0.78);
     ctx.closePath();
     ctx.stroke();
+  } else if (resKey === 'goldfluss') {
+    // Gold river: winding blue stream + gleaming gold nuggets
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = s * 0.14;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(s * 0.16, s * 0.78);
+    ctx.bezierCurveTo(s * 0.34, s * 0.56, s * 0.66, s * 0.44, s * 0.84, s * 0.22);
+    ctx.stroke();
+
+    for (const [cx, cy, r] of [[0.3, 0.34, 0.09], [0.68, 0.66, 0.1], [0.76, 0.48, 0.065]]) {
+      ctx.fillStyle = pal.fill;
+      ctx.beginPath();
+      ctx.arc(s * cx, s * cy, s * r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = pal.accent;
+      ctx.lineWidth = s * 0.024;
+      ctx.stroke();
+    }
+  } else if (resKey === 'meer') {
+    // Open sea: crisp wave lines
+    ctx.strokeStyle = pal.accent;
+    ctx.lineWidth = s * 0.07;
+    ctx.lineCap = 'round';
+    for (const y of [0.36, 0.54, 0.72]) {
+      ctx.beginPath();
+      ctx.moveTo(s * 0.18, s * y);
+      ctx.quadraticCurveTo(s * 0.34, s * (y - 0.08), s * 0.5, s * y);
+      ctx.quadraticCurveTo(s * 0.66, s * (y + 0.08), s * 0.82, s * y);
+      ctx.stroke();
+    }
+  } else if (resKey === 'nebel') {
+    // Unknown fog hex: centered question mark glyph
+    ctx.fillStyle = pal.accent;
+    ctx.font = `900 ${Math.round(s * 0.62)}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('?', s * 0.5, s * 0.54);
   } else {
     // Desert: frameless sun / dune silhouette
     ctx.fillStyle = pal.accent;
@@ -165,7 +206,7 @@ export function createOverviewIconTextures() {
   const textures = new Map();
   const texLoader = new THREE.TextureLoader();
 
-  for (const resKey of ['holz', 'lehm', 'schaf', 'weizen', 'erz', 'wueste']) {
+  for (const resKey of ['holz', 'lehm', 'schaf', 'weizen', 'erz', 'wueste', 'goldfluss', 'meer', 'nebel']) {
     const customPath = `./assets/overview-icons/${resKey}.png`;
     const customUrl = CUSTOM_ICON_URLS[customPath];
     if (customUrl) {

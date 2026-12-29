@@ -9,16 +9,21 @@ import {
   resetScaffoldTransforms,
 } from './assetLoader.js';
 import { generateShuffledBoard, getTokenPips, RESOURCE_LABELS } from './boardGenerator.js';
-import { planScaffoldAssembly } from './scaffoldBorderPlanner.js';
+import { harborTypeToHavenKind, planScaffoldAssembly } from './scaffoldBorderPlanner.js';
+import { getSeafarersScenario, resolveSeafarersScenario, SCREEN_CORNER_LOCAL } from './seafarersScenarios.js';
 import { createIslandEnvironment } from './environment.js';
 import {
   canPlaceRoad,
   canPlaceSettlement,
+  canPlaceShip,
   canUpgradeCity,
   createBoardState,
+  isWaterResource,
   PIECE_LIMITS,
   placeRoad,
   placeSettlement,
+  placeShip,
+  resolveShipDirection,
   upgradeToCity,
 } from './rules.js';
 import {
@@ -45,6 +50,9 @@ const HEX_BADGE_COLORS = {
   weizen: '#eab308',
   erz: '#64748b',
   wueste: '#d4a359',
+  goldfluss: '#eab308',
+  meer: '#1d6fd6',
+  nebel: '#64748b',
 };
 
 function easeInOutCubic(t) {
@@ -105,14 +113,20 @@ class InselbauerApp {
     this.scaffoldGroup.visible = false;
     this.scaffoldHexGroup = new THREE.Group();
     this.scaffoldHexGroup.visible = false;
+    this.scaffoldOverlayGroup = new THREE.Group();
+    this.scaffoldOverlayGroup.visible = false;
     this.activeScaffoldPresetId = null;
+    this._activeScaffoldScenarioId = null;
     this._activeScaffoldChainKeys = null;
     this._activeScaffoldLabel = '';
     this._activeScaffoldRoot = null;
     this._scaffoldEntries = [];
     this._scaffoldHexSlots = [];
     this._scaffoldHexRecords = new Map();
+    this._scaffoldHarborBadges = [];
     this._scaffoldBounds = null;
+    this._scaffoldModeData = null;
+    this._blockedScenarioVertices = new Set();
     this._scaffoldLoadSeq = 0;
 
     this.hexMeshes = new Map(); // hexId -> Object3D
@@ -305,7 +319,8 @@ class InselbauerApp {
       this.indicatorGroup,
       this.ghostGroup,
       this.scaffoldGroup,
-      this.scaffoldHexGroup
+      this.scaffoldHexGroup,
+      this.scaffoldOverlayGroup
     );
     this.scene.add(this.boardGroup);
 
@@ -434,21 +449,25 @@ class InselbauerApp {
   }
 
   getModeData() {
+    if (this.activeScaffoldPresetId && this._scaffoldModeData) {
+      return this._scaffoldModeData;
+    }
     return this.assets.boardSlots.modes[this.modeKey];
   }
 
   getTokenWorldPos(hexId) {
     const mode = this.getModeData();
-    const slot = mode.hexes[hexId];
+    const slot = mode?.hexes?.[hexId];
     if (this.overviewMode && !this.overviewHighlight && slot) {
       const zOffset = this.overviewStyle === 'colored' ? 0 : 1.55;
-      return new THREE.Vector3(slot.x, slot.y + 2.4, slot.z + zOffset);
+      return new THREE.Vector3(slot.x, (slot.y || 0) + 2.4, slot.z + zOffset);
     }
-    const tile = this.boardConfig.tiles[hexId];
-    const anchor = this.assets.boardSlots.tokenAnchors[tile.resource];
+    const tile = this.boardConfig?.tiles?.[hexId];
+    if (!slot || !tile) return new THREE.Vector3(0, 3.8, 0);
+    const anchor = this.assets.boardSlots.tokenAnchors[tile.resource] || [0, 3.8, 0];
     const vec = new THREE.Vector3(anchor[0], anchor[1], anchor[2]);
-    vec.applyAxisAngle(Y_AXIS, tile.rotationY);
-    vec.add(new THREE.Vector3(slot.x, slot.y, slot.z));
+    vec.applyAxisAngle(Y_AXIS, tile.rotationY || 0);
+    vec.add(new THREE.Vector3(slot.x, slot.y || 0, slot.z));
     return vec;
   }
 
@@ -1348,6 +1367,44 @@ class InselbauerApp {
     if (this.overviewHighlight) this._applyOverviewMode();
   }
 
+  animatePlaceShip(playerId, edgeId, animate = true, yawOverride = null) {
+    const mode = this.getModeData();
+    const edge = mode.edges[edgeId];
+    if (!edge || !this.assets.ship) return;
+    const mesh = this.assets.clonePlayerPiece(this.assets.ship, playerId, false);
+    mesh.userData.pieceInfo = { kind: 'ship', id: edgeId, playerId };
+    mesh.position.set(edge.mx, edge.my, edge.mz);
+    let yaw = yawOverride;
+    if (yaw == null) {
+      const stored = this.boardState?.ships?.get(edgeId);
+      if (stored && stored.fromVid != null && stored.toVid != null && stored.fromVid !== stored.toVid) {
+        const vFrom = mode.vertices[stored.fromVid];
+        const vTo = mode.vertices[stored.toVid];
+        yaw = vFrom && vTo ? Math.atan2(-(vTo.x - vFrom.x), -(vTo.z - vFrom.z)) : edge.yaw;
+      } else {
+        yaw = resolveShipDirection(this.boardState, mode, playerId, edgeId).yaw;
+      }
+    }
+    mesh.rotation.y = yaw;
+    this.pieceGroup.add(mesh);
+    this.placedEdgeMeshes.set(edgeId, mesh);
+    if (animate) {
+      this.startDropAnim({
+        mesh,
+        targetY: edge.my,
+        startOffset: 2.8,
+        duration: 0.40,
+        onImpact: () => {
+          playBrickSnap(1.04);
+          this.markShadowDirty();
+        },
+      });
+    } else {
+      this.markShadowDirty();
+    }
+    if (this.overviewHighlight) this._applyOverviewMode();
+  }
+
   animatePlaceSettlement(playerId, vertexId, variant, animate = true) {
     const mode = this.getModeData();
     const vtx = mode.vertices[vertexId];
@@ -1531,6 +1588,11 @@ class InselbauerApp {
     this.placedVertexMeshes.clear();
     this.placedEdgeMeshes.clear();
     this.boardState = createBoardState(this.assets.boardSlots.playerColors);
+    if (this.activeScaffoldPresetId && this._blockedScenarioVertices?.size) {
+      for (const vid of this._blockedScenarioVertices) {
+        this.boardState.blockedVertices.add(vid);
+      }
+    }
     this.renderInventory();
     this.refreshBuildIndicators();
     this.markShadowDirty();
@@ -1790,8 +1852,9 @@ class InselbauerApp {
     const hexGeo = new THREE.CylinderGeometry(5.15, 5.15, 1.0, 6);
     hexGeo.rotateY(Math.PI / 6);
     for (const hex of mode.hexes) {
+      if (hex.isFrameSea) continue;
       const m = new THREE.Mesh(hexGeo, invisMat);
-      m.position.set(hex.x, hex.y + 2.8, hex.z);
+      m.position.set(hex.x, (hex.y || 0) + 2.8, hex.z);
       m.scale.y = 5.6;
       m.userData = { kind: 'hex', id: hex.id };
       this.colliderGroup.add(m);
@@ -1824,6 +1887,28 @@ class InselbauerApp {
           if (!validIds.has(edge.id)) continue;
         } else {
           const res = canPlaceRoad(boardState, mode, pid, edge.id, this.enforceRules);
+          if (!res.ok) continue;
+        }
+        const mat = new THREE.MeshBasicMaterial({
+          color: playerColor,
+          transparent: true,
+          opacity: 0.42,
+          depthWrite: false,
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(edge.mx, edge.my + 0.24, edge.mz);
+        mesh.rotation.y = edge.yaw;
+        mesh.renderOrder = 5;
+        this.indicatorGroup.add(mesh);
+        this.indicatorMeshes.push(mesh);
+      }
+    } else if (this.activeTool === 'ship') {
+      const geo = new THREE.BoxGeometry(1.05, 0.08, 2.85);
+      for (const edge of mode.edges) {
+        if (isGame) {
+          if (!validIds.has(edge.id)) continue;
+        } else {
+          const res = canPlaceShip(boardState, mode, pid, edge.id, this.enforceRules);
           if (!res.ok) continue;
         }
         const mat = new THREE.MeshBasicMaterial({
@@ -1874,6 +1959,7 @@ class InselbauerApp {
           if (!canUp.ok) continue;
         }
         const vtx = mode.vertices[vid];
+        if (!vtx) continue;
         const mat = new THREE.MeshBasicMaterial({
           color: '#fbbf24',
           transparent: true,
@@ -1891,6 +1977,8 @@ class InselbauerApp {
       const geo = new THREE.RingGeometry(1.18, 1.62, 28);
       geo.rotateX(-Math.PI / 2);
       for (const hex of mode.hexes) {
+        if (hex.isFrameSea) continue;
+        if (mode.isSeafarers && this.enforceRules && isWaterResource(hex.resource)) continue;
         if (isGame ? !validIds.has(hex.id) : hex.id === this.boardConfig.robberHexId) continue;
         const pos = this.getTokenWorldPos(hex.id);
         const mat = new THREE.MeshBasicMaterial({
@@ -1911,8 +1999,8 @@ class InselbauerApp {
 
   getVertexOrientation(vertexId) {
     const mode = this.getModeData();
-    const vtx = mode.vertices[vertexId];
-    if (vtx.hexIds.length > 0) {
+    const vtx = mode?.vertices?.[vertexId];
+    if (vtx && vtx.hexIds.length > 0) {
       const h = mode.hexes[vtx.hexIds[0]];
       return Math.atan2(h.x - vtx.x, h.z - vtx.z);
     }
@@ -2412,10 +2500,10 @@ if (uRimActive > 0.5) {
     const active = Boolean(this.overviewMode || this.overviewHighlight);
     const hl = this.overviewHighlight;
 
-    if (this.hexGroup) {
+    if (this.hexGroup && !this.activeScaffoldPresetId) {
       this.hexGroup.visible = !active;
     }
-    if (this.overviewHexGroup) {
+    if (this.overviewHexGroup && !this.activeScaffoldPresetId) {
       this.overviewHexGroup.visible = active;
       if (active) {
         const useColored = Boolean(this.overviewMode && !hl && this.overviewStyle === 'colored');
@@ -2686,6 +2774,25 @@ if (uRimActive > 0.5) {
     return { x: anchorX, y: 3.22, z: anchorZ };
   }
 
+  _createHarborBadgeEl(harborType, container) {
+    const isGeneric = harborType === '3:1';
+    const labelText = isGeneric ? t('harbor31Label') : `2:1 ${tRes(harborType).short}`;
+    const dotColor = getResourceDisplayHex(harborType, HEX_BADGE_COLORS[harborType] || '#64748b');
+    const badgeEl = document.createElement('div');
+    badgeEl.className = 'harbor-badge';
+    badgeEl.style.setProperty('--hb-color', dotColor);
+    if (!isGeneric) {
+      const dot = document.createElement('span');
+      dot.className = 'hb-dot';
+      badgeEl.appendChild(dot);
+    }
+    const lbl = document.createElement('span');
+    lbl.textContent = labelText;
+    badgeEl.appendChild(lbl);
+    container.appendChild(badgeEl);
+    return badgeEl;
+  }
+
   refreshHarborBadges() {
     const container = document.getElementById('harbor-badges');
     if (container) {
@@ -2707,6 +2814,21 @@ if (uRimActive > 0.5) {
 
     if (!this.showHarborLabels || !this.assets.boardSlots) {
       this.harborGroup.visible = false;
+      return;
+    }
+
+    if (this.activeScaffoldPresetId) {
+      this.harborGroup.visible = false;
+      if (container && Array.isArray(this._scaffoldHarborBadgeDefs) && this._scaffoldHarborBadgeDefs.length > 0) {
+        this._scaffoldHarborBadges = this._scaffoldHarborBadgeDefs.map((def) => ({
+          el: this._createHarborBadgeEl(def.type, container),
+          localPos: new THREE.Vector3(def.x, def.y, def.z),
+        }));
+      } else {
+        this._scaffoldHarborBadges = [];
+      }
+      this._harborSyncDirty = true;
+      this._syncHarborBadges();
       return;
     }
 
@@ -2777,21 +2899,7 @@ if (uRimActive > 0.5) {
       }
 
       if (this.harborLabelMode === 'billboard' && container) {
-        const isGeneric = h.type === '3:1';
-        const labelText = isGeneric ? t('harbor31Label') : `2:1 ${tRes(h.type).short}`;
-        const dotColor = getResourceDisplayHex(h.type, HEX_BADGE_COLORS[h.type] || '#64748b');
-        const badgeEl = document.createElement('div');
-        badgeEl.className = 'harbor-badge';
-        badgeEl.style.setProperty('--hb-color', dotColor);
-        if (!isGeneric) {
-          const dot = document.createElement('span');
-          dot.className = 'hb-dot';
-          badgeEl.appendChild(dot);
-        }
-        const lbl = document.createElement('span');
-        lbl.textContent = labelText;
-        badgeEl.appendChild(lbl);
-        container.appendChild(badgeEl);
+        const badgeEl = this._createHarborBadgeEl(h.type, container);
         this._billboardHarbors.push({
           el: badgeEl,
           localPos: new THREE.Vector3(placed.x + nx * 1.45, placed.y + 1.25, placed.z + nz * 1.45),
@@ -2843,8 +2951,9 @@ if (uRimActive > 0.5) {
 
   _syncHarborBadges() {
     const container = document.getElementById('harbor-badges');
+    const isScaffold = Boolean(this.activeScaffoldPresetId);
     const canShow = Boolean(
-      !this.activeScaffoldPresetId &&
+      (!isScaffold || this._scaffoldHarborBadges.length > 0) &&
         this.showHarborLabels &&
         this.assetsReady &&
         !this.layoutMorphAnim &&
@@ -2853,11 +2962,12 @@ if (uRimActive > 0.5) {
     );
     if (this.harborGroup) {
       this.harborGroup.visible = Boolean(
-        canShow && this.harborLabelMode === 'flat' && this.harborGroup.children.length > 0
+        !isScaffold && canShow && this.harborLabelMode === 'flat' && this.harborGroup.children.length > 0
       );
     }
     if (!container) return;
-    const showDom = Boolean(canShow && this.harborLabelMode === 'billboard' && this._billboardHarbors.length > 0);
+    const activeHarbors = isScaffold ? this._scaffoldHarborBadges : this._billboardHarbors;
+    const showDom = Boolean(canShow && (isScaffold || this.harborLabelMode === 'billboard') && activeHarbors.length > 0);
     container.classList.toggle('hidden', !showDom);
     if (!showDom) return;
 
@@ -2868,7 +2978,7 @@ if (uRimActive > 0.5) {
     const vh = window.innerHeight;
     const scale = THREE.MathUtils.clamp(this._getBoardCenterStud4Px(vw, vh) / 54, 0.24, 1.35);
 
-    for (const item of this._billboardHarbors) {
+    for (const item of activeHarbors) {
       const worldPos = this._hbWorldTmp.copy(item.localPos);
       this.boardGroup.localToWorld(worldPos);
       const p = worldPos.project(this.camera);
@@ -2888,16 +2998,27 @@ if (uRimActive > 0.5) {
   _captureScaffoldHexExitAnims() {
     this._stopHexSoundLoop();
     this._clearExitAnims();
+    this._scaffoldHexTopMeshes = this._scaffoldHexTopMeshes || new Map();
     if (!this.scaffoldHexGroup || this.scaffoldHexGroup.children.length === 0 || !this._scaffoldHexSlots.length) {
       this.hexIntroAnims = this.hexIntroAnims.filter((a) => !a.isScaffoldHex);
       this.scaffoldHexGroup?.clear();
+      this.scaffoldOverlayGroup?.clear();
       this._scaffoldHexRecords.clear();
+      this._scaffoldHexTopMeshes.clear();
       this._scaffoldHexSlots = [];
       return 0;
     }
 
     while (this.scaffoldHexGroup.children.length > 0) {
       this.exitGroup.add(this.scaffoldHexGroup.children[0]);
+    }
+    const attachedSet = new Set(this._scaffoldHexTopMeshes.values());
+    while (this.scaffoldOverlayGroup && this.scaffoldOverlayGroup.children.length > 0) {
+      const child = this.scaffoldOverlayGroup.children[0];
+      this.exitGroup.add(child);
+      if (!attachedSet.has(child)) {
+        this.startExitMeshAnim({ mesh: child, liftOffset: 3.4, delay: 0, duration: 0.34 });
+      }
     }
 
     const introByHex = new Map(
@@ -2912,6 +3033,7 @@ if (uRimActive > 0.5) {
     if (!activeSlots.length) {
       this.exitGroup.clear();
       this._scaffoldHexRecords.clear();
+      this._scaffoldHexTopMeshes.clear();
       this._scaffoldHexSlots = [];
       return 0;
     }
@@ -2928,6 +3050,7 @@ if (uRimActive > 0.5) {
 
     orderedExit.forEach((slot, idx) => {
       const records = this._scaffoldHexRecords.get(slot.hexId) || [];
+      const topMesh = this._scaffoldHexTopMeshes.get(slot.hexId) || null;
       const activeIntro = introByHex.get(slot.hexId);
       let curY = slot.y;
       if (activeIntro) {
@@ -2938,9 +3061,9 @@ if (uRimActive > 0.5) {
       maxExitEnd = Math.max(maxExitEnd, delay + dur);
       this.hexExitAnims.push({
         records,
-        topMesh: null,
-        baseTopY: 0,
-        baseTopScale: null,
+        topMesh,
+        baseTopY: topMesh ? topMesh.position.y : 0,
+        baseTopScale: topMesh ? topMesh.scale.clone() : null,
         startY: curY,
         targetY: curY + 4.1,
         delay,
@@ -2952,55 +3075,242 @@ if (uRimActive > 0.5) {
 
     this._hexExitSoundLoop = startLongBrickCascadeLoop(0.01);
     this._scaffoldHexRecords.clear();
+    this._scaffoldHexTopMeshes.clear();
     this._scaffoldHexSlots = [];
     return maxExitEnd;
   }
 
-  _spawnScaffoldHexes(slots, { animateIntro = true, introStartDelay = 0, cascadeSound = true } = {}) {
-    this.scaffoldHexGroup.clear();
-    this._scaffoldHexRecords.clear();
-    this._scaffoldHexSlots = [];
-    if (!slots.length) return;
-
-    const desertCount = slots.length >= 19 ? Math.max(1, Math.round(slots.length / 22)) : 0;
-    const basePool = ['weizen', 'schaf', 'holz', 'lehm', 'erz'];
-    const bag = [];
-    for (let i = 0; i < desertCount; i++) bag.push('wueste');
-    for (let i = bag.length; i < slots.length; i++) {
-      bag.push(basePool[(i - desertCount) % basePool.length]);
+  _getWaterHarborTransform(edgeDir) {
+    // Maps screen edge direction from water hex to its coastal neighbor while keeping
+    // the octagonal water hex in the 90° grid (0°, ±90°, 180° — no 60° tilt):
+    // NW/NE/SW/SE use Left/Right havens (0° / 180°);
+    // W/E use straight Middle havens rotated ±90° to face the vertical W (-Z) / E (+Z) bridges.
+    switch (edgeDir) {
+      case 'NW':
+        return { waterRotY: 0, side: 'Left' };
+      case 'NE':
+        return { waterRotY: 0, side: 'Right' };
+      case 'E':
+        return { waterRotY: -Math.PI / 2, side: 'Middle' };
+      case 'SE':
+        return { waterRotY: Math.PI, side: 'Left' };
+      case 'SW':
+        return { waterRotY: Math.PI, side: 'Right' };
+      case 'W':
+      default:
+        return { waterRotY: Math.PI / 2, side: 'Middle' };
     }
-    for (let i = bag.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [bag[i], bag[j]] = [bag[j], bag[i]];
-    }
+  }
 
-    // Break immediate same-resource clumps so large expansion maps look varied
-    for (let i = 0; i < slots.length; i++) {
-      const s = slots[i];
-      const hasDupNeighbor = slots.some(
-        (other, oi) =>
-          oi < i &&
-          bag[oi] === bag[i] &&
-          Math.hypot(other.x - s.x, other.z - s.z) < 13.0
-      );
-      if (!hasDupNeighbor) continue;
-      for (let k = i + 1; k < slots.length; k++) {
-        if (bag[k] !== bag[i]) {
-          [bag[i], bag[k]] = [bag[k], bag[i]];
-          break;
+  _buildScaffoldBoardData(tiles, isSeafarers = true) {
+    const hexes = tiles.map((t, i) => ({
+      id: i,
+      x: t.x,
+      y: t.y || 0,
+      z: t.z,
+      resource: t.resource,
+      isFrameSea: Boolean(t.isFrameSea),
+    }));
+    const cornerOrder = ['N', 'NE', 'SE', 'S', 'SW', 'NW'];
+    const vertices = [];
+    const edges = [];
+    const edgeByPair = new Map();
+
+    const getOrAddVertex = (vx, vz, hexId) => {
+      let idx = vertices.findIndex((v) => Math.hypot(v.x - vx, v.z - vz) < 0.85);
+      if (idx === -1) {
+        idx = vertices.length;
+        vertices.push({
+          id: idx,
+          x: vx,
+          y: 3.135,
+          z: vz,
+          hexIds: [],
+          adjacentVertexIds: [],
+          edgeIds: [],
+          harbor: null,
+        });
+      }
+      if (!vertices[idx].hexIds.includes(hexId)) {
+        vertices[idx].hexIds.push(hexId);
+      }
+      return idx;
+    };
+
+    for (const h of hexes) {
+      if (h.isFrameSea) continue;
+      const vIds = cornerOrder.map((ck) => {
+        const off = SCREEN_CORNER_LOCAL[ck];
+        return getOrAddVertex(h.x + off.dx, h.z + off.dz, h.id);
+      });
+      for (let k = 0; k < 6; k++) {
+        const u = vIds[k];
+        const v = vIds[(k + 1) % 6];
+        const lo = Math.min(u, v);
+        const hi = Math.max(u, v);
+        const pairKey = `${lo}_${hi}`;
+        let eid = edgeByPair.get(pairKey);
+        if (eid === undefined) {
+          eid = edges.length;
+          edgeByPair.set(pairKey, eid);
+          const vu = vertices[lo];
+          const vv = vertices[hi];
+          edges.push({
+            id: eid,
+            u: lo,
+            v: hi,
+            mx: (vu.x + vv.x) * 0.5,
+            my: 3.0,
+            mz: (vu.z + vv.z) * 0.5,
+            yaw: Math.atan2(vv.x - vu.x, vv.z - vu.z),
+            hexIds: [],
+          });
+          vu.edgeIds.push(eid);
+          vv.edgeIds.push(eid);
+          if (!vu.adjacentVertexIds.includes(hi)) vu.adjacentVertexIds.push(hi);
+          if (!vv.adjacentVertexIds.includes(lo)) vv.adjacentVertexIds.push(lo);
+        }
+        if (!edges[eid].hexIds.includes(h.id)) {
+          edges[eid].hexIds.push(h.id);
         }
       }
     }
 
-    const tiles = slots.map((s, hexId) => ({
-      hexId,
-      x: s.x,
-      y: s.y,
-      z: s.z,
-      resource: bag[hexId],
-      rotationY: Math.floor(Math.random() * 6) * (Math.PI / 3),
-    }));
+    const robberTile = tiles.find((t) => t.isRobber && !t.isFrameSea);
+    return {
+      modeData: {
+        isSeafarers,
+        hexes,
+        vertices,
+        edges,
+        harbors: [],
+      },
+      boardConfig: {
+        tiles: tiles.map((t, i) => ({
+          hexId: i,
+          resource: t.resource,
+          token: t.token ?? null,
+          rotationY: t.rotationY || 0,
+          isFrameSea: Boolean(t.isFrameSea),
+          hiddenReveal: t.hiddenReveal || null,
+        })),
+        robberHexId: robberTile ? robberTile.hexId : null,
+      },
+    };
+  }
+
+  async _spawnScaffoldHexes(slots, { animateIntro = true, introStartDelay = 0, cascadeSound = true, scenarioResolved = null } = {}) {
+    this.scaffoldHexGroup.clear();
+    this.scaffoldOverlayGroup.clear();
+    this._scaffoldHexRecords.clear();
+    this._scaffoldHexTopMeshes = this._scaffoldHexTopMeshes || new Map();
+    this._scaffoldHexTopMeshes.clear();
+    this._scaffoldHexSlots = [];
+    this._blockedScenarioVertices = new Set();
+    this.clearPlacedPieces(false);
+    if (!slots.length) return;
+
+    let tiles = [];
+    const havenTemplates = new Map();
+    if (scenarioResolved) {
+      const neededHavens = new Set();
+      for (const sl of scenarioResolved.slotList) {
+        if (sl.waterHarbor) {
+          const { side } = this._getWaterHarborTransform(sl.waterHarbor.edgeDir);
+          neededHavens.add(`${harborTypeToHavenKind(sl.waterHarbor.type)}${side}`);
+        }
+      }
+      if (neededHavens.size > 0) {
+        const entries = await Promise.all(
+          [...neededHavens].map(async (k) => [k, await this.assets.loadScaffoldingHaven(k)])
+        );
+        for (const [k, tpl] of entries) {
+          if (tpl) havenTemplates.set(k, tpl);
+        }
+      }
+
+      for (const sl of scenarioResolved.slotList) {
+        if (sl.empty) continue;
+        let rotationY = 0;
+        if (sl.waterHarbor) {
+          rotationY = this._getWaterHarborTransform(sl.waterHarbor.edgeDir).waterRotY;
+        } else if (sl.resource === 'nebel' || sl.resource === 'goldfluss') {
+          rotationY = -Math.PI / 2;
+        } else if (sl.resource !== 'meer') {
+          rotationY = Math.floor(Math.random() * 4) * (Math.PI / 2);
+        }
+        tiles.push({
+          hexId: tiles.length,
+          x: sl.x,
+          y: sl.y,
+          z: sl.z,
+          resource: sl.resource,
+          token: sl.token ?? null,
+          isRobber: Boolean(sl.isRobber),
+          isPirate: Boolean(sl.isPirate),
+          isPirateFrame: Boolean(sl.isPirateFrame),
+          isFrameSea: Boolean(sl.isFrameSea),
+          waterHarbor: sl.waterHarbor || null,
+          hiddenReveal: sl.hiddenReveal || null,
+          rotationY,
+        });
+      }
+    } else {
+      const desertCount = slots.length >= 19 ? Math.max(1, Math.round(slots.length / 22)) : 0;
+      const basePool = ['weizen', 'schaf', 'holz', 'lehm', 'erz'];
+      const bag = [];
+      for (let i = 0; i < desertCount; i++) bag.push('wueste');
+      for (let i = bag.length; i < slots.length; i++) {
+        bag.push(basePool[(i - desertCount) % basePool.length]);
+      }
+      for (let i = bag.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [bag[i], bag[j]] = [bag[j], bag[i]];
+      }
+      for (let i = 0; i < slots.length; i++) {
+        const s = slots[i];
+        const hasDupNeighbor = slots.some(
+          (other, oi) =>
+            oi < i &&
+            bag[oi] === bag[i] &&
+            Math.hypot(other.x - s.x, other.z - s.z) < 13.0
+        );
+        if (!hasDupNeighbor) continue;
+        for (let k = i + 1; k < slots.length; k++) {
+          if (bag[k] !== bag[i]) {
+            [bag[i], bag[k]] = [bag[k], bag[i]];
+            break;
+          }
+        }
+      }
+      tiles = slots.map((s, hexId) => ({
+        hexId,
+        x: s.x,
+        y: s.y,
+        z: s.z,
+        resource: bag[hexId],
+        token: null,
+        isRobber: false,
+        isFrameSea: false,
+        waterHarbor: null,
+        rotationY:
+          bag[hexId] === 'goldfluss'
+            ? -Math.PI / 2
+            : Math.floor(Math.random() * 4) * (Math.PI / 2),
+      }));
+    }
+
     this._scaffoldHexSlots = tiles;
+    const isScaffoldSeafarers = Boolean(
+      scenarioResolved ||
+        tiles.some((t) => isWaterResource(t.resource)) ||
+        /^(sf|ep|custom)/.test(String(this.activeScaffoldPresetId || ''))
+    );
+    const { modeData, boardConfig } = this._buildScaffoldBoardData(tiles, isScaffoldSeafarers);
+    this._scaffoldModeData = modeData;
+    this.boardConfig = boardConfig;
+    this.boardState = createBoardState(this.assets.boardSlots.playerColors);
+    this.rebuildColliders();
 
     const tilesByResource = new Map();
     for (const tile of tiles) {
@@ -3016,6 +3326,7 @@ if (uRimActive > 0.5) {
       hexTemplate.updateMatrixWorld(true);
       hexTemplate.traverse((obj) => {
         if (!obj.isMesh) return;
+        const isTrans = Boolean(obj.material?.transparent);
         const im = new THREE.InstancedMesh(obj.geometry, obj.material, resTiles.length);
         for (let i = 0; i < resTiles.length; i++) {
           const tile = resTiles[i];
@@ -3030,11 +3341,177 @@ if (uRimActive > 0.5) {
         }
         im.instanceMatrix.needsUpdate = true;
         im.frustumCulled = false;
-        im.castShadow = true;
+        im.castShadow = !isTrans;
         im.receiveShadow = true;
+        if (isTrans) im.renderOrder = obj.renderOrder || 3;
         this.scaffoldHexGroup.add(im);
       });
     }
+
+    // Interactive robber for Seafarers scenario (moves via Robber tool)
+    if (boardConfig.robberHexId != null) {
+      if (!this.robberMesh) {
+        this.robberMesh = this.assets.cloneRobber(false);
+        this.robberMesh.rotation.y = -Math.PI / 2;
+        this.pieceGroup.add(this.robberMesh);
+      }
+      this.placeRobberAtHex(boardConfig.robberHexId, false);
+      this.robberMesh.scale.set(1, 1, 1);
+      this.robberMesh.visible = true;
+    } else if (this.robberMesh) {
+      this.robberMesh.visible = false;
+    }
+
+    // Update hex collider heights to match scaffold terrain anchors
+    for (const tile of boardConfig.tiles) {
+      const colMesh = this.hexCollidersByHex.get(tile.hexId);
+      const slot = modeData.hexes[tile.hexId];
+      if (!colMesh || !slot) continue;
+      const h = Math.max(4.6, this.getTokenWorldPos(tile.hexId).y - (slot.y || 0) + 0.55);
+      colMesh.scale.y = h;
+      colMesh.position.y = (slot.y || 0) + h * 0.5;
+    }
+
+    // Build attached tokens & water-hex cutout harbors per hex + standalone vertex/edge overlays
+    const tokenAnchors = this.assets.boardSlots?.tokenAnchors || {};
+    const badgeDefs = [...(scenarioResolved?.assembly?.outerHarborBadges || [])];
+
+    for (const tile of tiles) {
+      const needsTop = Boolean(tile.token != null || tile.waterHarbor || tile.isPirate || tile.isPirateFrame);
+      if (!needsTop) continue;
+      const topGroup = new THREE.Group();
+      topGroup.position.set(tile.x, tile.y, tile.z);
+      topGroup.visible = !animateIntro;
+
+      const anchorArr = tokenAnchors[tile.resource] || [0, 4.6, 0];
+      const anchorLocal = new THREE.Vector3(anchorArr[0], anchorArr[1], anchorArr[2]).applyAxisAngle(
+        Y_AXIS,
+        tile.rotationY
+      );
+
+      if (tile.isPirate || tile.isPirateFrame) {
+        const pirateTpl = this.assets.chips?.get('pirate');
+        if (pirateTpl) {
+          const pm = pirateTpl.clone(true);
+          pm.position.copy(anchorLocal);
+          pm.rotation.y = -Math.PI / 2;
+          topGroup.add(pm);
+        }
+      }
+
+      if (tile.token != null) {
+        const tokTpl = this.assets.tokens.get(tile.token);
+        if (tokTpl) {
+          const tokMesh = tokTpl.clone(true);
+          tokMesh.position.copy(anchorLocal);
+          tokMesh.rotation.y = -Math.PI / 2;
+          topGroup.add(tokMesh);
+        }
+      }
+
+      if (tile.waterHarbor) {
+        const { waterRotY, side } = this._getWaterHarborTransform(tile.waterHarbor.edgeDir);
+        const havenKey = `${harborTypeToHavenKind(tile.waterHarbor.type)}${side}`;
+        const havenTpl = havenTemplates.get(havenKey);
+        if (havenTpl) {
+          const harborPivot = new THREE.Group();
+          harborPivot.rotation.y = waterRotY;
+          const havenGrp = this.assets.cloneLayoutStrip(havenTpl);
+          havenGrp.position.set(2.0, 2.6, 0.0);
+          havenGrp.rotation.y = -Math.PI / 2;
+          harborPivot.add(havenGrp);
+          topGroup.add(harborPivot);
+        }
+        const localBadge = new THREE.Vector3(1.6, 5.2, 0.0).applyAxisAngle(Y_AXIS, waterRotY);
+        badgeDefs.push({
+          x: tile.x + localBadge.x,
+          y: tile.y + localBadge.y,
+          z: tile.z + localBadge.z,
+          type: tile.waterHarbor.type,
+        });
+      }
+
+      this.scaffoldOverlayGroup.add(topGroup);
+      this._scaffoldHexTopMeshes.set(tile.hexId, topGroup);
+    }
+
+    for (const ov of scenarioResolved?.overlays || []) {
+      if (ov.kind === 'vpChip') {
+        const vpTpl = this.assets.chips?.get('vp');
+        if (vpTpl) {
+          const m = vpTpl.clone(true);
+          m.position.set(ov.x, 3.14, ov.z);
+          m.rotation.y = -Math.PI / 2;
+          this.scaffoldOverlayGroup.add(m);
+        }
+      } else if (ov.kind === 'villageToken') {
+        const fabTpl = this.assets.chips?.get('fabric');
+        let tokY = 3.2;
+        if (fabTpl) {
+          const fm = fabTpl.clone(true);
+          fm.position.set(ov.x, 3.14, ov.z);
+          fm.rotation.y = -Math.PI / 2;
+          this.scaffoldOverlayGroup.add(fm);
+          tokY = 3.14 + 0.8;
+        }
+        const tokTpl = this.assets.tokens.get(ov.token);
+        if (tokTpl) {
+          const m = tokTpl.clone(true);
+          m.position.set(ov.x, tokY, ov.z);
+          m.rotation.y = -Math.PI / 2;
+          this.scaffoldOverlayGroup.add(m);
+        }
+      } else if (ov.kind === 'pirateFortress') {
+        const vtx = modeData.vertices.find((v) => Math.hypot(v.x - ov.x, v.z - ov.z) < 0.85);
+        if (vtx) {
+          this._blockedScenarioVertices.add(vtx.id);
+          this.boardState.blockedVertices.add(vtx.id);
+        }
+        const plainTpl = this.assets.plainChip;
+        const pirateTpl = this.assets.chips?.get('pirate');
+        const chipH = 0.8;
+        if (plainTpl) {
+          for (let sIdx = 0; sIdx < 3; sIdx++) {
+            const cm = this.assets.clonePlayerPiece(plainTpl, ov.playerId, false);
+            cm.position.set(ov.x, 3.14 + sIdx * chipH, ov.z);
+            cm.rotation.y = -Math.PI / 2;
+            this.scaffoldOverlayGroup.add(cm);
+          }
+        }
+        if (pirateTpl) {
+          const pm = pirateTpl.clone(true);
+          pm.position.set(ov.x, 3.14 + 3 * chipH, ov.z);
+          pm.rotation.y = -Math.PI / 2;
+          this.scaffoldOverlayGroup.add(pm);
+        }
+      } else if (ov.kind === 'piece') {
+        const vtx = modeData.vertices.find((v) => Math.hypot(v.x - ov.x, v.z - ov.z) < 0.85);
+        if (vtx && ov.pieceKind === 'settlement') {
+          const variant = placeSettlement(this.boardState, ov.playerId, vtx.id);
+          this.animatePlaceSettlement(ov.playerId, vtx.id, variant, false);
+        } else {
+          const tpl = ov.pieceKind === 'city' ? this.assets.cities[0] : this.assets.settlements[0];
+          if (tpl) {
+            const m = this.assets.clonePlayerPiece(tpl, ov.playerId, false);
+            m.position.set(ov.x, 3.14, ov.z);
+            m.rotation.y = Math.atan2(-ov.x, -ov.z);
+            this.scaffoldOverlayGroup.add(m);
+          }
+        }
+      } else if (ov.kind === 'shipEdge') {
+        const edge = modeData.edges.find((e) => Math.hypot(e.mx - ov.x, e.mz - ov.z) < 0.85);
+        if (edge) {
+          const dir = resolveShipDirection(this.boardState, modeData, ov.playerId, edge.id);
+          placeShip(this.boardState, ov.playerId, edge.id, dir);
+          this.animatePlaceShip(ov.playerId, edge.id, false, dir.yaw);
+        }
+      }
+    }
+
+    this._scaffoldHarborBadgeDefs = badgeDefs;
+    this.refreshHarborBadges();
+    this.renderInventory();
+    this.refreshBuildIndicators();
 
     if (!animateIntro) {
       this.markShadowDirty();
@@ -3054,8 +3531,18 @@ if (uRimActive > 0.5) {
 
     orderedTiles.forEach((tile, orderIdx) => {
       const records = this._scaffoldHexRecords.get(tile.hexId) || [];
+      const topMesh = this._scaffoldHexTopMeshes.get(tile.hexId) || null;
       const startY = tile.y + 4.4;
       const isFirst = orderIdx === 0 && introStartDelay <= 0;
+      if (topMesh) {
+        topMesh.visible = isFirst;
+        if (isFirst) {
+          topMesh.position.y = startY;
+          topMesh.scale.set(0.08, 0.08, 0.08);
+        } else {
+          topMesh.scale.set(0.001, 0.001, 0.001);
+        }
+      }
       if (isFirst) {
         for (const rec of records) {
           dummy.position.set(rec.slot.x, startY, rec.slot.z);
@@ -3070,9 +3557,9 @@ if (uRimActive > 0.5) {
         isScaffoldHex: true,
         hexId: tile.hexId,
         records,
-        topMesh: null,
-        baseTopY: 0,
-        baseTopScale: null,
+        topMesh,
+        baseTopY: topMesh ? tile.y : 0,
+        baseTopScale: topMesh ? new THREE.Vector3(1, 1, 1) : null,
         targetY: tile.y,
         startY,
         delay: introStartDelay + orderIdx * stepDelay,
@@ -3089,6 +3576,7 @@ if (uRimActive > 0.5) {
         onLand: () => {
           if (orderIdx === orderedTiles.length - 1) {
             this._stopHexSoundLoop();
+            this._syncHarborBadges();
             this.markShadowDirty();
           }
         },
@@ -3096,7 +3584,209 @@ if (uRimActive > 0.5) {
     });
   }
 
+  _revealFogHex(hexId, staggerDelay = 0) {
+    const mode = this.getModeData();
+    const tile = this.boardConfig?.tiles?.[hexId];
+    const slotTile = this._scaffoldHexSlots?.[hexId];
+    const modeHex = mode?.hexes?.[hexId];
+    if (!tile || !modeHex || tile.resource !== 'nebel') return null;
+
+    const fallbackPool = ['holz', 'schaf', 'weizen', 'lehm', 'erz', 'goldfluss', 'meer'];
+    const fallbackTokens = [3, 4, 5, 6, 8, 9, 10, 11];
+    const picked = tile.hiddenReveal || slotTile?.hiddenReveal;
+    const revealedResource =
+      picked?.resource || fallbackPool[Math.floor(Math.random() * fallbackPool.length)];
+    const revealedToken =
+      isWaterResource(revealedResource) || revealedResource === 'wueste'
+        ? null
+        : picked?.token ?? fallbackTokens[Math.floor(Math.random() * fallbackTokens.length)];
+
+    const newRotY =
+      revealedResource === 'meer'
+        ? 0
+        : revealedResource === 'goldfluss'
+          ? -Math.PI / 2
+          : Math.floor(Math.random() * 4) * (Math.PI / 2);
+
+    tile.resource = revealedResource;
+    tile.token = revealedToken;
+    tile.rotationY = newRotY;
+    tile.hiddenReveal = null;
+    if (slotTile) {
+      slotTile.resource = revealedResource;
+      slotTile.token = revealedToken;
+      slotTile.rotationY = newRotY;
+      slotTile.hiddenReveal = null;
+    }
+    modeHex.resource = revealedResource;
+
+    const baseY = modeHex.y || 0;
+    const exitDelay = staggerDelay;
+    const exitDuration = 0.36;
+
+    // 1) Animate the live fog hex departing upward using exact board-switch hexExitAnims
+    const oldRecs = this._scaffoldHexRecords.get(hexId) || [];
+    if (oldRecs.length > 0) {
+      this.hexExitAnims.push({
+        records: oldRecs,
+        topMesh: null,
+        baseTopY: 0,
+        baseTopScale: null,
+        startY: baseY,
+        targetY: baseY + 4.1,
+        delay: exitDelay,
+        elapsed: 0,
+        duration: exitDuration,
+        active: exitDelay <= 0,
+      });
+      if (exitDelay <= 0) {
+        playBrickSnap(1.06);
+      } else {
+        setTimeout(() => playBrickSnap(1.06), Math.round(exitDelay * 1000));
+      }
+    }
+
+    // 2) Create revealed terrain hex (completely hidden at scale 0 until exit clears)
+    const hexTemplate = this.assets.hexes.get(revealedResource);
+    const startY = baseY + 4.4;
+    const newRecords = [];
+    if (hexTemplate) {
+      hexTemplate.updateMatrixWorld(true);
+      hexTemplate.traverse((obj) => {
+        if (!obj.isMesh) return;
+        const isTrans = Boolean(obj.material?.transparent);
+        const im = new THREE.InstancedMesh(obj.geometry, obj.material, 1);
+        im.setMatrixAt(0, this._morphZeroMat);
+        im.instanceMatrix.needsUpdate = true;
+        im.frustumCulled = false;
+        im.castShadow = !isTrans;
+        im.receiveShadow = true;
+        if (isTrans) im.renderOrder = obj.renderOrder || 3;
+        this.scaffoldHexGroup.add(im);
+        newRecords.push({
+          im,
+          idx: 0,
+          slot: slotTile || modeHex,
+          rotationY: newRotY,
+        });
+      });
+    }
+    this._scaffoldHexRecords.set(hexId, newRecords);
+
+    // Update collider height for tooltips & robber targeting on the revealed hex
+    const colMesh = this.hexCollidersByHex.get(hexId);
+    if (colMesh) {
+      const h = Math.max(4.6, this.getTokenWorldPos(hexId).y - baseY + 0.55);
+      colMesh.scale.y = h;
+      colMesh.position.y = baseY + h * 0.5;
+    }
+
+    // 3) Queue exact board-switch hexIntroAnims drop + subsequent number chip drop
+    const introDelay = exitDelay + exitDuration + 0.04;
+    const introDuration = 0.54;
+    let tokMesh = null;
+    let anchorLocal = null;
+    if (revealedToken != null) {
+      const tokTpl = this.assets.tokens.get(revealedToken);
+      if (tokTpl) {
+        const tokenAnchors = this.assets.boardSlots?.tokenAnchors || {};
+        const anchorArr = tokenAnchors[revealedResource] || [0, 4.6, 0];
+        anchorLocal = new THREE.Vector3(anchorArr[0], anchorArr[1], anchorArr[2]).applyAxisAngle(
+          Y_AXIS,
+          newRotY
+        );
+        const topGroup = new THREE.Group();
+        topGroup.position.set(modeHex.x, baseY, modeHex.z);
+        tokMesh = tokTpl.clone(true);
+        tokMesh.position.copy(anchorLocal);
+        tokMesh.rotation.y = -Math.PI / 2;
+        topGroup.add(tokMesh);
+        this.scaffoldOverlayGroup.add(topGroup);
+        this._scaffoldHexTopMeshes.set(hexId, topGroup);
+
+        this.startDropAnim({
+          mesh: tokMesh,
+          targetY: anchorLocal.y,
+          startOffset: 3.1,
+          delay: introDelay + introDuration * 0.72,
+          duration: 0.32,
+          onImpact: () => {
+            playBrickSnap(1.14);
+            this.markShadowDirty();
+          },
+        });
+      }
+    }
+
+    this.hexIntroAnims.push({
+      isScaffoldHex: true,
+      hexId,
+      records: newRecords,
+      topMesh: null,
+      baseTopY: 0,
+      baseTopScale: null,
+      targetY: baseY,
+      startY,
+      delay: introDelay,
+      elapsed: 0,
+      duration: introDuration,
+      active: false,
+      onActivate: () => {
+        playBrickSnap(1.18);
+      },
+      onLand: () => {
+        playBrickSnap(0.90);
+        this.markShadowDirty();
+      },
+    });
+
+    return { resource: revealedResource, token: revealedToken };
+  }
+
+  _revealAdjacentFogHexesForEdge(edgeId) {
+    const mode = this.getModeData();
+    const edge = mode?.edges?.[edgeId];
+    if (!edge) return [];
+    const adjHexIds = new Set([
+      ...(mode.vertices[edge.u]?.hexIds || []),
+      ...(mode.vertices[edge.v]?.hexIds || []),
+    ]);
+    const revealedList = [];
+    let revealIdx = 0;
+    for (const hId of adjHexIds) {
+      if (this.boardConfig?.tiles?.[hId]?.resource === 'nebel') {
+        const res = this._revealFogHex(hId, revealIdx * 0.12);
+        if (res) {
+          revealedList.push(res);
+          revealIdx += 1;
+        }
+      }
+    }
+    return revealedList;
+  }
+
+  async showSeafarersScenario(scenarioId, options = {}) {
+    const scenario = getSeafarersScenario(scenarioId);
+    if (!scenario) return;
+    const meta = await this.assets.loadScaffoldingMeta();
+    const resolved = resolveSeafarersScenario(scenario, meta, {
+      shuffleHarbors: Boolean(options.shuffleHarbors),
+    });
+    this._activeScaffoldScenarioId = scenario.id;
+    await this.showScaffoldChain(scenario.id, scenario.chain, scenario.label, {
+      scenarioResolved: resolved,
+      harborsOnly: Boolean(options.harborsOnly),
+    });
+  }
+
   async shuffleScaffoldHarbors() {
+    if (this._activeScaffoldScenarioId) {
+      await this.showSeafarersScenario(this._activeScaffoldScenarioId, {
+        shuffleHarbors: true,
+        harborsOnly: false,
+      });
+      return;
+    }
     if (!this.activeScaffoldPresetId || !this._activeScaffoldChainKeys?.length) return;
     await this.showScaffoldChain(
       this.activeScaffoldPresetId,
@@ -3109,6 +3799,10 @@ if (uRimActive > 0.5) {
   async showScaffoldChain(presetId, rawChainKeys, label = '', options = {}) {
     const seq = ++this._scaffoldLoadSeq;
     const harborsOnly = Boolean(options?.harborsOnly);
+    const scenarioResolved = options?.scenarioResolved || null;
+    if (!scenarioResolved) {
+      this._activeScaffoldScenarioId = null;
+    }
     const meta = await this.assets.loadScaffoldingMeta();
     if (seq !== this._scaffoldLoadSeq) return;
 
@@ -3128,7 +3822,9 @@ if (uRimActive > 0.5) {
     const resolvedKeys = rawChainKeys.map(resolveKey).filter(Boolean);
     if (!resolvedKeys.length) return;
 
-    const assembly = planScaffoldAssembly(resolvedKeys, meta, { presetId });
+    const assembly = scenarioResolved
+      ? scenarioResolved.assembly
+      : planScaffoldAssembly(resolvedKeys, meta, { presetId });
     const uniqueStripKeys = [...new Set(assembly.stripPlacements.map((s) => s.key))];
     const uniqueBorderKeys = [...new Set(assembly.borderPlacements.map((b) => b.borderKey))];
     const uniqueHavenKeys = [
@@ -3216,11 +3912,12 @@ if (uRimActive > 0.5) {
     this.overviewIconGroup.visible = false;
     this.harborGroup.visible = false;
     this.tokenGroup.visible = false;
-    this.pieceGroup.visible = false;
-    this.indicatorGroup.visible = false;
-    this.ghostGroup.visible = false;
+    this.pieceGroup.visible = true;
+    this.indicatorGroup.visible = true;
+    this.ghostGroup.visible = true;
     this.scaffoldGroup.visible = true;
     this.scaffoldHexGroup.visible = true;
+    this.scaffoldOverlayGroup.visible = true;
 
     const plan = buildScaffoldMorphPlan(hadPrev ? prevEntries : [], nextEntries);
     const prevStripCount = prevEntries.filter((e) => !(e.matchKey || '').includes(':')).length;
@@ -3321,10 +4018,11 @@ if (uRimActive > 0.5) {
       }
 
       const introStartDelay = morphDelay + morphDuration + pauseAfterMorph;
-      this._spawnScaffoldHexes(hexSlots, {
+      await this._spawnScaffoldHexes(hexSlots, {
         animateIntro: true,
         introStartDelay,
         cascadeSound: true,
+        scenarioResolved,
       });
     }
 
@@ -3350,13 +4048,19 @@ if (uRimActive > 0.5) {
     this._clearExitAnims();
     this.hexIntroAnims = this.hexIntroAnims.filter((a) => !a.isScaffoldHex);
     this.activeScaffoldPresetId = null;
+    this._activeScaffoldScenarioId = null;
     this._activeScaffoldChainKeys = null;
     this._activeScaffoldLabel = '';
     this._activeScaffoldRoot = null;
     this._scaffoldEntries = [];
     this._scaffoldHexSlots = [];
     this._scaffoldHexRecords.clear();
+    this._scaffoldHexTopMeshes?.clear?.();
+    this._scaffoldHarborBadgeDefs = [];
+    this._scaffoldHarborBadges = [];
     this._scaffoldBounds = null;
+    this._scaffoldModeData = null;
+    this._blockedScenarioVertices = new Set();
     if (this.scaffoldGroup) {
       this.scaffoldGroup.clear();
       this.scaffoldGroup.visible = false;
@@ -3365,6 +4069,10 @@ if (uRimActive > 0.5) {
       this.scaffoldHexGroup.clear();
       this.scaffoldHexGroup.visible = false;
     }
+    if (this.scaffoldOverlayGroup) {
+      this.scaffoldOverlayGroup.clear();
+      this.scaffoldOverlayGroup.visible = false;
+    }
     if (this.currentLayoutMesh) this.currentLayoutMesh.visible = true;
     this.hexGroup.visible = true;
     this.tokenGroup.visible = true;
@@ -3372,6 +4080,12 @@ if (uRimActive > 0.5) {
     this.indicatorGroup.visible = true;
     this.ghostGroup.visible = true;
     this._updateShadowBounds(this.modeKey === '5-6' ? 62 : 48);
+    if (restoreView) {
+      this.boardConfig = null;
+      this.clearPlacedPieces(false);
+      this.rebuildColliders();
+      this.shuffleIsland(false);
+    }
     this._applyOverviewMode();
     this._syncHarborBadges();
     this.refreshBuildIndicators();
@@ -3664,7 +4378,7 @@ if (uRimActive > 0.5) {
     }
 
     let targets = [];
-    if (this.activeTool === 'road') targets = this.edgeColliders;
+    if (this.activeTool === 'road' || this.activeTool === 'ship') targets = this.edgeColliders;
     else if (this.activeTool === 'settlement' || this.activeTool === 'city') targets = this.vertexColliders;
     else if (this.activeTool === 'robber') targets = this.hexColliders;
 
@@ -3704,6 +4418,19 @@ if (uRimActive > 0.5) {
       ghost.rotation.y = edge.yaw;
       this.ghostGroup.add(ghost);
       this.currentGhost = ghost;
+    } else if (this.activeTool === 'ship') {
+      const edge = mode.edges[id];
+      const check = isGame
+        ? this.gameHooks.validateHover('ship', id)
+        : canPlaceShip(stateObj, mode, activePid, id, this.enforceRules);
+      if (!check.ok || !this.assets.ship) return;
+      const ghost = this.assets.clonePlayerPiece(this.assets.ship, activePid, true);
+      const dir = resolveShipDirection(stateObj, mode, activePid, id);
+      this.ghostBaseY = edge.my;
+      ghost.position.set(edge.mx, edge.my + 0.95, edge.mz);
+      ghost.rotation.y = dir.yaw;
+      this.ghostGroup.add(ghost);
+      this.currentGhost = ghost;
     } else if (this.activeTool === 'settlement') {
       const vtx = mode.vertices[id];
       const check = isGame
@@ -3731,9 +4458,11 @@ if (uRimActive > 0.5) {
       this.ghostGroup.add(ghost);
       this.currentGhost = ghost;
     } else if (this.activeTool === 'robber') {
+      const hexSlot = mode.hexes[id];
+      const robberBlockedByWater = Boolean(mode.isSeafarers && this.enforceRules && isWaterResource(hexSlot?.resource));
       const check = isGame
         ? this.gameHooks.validateHover('robber', id)
-        : { ok: id !== this.boardConfig.robberHexId };
+        : { ok: !hexSlot?.isFrameSea && !robberBlockedByWater && id !== this.boardConfig.robberHexId };
       if (!check.ok) {
         if (check.protectedByFriendly) {
           const pos = this.getTokenWorldPos(id);
@@ -3772,11 +4501,16 @@ if (uRimActive > 0.5) {
     if (!mode || !this.boardConfig || this.activeTool === 'inspect') return [];
     const isGame = this.gameHooks && this.gameHooks.isGameActive();
 
-    if (this.activeTool === 'road') {
+    if (this.activeTool === 'road' || this.activeTool === 'ship') {
       const ids = isGame
-        ? this.gameHooks.getValidTargets('road')
+        ? this.gameHooks.getValidTargets(this.activeTool)
         : mode.edges
-            .filter((e) => canPlaceRoad(this.boardState, mode, this.activePlayerId, e.id, this.enforceRules).ok)
+            .filter((e) =>
+              (this.activeTool === 'ship'
+                ? canPlaceShip(this.boardState, mode, this.activePlayerId, e.id, this.enforceRules)
+                : canPlaceRoad(this.boardState, mode, this.activePlayerId, e.id, this.enforceRules)
+              ).ok
+            )
             .map((e) => e.id);
       return ids.map((id) => {
         const e = mode.edges[id];
@@ -3803,7 +4537,14 @@ if (uRimActive > 0.5) {
     if (this.activeTool === 'robber') {
       const ids = isGame
         ? this.gameHooks.getValidTargets('robber')
-        : mode.hexes.filter((h) => h.id !== this.boardConfig.robberHexId).map((h) => h.id);
+        : mode.hexes
+            .filter(
+              (h) =>
+                !h.isFrameSea &&
+                !(mode.isSeafarers && this.enforceRules && isWaterResource(h.resource)) &&
+                h.id !== this.boardConfig.robberHexId
+            )
+            .map((h) => h.id);
       return ids.map((id) => {
         const pos = this.getTokenWorldPos(id);
         return pos ? { kind: 'hex', id, x: pos.x, y: pos.y, z: pos.z } : null;
@@ -3871,6 +4612,14 @@ if (uRimActive > 0.5) {
 
     const mode = this.getModeData();
 
+    const formatRevealedStatus = (revealedList) =>
+      revealedList
+        .map((r) => {
+          const label = tRes(r.resource).label || RESOURCE_LABELS[r.resource] || r.resource;
+          return r.token != null ? `${label} (${r.token})` : label;
+        })
+        .join(', ');
+
     if (this.activeTool === 'road') {
       const check = canPlaceRoad(this.boardState, mode, this.activePlayerId, id, this.enforceRules);
       if (!check.ok) {
@@ -3879,8 +4628,30 @@ if (uRimActive > 0.5) {
       }
       placeRoad(this.boardState, this.activePlayerId, id);
       this.animatePlaceRoad(this.activePlayerId, id, true);
-      this.setStatus(t('sbPlacedRoad', { name: tColor(this.activePlayerId) }));
+      const revealedList = this._revealAdjacentFogHexesForEdge(id);
+      if (revealedList.length > 0) {
+        this.setStatus(`🌫️ ${formatRevealedStatus(revealedList)}`);
+      } else {
+        this.setStatus(t('sbPlacedRoad', { name: tColor(this.activePlayerId) }));
+      }
       this.gameController?.onSandboxPiecePlaced?.('road', this.activePlayerId, id);
+    } else if (this.activeTool === 'ship') {
+      const check = canPlaceShip(this.boardState, mode, this.activePlayerId, id, this.enforceRules);
+      if (!check.ok) {
+        this.setStatus(`⛔ ${tRuleReason(check.reason)}`);
+        return false;
+      }
+      const dir = resolveShipDirection(this.boardState, mode, this.activePlayerId, id);
+      placeShip(this.boardState, this.activePlayerId, id, dir);
+      this.animatePlaceShip(this.activePlayerId, id, true, dir.yaw);
+
+      const revealedList = this._revealAdjacentFogHexesForEdge(id);
+      if (revealedList.length > 0) {
+        this.setStatus(`🌫️ ${formatRevealedStatus(revealedList)}`);
+      } else {
+        this.setStatus(t('sbPlacedShip', { name: tColor(this.activePlayerId) }));
+      }
+      this.gameController?.onSandboxPiecePlaced?.('ship', this.activePlayerId, id);
     } else if (this.activeTool === 'settlement') {
       const check = canPlaceSettlement(this.boardState, mode, this.activePlayerId, id, this.enforceRules);
       if (!check.ok) {
@@ -3905,8 +4676,16 @@ if (uRimActive > 0.5) {
       this.setStatus(t('sbUpgradedCity', { variant: cityVar + 1 }));
       this.gameController?.onSandboxPiecePlaced?.('city', this.activePlayerId, id);
     } else if (this.activeTool === 'robber') {
-      if (id === this.boardConfig.robberHexId) return false;
+      const hexSlot = mode.hexes[id];
+      if (!hexSlot || hexSlot.isFrameSea || id === this.boardConfig.robberHexId) return false;
+      if (mode.isSeafarers && this.enforceRules && isWaterResource(hexSlot.resource)) return false;
       this.clearGhost();
+      if (!this.robberMesh) {
+        this.robberMesh = this.assets.cloneRobber(false);
+        this.robberMesh.rotation.y = -Math.PI / 2;
+        this.pieceGroup.add(this.robberMesh);
+      }
+      this.robberMesh.visible = true;
       this.placeRobberAtHex(id, true);
       const tile = this.boardConfig.tiles[id];
       const resLabel = tRes(tile.resource).label || RESOURCE_LABELS[tile.resource];
@@ -3973,11 +4752,20 @@ if (uRimActive > 0.5) {
       })
       .join('');
 
+    const isSeafarers = Boolean(this.getModeData()?.isSeafarers);
+    const shipRow = isSeafarers
+      ? `<div class="inv-row">
+        <span>${t('sbInvShips')}</span>
+        <strong>${p.availableShips ?? PIECE_LIMITS.ships} / ${PIECE_LIMITS.ships}</strong>
+      </div>`
+      : '';
+
     el.innerHTML = `
       <div class="inv-row">
         <span>${t('sbInvRoads')}</span>
         <strong>${p.availableRoads} / ${PIECE_LIMITS.roads}</strong>
       </div>
+      ${shipRow}
       <div class="inv-row">
         <span>${t('sbInvSettles')}</span>
         <div class="inv-pips">${sPips}</div>
@@ -4040,6 +4828,21 @@ if (uRimActive > 0.5) {
     });
 
     document.getElementById('btn-shuffle').addEventListener('click', () => {
+      if (this._activeScaffoldScenarioId) {
+        this.showSeafarersScenario(this._activeScaffoldScenarioId, {
+          shuffleHarbors: true,
+          harborsOnly: false,
+        });
+        return;
+      }
+      if (this.activeScaffoldPresetId && this._activeScaffoldChainKeys?.length) {
+        this.showScaffoldChain(
+          this.activeScaffoldPresetId,
+          this._activeScaffoldChainKeys,
+          this._activeScaffoldLabel || ''
+        );
+        return;
+      }
       const exitDur = this._captureBoardExitAnims(false);
       this.shuffleIsland(true, {
         animateIntro: true,

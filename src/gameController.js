@@ -34,6 +34,7 @@ import {
   wcagSwatchHtml,
 } from './colorAccessibility.js';
 import { IslandNet } from './net.js';
+import { SEAFARERS_SCENARIOS } from './seafarersScenarios.js';
 import {
   sanitizePlayerName,
   serializeBoardConfig,
@@ -7382,7 +7383,18 @@ export class GameController {
         <div class="sb-scaffold-custom">
           <input type="text" id="inp-sb-scaffold-chain" class="sb-scaffold-input" value="${customDefault}" placeholder="A4,45,56,67,77,77f,76,65,54,4E" />
           <button type="button" id="btn-sb-scaffold-custom" class="sb-scenario-btn">Laden</button>
-          <button type="button" id="btn-sb-scaffold-harbors" class="sb-scenario-btn"${activeScaffoldId ? '' : ' disabled'}>Häfen mischen</button>
+          <button type="button" id="btn-sb-scaffold-harbors" class="sb-scenario-btn"${this.app.activeScaffoldPresetId ? '' : ' disabled'}>Häfen mischen</button>
+        </div>
+      </div>
+      <div class="sb-scaffold-sec">
+        <div class="sb-scenarios-head">
+          <span class="sb-scenarios-title">Seefahrer-Szenarien (1–8)</span>
+        </div>
+        <div class="sb-scaffold-grid">
+          ${SEAFARERS_SCENARIOS.map(
+            (sc) =>
+              `<button type="button" class="sb-scenario-btn${activeScaffoldId === sc.id ? ' active' : ''}" data-sb-seafarers="${sc.id}">${sc.num}. ${sc.label} (${sc.players})</button>`
+          ).join('')}
         </div>
       </div>
     `;
@@ -7404,6 +7416,12 @@ export class GameController {
         } else {
           await this.app.showScaffoldChain(preset.id, preset.chain, preset.label);
         }
+        this._renderSandboxScenarios();
+      });
+    });
+    box.querySelectorAll('[data-sb-seafarers]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        await this.app.showSeafarersScenario(btn.dataset.sbSeafarers);
         this._renderSandboxScenarios();
       });
     });
@@ -10839,6 +10857,7 @@ export class GameController {
           '2': 'settlement',
           '3': 'city',
           '4': 'robber',
+          '5': 'ship',
         };
         const toolName = sbMap[e.key];
         if (toolName) {

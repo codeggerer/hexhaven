@@ -8,6 +8,19 @@ const HARBOR_Y = 2.4;
 
 const RESOURCE_HARBOR_KINDS = ['ClayHaven', 'LogHaven', 'OreHaven', 'SheepHaven', 'WheatHaven'];
 
+export const HARBOR_TYPE_TO_KIND = {
+  '3:1': 'Haven',
+  lehm: 'ClayHaven',
+  holz: 'LogHaven',
+  erz: 'OreHaven',
+  schaf: 'SheepHaven',
+  weizen: 'WheatHaven',
+};
+
+export function harborTypeToHavenKind(harborType) {
+  return HARBOR_TYPE_TO_KIND[harborType] || 'Haven';
+}
+
 function shuffleArray(arr, rng) {
   for (let i = arr.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
@@ -81,7 +94,12 @@ function accumulateBounds(targetBounds, pieceBounds, px, pz, rotY) {
  * apex corners, variable harbors, and hex slots for any scaffolding strip chain.
  */
 export function planScaffoldAssembly(resolvedKeys, meta, options = {}) {
-  const { presetId = '', rng = Math.random } = options;
+  const {
+    presetId = '',
+    rng = Math.random,
+    noOuterHarbors = false,
+    outerHarborTargets = null,
+  } = options;
   const stripsMeta = meta?.strips || {};
   const bordersMeta = meta?.borders || {};
   const havensMeta = meta?.havens || {};
@@ -240,9 +258,16 @@ export function planScaffoldAssembly(resolvedKeys, meta, options = {}) {
     });
   }
 
-  // 3. Distribute variable harbors clockwise around the full coastal perimeter
+  // 3. Distribute variable harbors clockwise around the full coastal perimeter (or place fixed Seafarers outer harbors)
+  const rawHexSlots = [];
+  for (const s of rawStrips) {
+    for (const hs of s.info?.hexSlots || []) {
+      rawHexSlots.push({ x: s.x + hs.x, y: hs.y ?? 0, z: s.z + hs.z });
+    }
+  }
   const allSlots = [...rawStraightSlots, ...rawApexSlots];
   const rawHarbors = [];
+  const rawPlacedHarborBadges = [];
 
   if (allSlots.length > 0) {
     let sumX = 0;
@@ -255,47 +280,6 @@ export function planScaffoldAssembly(resolvedKeys, meta, options = {}) {
     const czRing = sumZ / allSlots.length;
     // Ascending atan2(z - cz, x - cx) walks clockwise when viewing XZ plane from +Y (North = -Z)
     allSlots.sort((a, b) => Math.atan2(a.anchorZ - czRing, a.anchorX - cxRing) - Math.atan2(b.anchorZ - czRing, b.anchorX - cxRing));
-
-    const nSlots = allSlots.length;
-    const pool = buildHarborPool(nSlots, presetId, rng);
-    const nHarbors = pool.length;
-    const rotOffset = Math.floor(rng() * nSlots);
-    const selectedIndices = new Set();
-    for (let i = 0; i < nHarbors; i++) {
-      const idx = (Math.round((i * nSlots) / nHarbors) + rotOffset) % nSlots;
-      selectedIndices.add(idx);
-    }
-
-    // Separate generic 3:1 harbors (required for CornerWithHaven) and 2:1 resource harbors
-    const genericKinds = pool.filter((k) => k === 'Haven');
-    const otherKinds = pool.filter((k) => k !== 'Haven');
-
-    const cornerChosen = [];
-    const straightChosen = [];
-    allSlots.forEach((sl, idx) => {
-      if (!selectedIndices.has(idx)) return;
-      if (sl.isCorner) cornerChosen.push(idx);
-      else straightChosen.push(idx);
-    });
-
-    const assignedKind = new Map();
-    for (const idx of cornerChosen) {
-      if (genericKinds.length > 0) {
-        assignedKind.set(idx, genericKinds.pop());
-      } else {
-        // Rare fallback if total harbors < 2 generic: leave corner without haven
-        selectedIndices.delete(idx);
-      }
-    }
-
-    const remainingPool = shuffleArray([...genericKinds, ...otherKinds], rng);
-    shuffleArray([...straightChosen], rng).forEach((idx, i) => {
-      if (i < remainingPool.length) {
-        assignedKind.set(idx, remainingPool[i]);
-      } else {
-        selectedIndices.delete(idx);
-      }
-    });
 
     // Each straight harbor sits in a notch ("Mulde") with 3 coastal settlement vertices:
     //   Left   (-5.2, -0.7) -> reachable from Center + Left  (*HavenLeft)
@@ -319,6 +303,90 @@ export function planScaffoldAssembly(resolvedKeys, meta, options = {}) {
         right: toWorld(5.2, -0.7),
       };
     };
+
+    const assignedKind = new Map();
+    const forcedSides = new Map();
+    const assignedHarborType = new Map();
+
+    if (noOuterHarbors) {
+      if (Array.isArray(outerHarborTargets) && outerHarborTargets.length > 0) {
+        const usedStraight = new Set();
+        for (const target of outerHarborTargets) {
+          const hs = rawHexSlots[target.hexSlotIndex];
+          if (!hs) continue;
+          const tx = hs.x + target.edgeDx;
+          const tz = hs.z + target.edgeDz;
+          let bestIdx = -1;
+          let bestSide = 'Left';
+          let bestDist = Infinity;
+          allSlots.forEach((sl, idx) => {
+            if (sl.isCorner || usedStraight.has(idx)) return;
+            const g = getStraightNotchVertices(sl);
+            const lmX = (g.center.x + g.left.x) * 0.5;
+            const lmZ = (g.center.z + g.left.z) * 0.5;
+            const rmX = (g.center.x + g.right.x) * 0.5;
+            const rmZ = (g.center.z + g.right.z) * 0.5;
+            const dLeft = Math.hypot(lmX - tx, lmZ - tz);
+            const dRight = Math.hypot(rmX - tx, rmZ - tz);
+            if (dLeft < bestDist) {
+              bestDist = dLeft;
+              bestIdx = idx;
+              bestSide = 'Left';
+            }
+            if (dRight < bestDist) {
+              bestDist = dRight;
+              bestIdx = idx;
+              bestSide = 'Right';
+            }
+          });
+          if (bestIdx >= 0 && bestDist < 5.5) {
+            usedStraight.add(bestIdx);
+            assignedKind.set(bestIdx, harborTypeToHavenKind(target.type));
+            forcedSides.set(bestIdx, bestSide);
+            assignedHarborType.set(bestIdx, target.type);
+          }
+        }
+      }
+    } else {
+      const nSlots = allSlots.length;
+      const pool = buildHarborPool(nSlots, presetId, rng);
+      const nHarbors = pool.length;
+      const rotOffset = Math.floor(rng() * nSlots);
+      const selectedIndices = new Set();
+      for (let i = 0; i < nHarbors; i++) {
+        const idx = (Math.round((i * nSlots) / nHarbors) + rotOffset) % nSlots;
+        selectedIndices.add(idx);
+      }
+
+      // Separate generic 3:1 harbors (required for CornerWithHaven) and 2:1 resource harbors
+      const genericKinds = pool.filter((k) => k === 'Haven');
+      const otherKinds = pool.filter((k) => k !== 'Haven');
+
+      const cornerChosen = [];
+      const straightChosen = [];
+      allSlots.forEach((sl, idx) => {
+        if (!selectedIndices.has(idx)) return;
+        if (sl.isCorner) cornerChosen.push(idx);
+        else straightChosen.push(idx);
+      });
+
+      for (const idx of cornerChosen) {
+        if (genericKinds.length > 0) {
+          assignedKind.set(idx, genericKinds.pop());
+        } else {
+          selectedIndices.delete(idx);
+        }
+      }
+
+      const remainingPool = shuffleArray([...genericKinds, ...otherKinds], rng);
+      shuffleArray([...straightChosen], rng).forEach((idx, i) => {
+        if (i < remainingPool.length) {
+          assignedKind.set(idx, remainingPool[i]);
+        } else {
+          selectedIndices.delete(idx);
+        }
+      });
+    }
 
     const getCornerFlankVertices = (sl) => {
       const toWorld = (lx, lz) => {
@@ -392,23 +460,33 @@ export function planScaffoldAssembly(resolvedKeys, meta, options = {}) {
         hz = g.hz;
         rotY = g.rotY;
 
-        const leftBlocked = isVertexNearAny(g.left, occupiedVertices);
-        const rightBlocked = isVertexNearAny(g.right, occupiedVertices);
-        let side;
-        if (leftBlocked && !rightBlocked) {
-          side = 'Right';
-        } else if (rightBlocked && !leftBlocked) {
-          side = 'Left';
-        } else {
-          const leftShared = countPendingSharing(idx, g.left);
-          const rightShared = countPendingSharing(idx, g.right);
-          if (leftShared < rightShared) side = 'Left';
-          else if (rightShared < leftShared) side = 'Right';
-          else side = rng() < 0.5 ? 'Left' : 'Right';
+        let side = forcedSides.get(idx);
+        if (!side) {
+          const leftBlocked = isVertexNearAny(g.left, occupiedVertices);
+          const rightBlocked = isVertexNearAny(g.right, occupiedVertices);
+          if (leftBlocked && !rightBlocked) {
+            side = 'Right';
+          } else if (rightBlocked && !leftBlocked) {
+            side = 'Left';
+          } else {
+            const leftShared = countPendingSharing(idx, g.left);
+            const rightShared = countPendingSharing(idx, g.right);
+            if (leftShared < rightShared) side = 'Left';
+            else if (rightShared < leftShared) side = 'Right';
+            else side = rng() < 0.5 ? 'Left' : 'Right';
+          }
         }
 
         occupiedVertices.push(g.center, side === 'Left' ? g.left : g.right);
         havenKey = `${baseKind}${side}`;
+        if (assignedHarborType.has(idx)) {
+          rawPlacedHarborBadges.push({
+            x: hx,
+            y: HARBOR_Y + 1.4,
+            z: hz,
+            type: assignedHarborType.get(idx),
+          });
+        }
       } else {
         hx = sl.anchorX + sl.inwardX * HARBOR_INWARD_OFFSET;
         hz = sl.anchorZ + sl.inwardZ * HARBOR_INWARD_OFFSET;
@@ -466,11 +544,19 @@ export function planScaffoldAssembly(resolvedKeys, meta, options = {}) {
     }
   }
 
+  const outerHarborBadges = rawPlacedHarborBadges.map((b) => ({
+    x: b.x - cx,
+    y: b.y,
+    z: b.z - cz,
+    type: b.type,
+  }));
+
   return {
     stripPlacements,
     borderPlacements,
     apexPlacements,
     harborPlacements,
+    outerHarborBadges,
     hexSlots,
     bounds: {
       minX: bounds.minX - cx,

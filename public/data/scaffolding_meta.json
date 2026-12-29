@@ -1,5 +1,5 @@
 {
-  "version": 1797206288,
+  "version": 1797335917,
   "scale": 0.05,
   "strips": {
     "34": {
@@ -519,6 +519,129 @@
           "x": 2.8356,
           "y": 0.0,
           "z": 24.109,
+          "rotY": 1.047198
+        }
+      ]
+    },
+    "6E": {
+      "model": "assets/models/scaffolding/6E.glb",
+      "leftCount": 7,
+      "rightCount": 6,
+      "nextOffset": [
+        8.99781,
+        0.0,
+        -0.019
+      ],
+      "hexSlots": [],
+      "bounds": {
+        "minX": -18.195,
+        "maxX": 8.21,
+        "minZ": -47.151,
+        "maxZ": 47.21
+      },
+      "wingConnectors": {
+        "north": {
+          "x": -17.196,
+          "y": 0.0,
+          "z": -47.1512,
+          "rotY": 2.617994,
+          "side": "right"
+        },
+        "south": {
+          "x": -17.1919,
+          "y": 0.0,
+          "z": 47.2098,
+          "rotY": -2.617994,
+          "side": "left"
+        }
+      },
+      "harborAnchors": [
+        {
+          "x": -12.3739,
+          "y": 2.4,
+          "z": -40.9032,
+          "inwardX": -0.499972,
+          "inwardZ": 0.866042,
+          "edge": "north"
+        },
+        {
+          "x": -3.3671,
+          "y": 2.4,
+          "z": -35.7035,
+          "inwardX": -0.49997,
+          "inwardZ": 0.866042,
+          "edge": "north"
+        },
+        {
+          "x": 5.2088,
+          "y": 2.4,
+          "z": -20.8315,
+          "inwardX": -1.0,
+          "inwardZ": -2.8e-05,
+          "edge": "straight"
+        },
+        {
+          "x": 5.2091,
+          "y": 2.4,
+          "z": -10.4302,
+          "inwardX": -1.0,
+          "inwardZ": -1.4e-05,
+          "edge": "straight"
+        },
+        {
+          "x": 5.2091,
+          "y": 2.4,
+          "z": -0.0271,
+          "inwardX": -1.0,
+          "inwardZ": -1.4e-05,
+          "edge": "straight"
+        },
+        {
+          "x": 5.2096,
+          "y": 2.4,
+          "z": 10.3725,
+          "inwardX": -1.0,
+          "inwardZ": 2.9e-05,
+          "edge": "straight"
+        },
+        {
+          "x": 5.2099,
+          "y": 2.4,
+          "z": 20.7723,
+          "inwardX": -1.0,
+          "inwardZ": 3.1e-05,
+          "edge": "straight"
+        },
+        {
+          "x": -3.3631,
+          "y": 2.4,
+          "z": 35.7617,
+          "inwardX": -0.500007,
+          "inwardZ": -0.866021,
+          "edge": "south"
+        },
+        {
+          "x": -12.3697,
+          "y": 2.4,
+          "z": 40.9616,
+          "inwardX": -0.500013,
+          "inwardZ": -0.866018,
+          "edge": "south"
+        }
+      ],
+      "cornerSlots": [
+        {
+          "edge": "north",
+          "x": 2.806,
+          "y": 0.0,
+          "z": -29.3862,
+          "rotY": 2.094395
+        },
+        {
+          "edge": "south",
+          "x": 2.8352,
+          "y": 0.0,
+          "z": 29.3096,
           "rotY": 1.047198
         }
       ]
@@ -1630,6 +1753,160 @@
           "rotY": -1.047198
         }
       ]
+    },
+    "A6": {
+      "model": "assets/models/scaffolding/A6.glb",
+      "leftCount": 6,
+      "rightCount": 7,
+      "nextOffset": [
+        8.99778,
+        0.0,
+        0.01897
+      ],
+      "hexSlots": [
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -25.9835
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -15.5803
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": -5.1772
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 5.207
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 15.6101
+        },
+        {
+          "x": 6.0,
+          "y": 0.0,
+          "z": 26.0322
+        }
+      ],
+      "bounds": {
+        "minX": -5.189,
+        "maxX": 21.217,
+        "minZ": -47.248,
+        "maxZ": 47.112
+      },
+      "wingConnectors": {
+        "north": {
+          "x": 20.2135,
+          "y": 0.0,
+          "z": -47.2479,
+          "rotY": 0.523599,
+          "side": "left"
+        },
+        "south": {
+          "x": 20.2175,
+          "y": 0.0,
+          "z": 47.1122,
+          "rotY": -0.523599,
+          "side": "right"
+        }
+      },
+      "harborAnchors": [
+        {
+          "x": 15.3913,
+          "y": 2.4,
+          "z": -41.0,
+          "inwardX": 0.500014,
+          "inwardZ": 0.866018,
+          "edge": "north"
+        },
+        {
+          "x": 6.3848,
+          "y": 2.4,
+          "z": -35.8,
+          "inwardX": 0.500007,
+          "inwardZ": 0.866022,
+          "edge": "north"
+        },
+        {
+          "x": -2.1881,
+          "y": 2.4,
+          "z": -20.8109,
+          "inwardX": 1.0,
+          "inwardZ": -3e-05,
+          "edge": "straight"
+        },
+        {
+          "x": -2.1878,
+          "y": 2.4,
+          "z": -10.411,
+          "inwardX": 1.0,
+          "inwardZ": -2.8e-05,
+          "edge": "straight"
+        },
+        {
+          "x": -2.1873,
+          "y": 2.4,
+          "z": -0.0116,
+          "inwardX": 1.0,
+          "inwardZ": 1.5e-05,
+          "edge": "straight"
+        },
+        {
+          "x": -2.1873,
+          "y": 2.4,
+          "z": 10.3916,
+          "inwardX": 1.0,
+          "inwardZ": 1.5e-05,
+          "edge": "straight"
+        },
+        {
+          "x": -2.187,
+          "y": 2.4,
+          "z": 20.7927,
+          "inwardX": 1.0,
+          "inwardZ": 2.9e-05,
+          "edge": "straight"
+        },
+        {
+          "x": 6.3887,
+          "y": 2.4,
+          "z": 35.6646,
+          "inwardX": 0.499971,
+          "inwardZ": -0.866042,
+          "edge": "south"
+        },
+        {
+          "x": 15.3955,
+          "y": 2.4,
+          "z": 40.8642,
+          "inwardX": 0.499972,
+          "inwardZ": -0.866041,
+          "edge": "south"
+        }
+      ],
+      "cornerSlots": [
+        {
+          "edge": "north",
+          "x": 0.1868,
+          "y": 0.0,
+          "z": -29.3478,
+          "rotY": -2.094395
+        },
+        {
+          "edge": "south",
+          "x": 0.2151,
+          "y": 0.0,
+          "z": 29.3477,
+          "rotY": -1.047198
+        }
+      ]
     }
   },
   "borders": {
@@ -1894,6 +2171,15 @@
         "maxZ": 2.129
       }
     },
+    "ClayHavenMiddle": {
+      "model": "assets/models/scaffolding/havens/ClayHavenMiddle.glb",
+      "bounds": {
+        "minX": -3.5,
+        "maxX": 3.5,
+        "minZ": -0.5,
+        "maxZ": 2.129
+      }
+    },
     "ClayHavenRight": {
       "model": "assets/models/scaffolding/havens/ClayHavenRight.glb",
       "bounds": {
@@ -1930,6 +2216,15 @@
         "maxZ": 2.5
       }
     },
+    "HavenMiddle": {
+      "model": "assets/models/scaffolding/havens/HavenMiddle.glb",
+      "bounds": {
+        "minX": -3.5,
+        "maxX": 3.5,
+        "minZ": -0.5,
+        "maxZ": 2.5
+      }
+    },
     "HavenRight": {
       "model": "assets/models/scaffolding/havens/HavenRight.glb",
       "bounds": {
@@ -1945,6 +2240,15 @@
         "minX": -3.5,
         "maxX": 3.5,
         "minZ": -1.5,
+        "maxZ": 2.0
+      }
+    },
+    "LogHavenMiddle": {
+      "model": "assets/models/scaffolding/havens/LogHavenMiddle.glb",
+      "bounds": {
+        "minX": -3.5,
+        "maxX": 3.5,
+        "minZ": -0.5,
         "maxZ": 2.0
       }
     },
@@ -1975,6 +2279,15 @@
         "maxZ": 2.641
       }
     },
+    "OreHavenMiddle": {
+      "model": "assets/models/scaffolding/havens/OreHavenMiddle.glb",
+      "bounds": {
+        "minX": -3.5,
+        "maxX": 3.5,
+        "minZ": -0.5,
+        "maxZ": 2.641
+      }
+    },
     "OreHavenRight": {
       "model": "assets/models/scaffolding/havens/OreHavenRight.glb",
       "bounds": {
@@ -1993,6 +2306,15 @@
         "maxZ": 2.0
       }
     },
+    "SheepHavenMiddle": {
+      "model": "assets/models/scaffolding/havens/SheepHavenMiddle.glb",
+      "bounds": {
+        "minX": -3.5,
+        "maxX": 3.5,
+        "minZ": -0.5,
+        "maxZ": 2.0
+      }
+    },
     "SheepHavenRight": {
       "model": "assets/models/scaffolding/havens/SheepHavenRight.glb",
       "bounds": {
@@ -2000,6 +2322,15 @@
         "maxX": 3.5,
         "minZ": -1.5,
         "maxZ": 2.0
+      }
+    },
+    "WheatHavenMiddle": {
+      "model": "assets/models/scaffolding/havens/WheatHavenMiddle.glb",
+      "bounds": {
+        "minX": -3.5,
+        "maxX": 3.5,
+        "minZ": -0.5,
+        "maxZ": 2.612
       }
     },
     "WheatHavenLeft": {

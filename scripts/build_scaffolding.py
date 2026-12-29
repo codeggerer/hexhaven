@@ -93,6 +93,56 @@ def mirror_lines_z(lines: List[str]) -> List[str]:
     return out
 
 
+def synthesize_extended_end_strip(leaf_lines: List[str], is_start: bool) -> List[str]:
+    """Extend A5 -> A6 (6->7) or 5E -> 6E (7->6) by splicing one periodic hex unit (10.4031 Three.js)."""
+    STEP_THREE = 10.403125
+    (lx, lz, _), _, _ = extract_left_right_node_stats(leaf_lines)
+
+    def shift_line(line: str, dz_three: float) -> str:
+        toks = line.split()
+        toks[4] = f"{float(toks[4]) - dz_three / SCALE:.6f}"
+        return " ".join(toks)
+
+    out: List[str] = []
+    for line in leaf_lines:
+        if not line.startswith("1 "):
+            out.append(line)
+            continue
+        toks = line.split()
+        c_code = int(toks[1])
+        zt = -(float(toks[4]) - lz) * SCALE
+        if c_code in (0, 71, 72):
+            if zt < -7.5:
+                out.append(line)
+            elif zt < 2.903:
+                out.append(line)
+                out.append(shift_line(line, STEP_THREE))
+            else:
+                out.append(shift_line(line, STEP_THREE))
+        else:
+            a = abs(float(toks[5]))
+            is_diag = not (a > 0.99 or a < 0.01)
+            if is_diag:
+                out.append(line if zt < 0 else shift_line(line, STEP_THREE))
+            elif is_start:
+                if zt < 1.9:
+                    out.append(line)
+                elif zt < 12.3:
+                    out.append(line)
+                    out.append(shift_line(line, STEP_THREE))
+                else:
+                    out.append(shift_line(line, STEP_THREE))
+            else:
+                if zt < -12.3:
+                    out.append(line)
+                elif zt < -1.9:
+                    out.append(line)
+                    out.append(shift_line(line, STEP_THREE))
+                else:
+                    out.append(shift_line(line, STEP_THREE))
+    return out
+
+
 def extract_left_right_node_stats(leaf_lines: List[str]) -> Tuple[Tuple[float, float, int], Tuple[float, float, int], Tuple[float, float, float, float]]:
     """Return (leftAvgX, leftAvgZ, leftCount), (rightAvgX, rightAvgZ, rightCount), and LDraw XZ bounds."""
     nodes: List[Tuple[float, float]] = []
@@ -399,6 +449,10 @@ def main() -> None:
         variants: List[Tuple[str, List[str]]] = [(key, leaf_lines)]
         if key in ("77", "88", "99"):
             variants.append((f"{key}_flip", mirror_lines_z(leaf_lines)))
+        elif key == "A5":
+            variants.append(("A6", synthesize_extended_end_strip(leaf_lines, is_start=True)))
+        elif key == "5E":
+            variants.append(("6E", synthesize_extended_end_strip(leaf_lines, is_start=False)))
 
         for vkey, vlines in variants:
             (lx, lz, l_cnt), (rx, rz, r_cnt), (min_x, max_x, min_z, max_z) = extract_left_right_node_stats(vlines)
@@ -461,12 +515,16 @@ def main() -> None:
 
     havens_src_dir = SCAFF_SRC_DIR / "Havens"
     if havens_src_dir.exists():
+        haven_key_aliases = {
+            "ClayhavenRight": "ClayHavenRight",
+            "Wheat Haven Middle": "WheatHavenMiddle",
+        }
+        skip_haven_stems = {"AllHavens", "Watr Hexagon Example with MiddleHaven"}
         for io_path in sorted(havens_src_dir.glob("*.io")):
             stem = io_path.stem
-            if stem == "AllHavens":
+            if stem in skip_haven_stems:
                 continue
-            # Normalize typo casing ClayhavenRight -> ClayHavenRight in metadata key
-            hkey = "ClayHavenRight" if stem == "ClayhavenRight" else stem
+            hkey = haven_key_aliases.get(stem, stem)
             arch = LDrawArchive(io_path)
             leaf_lines = flip_road_bridge_plates_upright(flatten_archive_to_leaf_lines(arch))
             ax, az, bounds = extract_haven_anchor(leaf_lines, hkey)

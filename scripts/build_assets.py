@@ -108,6 +108,10 @@ def load_ldconfig() -> Dict[int, LDrawColor]:
         colors[43].rgb = hex_to_linear_rgb("#88E5F5")
         colors[43].alpha = 0.64
         colors[43].roughness = 0.08
+    if 41 in colors:
+        colors[41].rgb = hex_to_linear_rgb("#1A8CFF")
+        colors[41].alpha = 0.74
+        colors[41].roughness = 0.08
     if 33 in colors:
         colors[33].rgb = hex_to_linear_rgb("#0D4CD4")
         colors[33].alpha = 0.74
@@ -1191,6 +1195,20 @@ def compute_buckets_bounds(buckets: Dict[Tuple[str, Optional[int]], MeshBucket])
     return all_pts.min(axis=0), all_pts.max(axis=0)
 
 
+def _extract_token_anchor(arch_ohne: LDrawArchive, io_mit: Path) -> Optional[List[float]]:
+    """Find the exact 14769.dat placement difference and return its Three.js anchor."""
+    arch_mit = LDrawArchive(io_mit)
+    set_ohne = set(arch_ohne.root_lines)
+    diff = [l for l in arch_mit.root_lines if l not in set_ohne and "14769.dat" in l]
+    if len(diff) != 1:
+        return None
+    toks = diff[0].split()
+    # 14769.dat has bottom at local Y_ldraw = +8.0; origin of 14769 is top Y=0.
+    # So bottom of token/robber rests at (x, y_ldraw + 8.0, z) in LDraw!
+    lx, ly, lz = float(toks[2]), float(toks[3]) + 8.0, float(toks[4])
+    return [round(lx * SCALE, 4), round(-ly * SCALE, 4), round(-lz * SCALE, 4)]
+
+
 def build_hexes_and_anchors() -> Dict[str, List[float]]:
     print("Exporting hexagons & measuring token/robber anchors...")
     anchors: Dict[str, List[float]] = {}
@@ -1213,16 +1231,9 @@ def build_hexes_and_anchors() -> Dict[str, List[float]]:
         buckets, textures = extract_triangles_from_lines(arch, arch.root_lines)
         export_glb(OUT_MODELS_DIR / f"hex_{key}.glb", buckets, textures)
 
-        # Find exact 14769.dat placement in mit-file
-        arch_mit = LDrawArchive(io_mit)
-        set_ohne = set(arch.root_lines)
-        diff = [l for l in arch_mit.root_lines if l not in set_ohne and "14769.dat" in l]
-        assert len(diff) == 1, f"Expected 1 diff tile in {io_mit}, got {diff}"
-        toks = diff[0].split()
-        # 14769.dat has bottom at local Y_ldraw = +8.0; origin of 14769 is top Y=0.
-        # So bottom of token/robber rests at (x, y_ldraw + 8.0, z) in LDraw!
-        lx, ly, lz = float(toks[2]), float(toks[3]) + 8.0, float(toks[4])
-        anchors[key] = [round(lx * SCALE, 4), round(-ly * SCALE, 4), round(-lz * SCALE, 4)]
+        anchor = _extract_token_anchor(arch, io_mit)
+        assert anchor is not None, f"Expected 1 diff 14769.dat tile in {io_mit}"
+        anchors[key] = anchor
 
     # Desert
     io_wueste = hex_root / "Desert without Robber.io"
@@ -1231,7 +1242,185 @@ def build_hexes_and_anchors() -> Dict[str, List[float]]:
     export_glb(OUT_MODELS_DIR / "hex_wueste.glb", buckets_w, textures_w)
     # Desert top jumper plates 3794b are at (0, -108, 0) -> top surface at Y_ldraw = -108.0
     anchors["wueste"] = [0.0, round(108.0 * SCALE, 4), 0.0]
+
+    anchors.update(build_seafarers_hexes())
     print("  Token/Robber local anchors (Three.js units):", anchors)
+    return anchors
+
+
+def _build_goldfluss_lines() -> List[str]:
+    """Construct a LEGO-brick Goldfluss (Gold River) hex matching the standard 8x8 clipped baseplate."""
+    # Base layers (-28 .. -44 LDU, plates up to top Y=-52 LDU) matching Desert/Water exactly
+    lines = [
+        "1 28 40 -28 0 1 0 0 0 1 0 0 0 1 2476a.dat",
+        "1 28 -40 -28 0 1 0 0 0 1 0 0 0 1 2476a.dat",
+        # Under-plate structure (-36 LDU)
+        "1 28 0 -36 0 1 0 0 0 1 0 0 0 1 3020.dat",
+        "1 28 60 -36 0 0 0 -1 0 1 0 1 0 0 3020.dat",
+        "1 28 -60 -36 0 0 0 -1 0 1 0 1 0 0 3020.dat",
+        "1 28 0 -36 -60 1 0 0 0 1 0 0 0 1 3020.dat",
+        "1 28 0 -36 60 1 0 0 0 1 0 0 0 1 3020.dat",
+        # Clipped octagonal core (-44 LDU -> top at -52 LDU)
+        "1 28 0 -44 0 0 0 -1 0 1 0 1 0 0 3034.dat",
+        "1 28 50 -44 0 -1 0 0 0 1 0 0 0 -1 3021.dat",
+        "1 28 -50 -44 0 -1 0 0 0 1 0 0 0 -1 3021.dat",
+        "1 28 -50 -44 50 -1 0 0 0 1 0 0 0 -1 2450.dat",
+        "1 28 -50 -44 -50 0 0 1 0 1 0 -1 0 0 2450.dat",
+        "1 28 50 -44 50 0 0 -1 0 1 0 1 0 0 2450.dat",
+        "1 28 50 -44 -50 1 0 0 0 1 0 0 0 1 2450.dat",
+        # Sandy/rocky bed under terrain & river (-52 LDU -> top at -60 LDU)
+        "1 19 0 -52 60 1 0 0 0 1 0 0 0 1 3020.dat",
+        "1 19 0 -52 -60 1 0 0 0 1 0 0 0 1 3020.dat",
+        "1 19 -60 -52 0 0 0 -1 0 1 0 1 0 0 3020.dat",
+        "1 19 60 -52 0 0 0 -1 0 1 0 1 0 0 3020.dat",
+        "1 322 0 -52 10 1 0 0 0 1 0 0 0 1 3023b.dat",
+        "1 322 0 -52 -10 1 0 0 0 1 0 0 0 1 3023b.dat",
+        "1 322 -40 -52 -30 0 0 -1 0 1 0 1 0 0 3023b.dat",
+        "1 322 40 -52 30 0 0 -1 0 1 0 1 0 0 3023b.dat",
+        # Corner triangle river/shore plates (-52 LDU -> top at -60 LDU)
+        "1 2 -60 -52 -60 -1 0 0 0 1 0 0 0 -1 35787.dat",
+        "1 2 60 -52 60 1 0 0 0 1 0 0 0 1 35787.dat",
+        "1 19 60 -52 -60 0 0 1 0 1 0 -1 0 0 35787.dat",
+        "1 19 -60 -52 60 0 0 -1 0 1 0 1 0 0 35787.dat",
+        # Diagonal sparkling blue river channel (-60 LDU -> top at -68 LDU = Three Y 3.4)
+        "1 43 -40 -60 -30 0 0 -1 0 1 0 1 0 0 3069b.dat",
+        "1 43 -20 -60 -10 1 0 0 0 1 0 0 0 1 3069b.dat",
+        "1 43 0 -60 0 1 0 0 0 1 0 0 0 1 3068b.dat",
+        "1 43 20 -60 10 1 0 0 0 1 0 0 0 1 3069b.dat",
+        "1 43 40 -60 30 0 0 -1 0 1 0 1 0 0 3069b.dat",
+        "1 322 -60 -60 -20 0 0 -1 0 1 0 1 0 0 3070b.dat",
+        "1 322 60 -60 20 0 0 -1 0 1 0 1 0 0 3070b.dat",
+        # North-East riverbank: lush green + golden slopes + rocks (-60..-80 LDU)
+        "1 28 30 -60 -50 1 0 0 0 1 0 0 0 1 3022.dat",
+        "1 2 60 -60 -20 0 0 -1 0 1 0 1 0 0 3022.dat",
+        "1 10 10 -60 -50 1 0 0 0 1 0 0 0 1 3023b.dat",
+        "1 72 50 -60 -40 1 0 0 0 1 0 0 0 1 3023b.dat",
+        "1 72 40 -68 -50 1 0 0 0 1 0 0 0 1 54200.dat",
+        "1 2 20 -68 -50 -1 0 0 0 1 0 0 0 -1 54200.dat",
+        "1 297 60 -68 -30 1 0 0 0 1 0 0 0 1 54200.dat",
+        "1 297 20 -68 -30 1 0 0 0 1 0 0 0 1 6141.dat",
+        "1 334 40 -68 -20 1 0 0 0 1 0 0 0 1 6141.dat",
+        "1 297 0 -68 -40 1 0 0 0 1 0 0 0 1 6141.dat",
+        # South-West riverbank: sandy shore + golden cliffs + gold nuggets (-60..-80 LDU)
+        "1 28 -30 -60 50 1 0 0 0 1 0 0 0 1 3022.dat",
+        "1 2 -60 -60 20 0 0 -1 0 1 0 1 0 0 3022.dat",
+        "1 10 -10 -60 50 1 0 0 0 1 0 0 0 1 3023b.dat",
+        "1 72 -50 -60 40 1 0 0 0 1 0 0 0 1 3023b.dat",
+        "1 72 -40 -68 50 -1 0 0 0 1 0 0 0 -1 54200.dat",
+        "1 2 -20 -68 50 1 0 0 0 1 0 0 0 1 54200.dat",
+        "1 297 -60 -68 30 -1 0 0 0 1 0 0 0 -1 54200.dat",
+        "1 297 -20 -68 30 1 0 0 0 1 0 0 0 1 6141.dat",
+        "1 334 -40 -68 20 1 0 0 0 1 0 0 0 1 6141.dat",
+        "1 297 0 -68 40 1 0 0 0 1 0 0 0 1 6141.dat",
+        # Side gold nuggets & shoreline tiles
+        "1 297 -50 -60 -50 1 0 0 0 1 0 0 0 1 6141.dat",
+        "1 334 50 -60 50 1 0 0 0 1 0 0 0 1 6141.dat",
+        "1 19 -30 -60 -50 1 0 0 0 1 0 0 0 1 3069b.dat",
+        "1 19 30 -60 50 1 0 0 0 1 0 0 0 1 3069b.dat",
+        # Center raised stone/gold platform (bottom -60, top -76 LDU = Three Y 3.8)
+        "1 72 0 -68 0 1 0 0 0 1 0 0 0 1 3022.dat",
+        "1 297 0 -76 0 1 0 0 0 1 0 0 0 1 3068b.dat",
+    ]
+    return lines
+
+
+def _rotate_ldraw_lines_y90(lines: List[str]) -> List[str]:
+    """Rotate top-level LDraw placement lines +90 deg around LDraw Y so length along X aligns with Z."""
+    out: List[str] = []
+    for l in lines:
+        if not l.startswith("1 "):
+            out.append(l)
+            continue
+        t = l.split()
+        x, y, z = float(t[2]), float(t[3]), float(t[4])
+        nx, ny, nz = z, y, -x
+        r = [float(v) for v in t[5:14]]
+        nr = [r[6], r[7], r[8], r[3], r[4], r[5], -r[0], -r[1], -r[2]]
+        out.append(
+            f"1 {t[1]} {nx:.6f} {ny:.6f} {nz:.6f} "
+            + " ".join(f"{v:.6f}" for v in nr)
+            + " "
+            + " ".join(t[14:])
+        )
+    return out
+
+
+def build_seafarers_hexes() -> Dict[str, List[float]]:
+    print("Exporting Seafarers water, fog, Goldfluss, chips & player ship...")
+    sf_dir = MODELS_DIR / "Seafarers"
+    anchors: Dict[str, List[float]] = {}
+
+    water_specs = [
+        ("meer", "Water Hexagon without Haven.io"),
+        ("meer_cutout", "Water Hexagon with Cutout for Haven.io"),
+    ]
+    for key, fname in water_specs:
+        arch = LDrawArchive(sf_dir / fname)
+        buckets, textures = extract_triangles_from_lines(arch, arch.root_lines)
+        export_glb(OUT_MODELS_DIR / f"hex_{key}.glb", buckets, textures)
+        # Water tiles top surface sits at Y_ldraw = -68 -> Three.js Y = 3.4
+        anchors[key] = [0.0, round(68.0 * SCALE, 4), 0.0]
+
+    # Fog / hidden back hexagon with Question Mark chip (top of chip sits at Y_ldraw = -68 -> Three.js Y = 3.4)
+    fog_q_path = sf_dir / "FogBackHexagonWithQuestionMark.io"
+    fog_path = fog_q_path if fog_q_path.exists() else (sf_dir / "FogBackHexagon.io")
+    arch_fog = LDrawArchive(fog_path)
+    buckets_f, textures_f = extract_triangles_from_lines(arch_fog, arch_fog.root_lines)
+    export_glb(OUT_MODELS_DIR / "hex_nebel.glb", buckets_f, textures_f)
+    anchors["nebel"] = [0.0, round(68.0 * SCALE, 4), 0.0]
+
+    gold_ohne_path = sf_dir / "GoldRiverHexagon.io"
+    gold_mit_path = sf_dir / "GoldRiverHexagonWithNumberPlate.io"
+    if gold_ohne_path.exists():
+        arch_g = LDrawArchive(gold_ohne_path)
+        buckets_g, textures_g = extract_triangles_from_lines(arch_g, arch_g.root_lines)
+        export_glb(OUT_MODELS_DIR / "hex_goldfluss.glb", buckets_g, textures_g)
+        extracted = _extract_token_anchor(arch_g, gold_mit_path) if gold_mit_path.exists() else None
+        if extracted is not None:
+            anchors["goldfluss"] = extracted
+        else:
+            print("  Note: No 14769.dat diff in GoldRiverHexagonWithNumberPlate.io; keeping [1.5, 4.6, 0.5]")
+            anchors["goldfluss"] = [1.5, round(92.0 * SCALE, 4), 0.5]
+    else:
+        arch_part_host = LDrawArchive(MODELS_DIR / "Hexagons" / "Desert without Robber.io")
+        buckets_g, textures_g = extract_triangles_from_lines(arch_part_host, _build_goldfluss_lines())
+        export_glb(OUT_MODELS_DIR / "hex_goldfluss.glb", buckets_g, textures_g)
+        anchors["goldfluss"] = [0.0, round(76.0 * SCALE, 4), 0.0]
+
+    # Printed chips (2x2 round, centered with bottom at Y_three = 0)
+    for out_name, fname in [
+        ("chip_fabric.glb", "FabricChip.io"),
+        ("chip_pirate.glb", "PirateChip.io"),
+        ("chip_vp.glb", "VictoryPointChip.io"),
+    ]:
+        arch_c = LDrawArchive(sf_dir / fname)
+        bc, tc = extract_triangles_from_lines(arch_c, arch_c.root_lines)
+        bmin, bmax = compute_buckets_bounds(bc)
+        translate_buckets(bc, -(bmin[0] + bmax[0]) / 2.0, -bmin[1], -(bmin[2] + bmax[2]) / 2.0)
+        export_glb(OUT_MODELS_DIR / out_name, bc, tc, max_tex_dim=512, print_roughness=0.48)
+
+    # Neutral white plain chip -> dynamically colored per player via clonePlayerPiece()
+    arch_pw = LDrawArchive(sf_dir / "WhitePlainChip.io")
+    bpw, tpw = extract_triangles_from_lines(arch_pw, arch_pw.root_lines, override_color_tag="player_color")
+    bmin_pw, bmax_pw = compute_buckets_bounds(bpw)
+    translate_buckets(bpw, -(bmin_pw[0] + bmax_pw[0]) / 2.0, -bmin_pw[1], -(bmin_pw[2] + bmax_pw[2]) / 2.0)
+    export_glb(OUT_MODELS_DIR / "chip_plain.glb", bpw, tpw)
+
+    # Neutral white player ship -> rotated along Z (matching road.glb), centered on 1x3 hull base
+    arch_sh = LDrawArchive(sf_dir / "WhitePlayerShip.io")
+    bsh, tsh = extract_triangles_from_lines(
+        arch_sh,
+        _rotate_ldraw_lines_y90(arch_sh.root_lines),
+        override_color_tag="player_color",
+    )
+    pts_sh = np.vstack([np.array(b.positions) for b in bsh.values() if b.positions])
+    min_y_sh = pts_sh[:, 1].min()
+    base_pts_sh = pts_sh[pts_sh[:, 1] <= min_y_sh + 1.0]
+    cx_sh = (base_pts_sh[:, 0].min() + base_pts_sh[:, 0].max()) / 2.0
+    cz_sh = (base_pts_sh[:, 2].min() + base_pts_sh[:, 2].max()) / 2.0
+    translate_buckets(bsh, -cx_sh, -min_y_sh, -cz_sh)
+    export_glb(OUT_MODELS_DIR / "ship.glb", bsh, tsh)
+
     return anchors
 
 
@@ -1747,12 +1936,23 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--only-cards", action="store_true", help="Rebuild only card & card tray GLBs")
     parser.add_argument("--only-tokens", action="store_true", help="Rebuild only number token, robber & question GLBs")
+    parser.add_argument("--only-seafarers", action="store_true", help="Export Seafarers water & Goldfluss hexes and update board_slots.json")
     parser.add_argument("--no-cards", action="store_true", help="Skip card & card tray GLBs")
     args = parser.parse_args()
 
     if args.only_tokens:
         build_tokens_and_robber()
         print("Number token GLBs rebuilt successfully!")
+        return
+
+    if args.only_seafarers:
+        sf_anchors = build_seafarers_hexes()
+        slots_path = OUT_DATA_DIR / "board_slots.json"
+        if slots_path.exists():
+            board_data = json.loads(slots_path.read_text(encoding="utf-8"))
+            board_data.setdefault("tokenAnchors", {}).update(sf_anchors)
+            slots_path.write_text(json.dumps(board_data, indent=2), encoding="utf-8")
+            print("Updated board_slots.json tokenAnchors:", board_data["tokenAnchors"])
         return
 
     if not args.only_cards:
