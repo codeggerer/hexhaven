@@ -364,7 +364,7 @@ export const SEAFARERS_SCENARIOS = [
     id: 'sf6_34',
     num: 6,
     players: '3–4',
-    label: '6 · Stoffe für Catan',
+    label: '6 · Stoffe für Hexhaven',
     sizeKey: 'sf42',
     chain: SEAFARERS_CHAINS.sf42,
     rows: [
@@ -453,7 +453,7 @@ export const SEAFARERS_SCENARIOS = [
     id: 'sf8_34',
     num: 8,
     players: '3–4',
-    label: '8 · Die Catanischen Wunder',
+    label: '8 · Die Wunder von Hexhaven',
     sizeKey: 'sf49',
     chain: SEAFARERS_CHAINS.sf49,
     rows: [
