@@ -44,7 +44,15 @@ import {
   encodeSaveSnapshotBase64,
   decodeSaveSnapshotBase64,
 } from '../src/mpSync.js';
-import { NOSTR_RELAYS, buildTrysteroRoomConfig } from '../src/net.js';
+import {
+  IslandNet,
+  NOSTR_RELAYS,
+  TRYSTERO_URLS,
+  PEERJS_URLS,
+  buildTrysteroRoomConfig,
+  formatPeerJsHostId,
+  buildPeerJsConfig,
+} from '../src/net.js';
 import {
   chooseBotFoundingSettlement,
   chooseBotFoundingRoad,
@@ -1012,9 +1020,20 @@ function deterministicRng(seed = 42) {
   const cfg = buildTrysteroRoomConfig();
   assert.ok(Array.isArray(NOSTR_RELAYS) && NOSTR_RELAYS.length >= 3);
   assert.ok(NOSTR_RELAYS.every((u) => u.startsWith('wss://')));
+  for (const blocked of ['relay.damus.io', 'nos.lol', 'nostr.mom', 'nostr.wine']) {
+    assert.ok(!NOSTR_RELAYS.some((u) => u.includes(blocked)), `Unexpected relay: ${blocked}`);
+  }
   assert.deepEqual(cfg.relayUrls, NOSTR_RELAYS);
   assert.ok(cfg.relayRedundancy >= 2);
+  assert.deepEqual(cfg.relayConfig?.urls, NOSTR_RELAYS);
+  assert.ok(cfg.relayConfig?.redundancy >= 2);
   assert.ok(Array.isArray(cfg.rtcConfig?.iceServers) && cfg.rtcConfig.iceServers.length >= 1);
+  assert.ok(cfg.rtcConfig.iceServers.some((s) => String(s.urls).startsWith('turn:')));
+  assert.ok(TRYSTERO_URLS.some((u) => u.includes('@trystero-p2p/nostr@0.27.0')));
+  assert.ok(TRYSTERO_URLS.some((u) => u.includes('@trystero-p2p/mqtt@0.27.0')));
+  assert.ok(PEERJS_URLS.some((u) => u.includes('peerjs@1.5.4')));
+  assert.equal(formatPeerJsHostId('123456'), 'hexhaven-room-123456');
+  assert.deepEqual(buildPeerJsConfig().config, cfg.rtcConfig);
 }
 
 // Test 17: Längste Handelsstraße über Eck-Sechsecke, Gleichstandserhalt & Siedlungs-Unterbrechung
@@ -1088,6 +1107,139 @@ function deterministicRng(seed = 42) {
   assert.equal(state.players.blau.roadLength, 8);
   assert.equal(state.longestRoadPlayerId, 'weiss');
   assert.equal(state.longestRoadLength, 11);
+}
+
+// Test 18: PeerJS Fallback (Host + Guest Join, Broadcast, Actions & Cleanup)
+{
+  const registry = new Map();
+  let nextMockId = 1;
+  class MockConn {
+    constructor(peerId) {
+      this.peer = peerId;
+      this.open = false;
+      this._handlers = new Map();
+      this._remote = null;
+    }
+    on(ev, cb) {
+      if (!this._handlers.has(ev)) this._handlers.set(ev, []);
+      this._handlers.get(ev).push(cb);
+    }
+    _emit(ev, ...args) {
+      for (const cb of this._handlers.get(ev) || []) cb(...args);
+    }
+    send(data) {
+      if (!this.open || !this._remote || !this._remote.open) return;
+      queueMicrotask(() => this._remote._emit('data', data));
+    }
+    close() {
+      if (!this.open) return;
+      this.open = false;
+      this._emit('close');
+      if (this._remote && this._remote.open) {
+        this._remote.open = false;
+        this._remote._emit('close');
+      }
+    }
+  }
+  class MockPeer {
+    constructor(id) {
+      this.id = id || `mock-guest-${nextMockId++}`;
+      this.destroyed = false;
+      this._handlers = new Map();
+      registry.set(this.id, this);
+      queueMicrotask(() => {
+        if (!this.destroyed) this._emit('open', this.id);
+      });
+    }
+    on(ev, cb) {
+      if (!this._handlers.has(ev)) this._handlers.set(ev, []);
+      this._handlers.get(ev).push(cb);
+    }
+    _emit(ev, ...args) {
+      for (const cb of this._handlers.get(ev) || []) cb(...args);
+    }
+    connect(targetId) {
+      const guestConn = new MockConn(targetId);
+      const hostPeer = registry.get(targetId);
+      if (hostPeer && !hostPeer.destroyed) {
+        const hostConn = new MockConn(this.id);
+        guestConn._remote = hostConn;
+        hostConn._remote = guestConn;
+        queueMicrotask(() => {
+          hostPeer._emit('connection', hostConn);
+          guestConn.open = true;
+          hostConn.open = true;
+          hostConn._emit('open');
+          guestConn._emit('open');
+        });
+      }
+      return guestConn;
+    }
+    destroy() {
+      this.destroyed = true;
+      registry.delete(this.id);
+    }
+  }
+
+  const failingOnlineProvider = async () => ({
+    kind: 'online',
+    selfId: 'trystero-self',
+    joinRoom() {
+      throw new Error('Cannot create so many PeerConnections');
+    },
+  });
+
+  const hostReceived = [];
+  const guestFx = [];
+  let hostNet;
+  hostNet = new IslandNet(
+    {
+      onHostReceive(msg, peerId) {
+        hostReceived.push({ msg, peerId });
+        if (msg.t === 'hello') {
+          hostNet.broadcastState({ kind: 'lobby', roomCode: '654321' }, peerId);
+        }
+      },
+    },
+    {
+      providerLoader: failingOnlineProvider,
+      peerJsLoader: async () => MockPeer,
+    }
+  );
+
+  const guestNet = new IslandNet(
+    {
+      onRemoteFx(fx) {
+        guestFx.push(fx);
+      },
+    },
+    {
+      providerLoader: failingOnlineProvider,
+      peerJsLoader: async () => MockPeer,
+    }
+  );
+
+  const hostKind = await hostNet.hostRoom('654321', { open: false });
+  assert.equal(hostKind, 'online');
+
+  const joined = await guestNet.joinRoomByCode('654321', 'Tester', 4000);
+  assert.equal(joined.kind, 'online');
+  assert.equal(joined.transport, 'peerjs');
+  assert.equal(joined.state.roomCode, '654321');
+  assert.equal(hostReceived.length, 1);
+  assert.equal(hostReceived[0].msg.t, 'hello');
+  assert.ok(hostReceived[0].peerId.startsWith('pjs:'));
+
+  guestNet.sendGuestAction({ t: 'act', act: 'end_turn' });
+  hostNet.broadcastFx({ fx: 'dice_shake' });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(hostReceived.length, 2);
+  assert.equal(hostReceived[1].msg.act, 'end_turn');
+  assert.equal(guestFx.length, 1);
+  assert.equal(guestFx[0].fx, 'dice_shake');
+
+  guestNet.leaveAll();
+  hostNet.leaveAll();
 }
 
 console.log('ALL GAME ENGINE TESTS PASSED!');
