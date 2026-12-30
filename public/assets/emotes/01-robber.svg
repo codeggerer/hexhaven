@@ -1,6 +1,6 @@
-<svg class="robber-emote-svg show-white-rim" viewBox="0 0 400 408" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Hexhaven Räuber Emote mit Kapuze, Sonnenbrille, Holz- und Lehmkarte">
+<svg class="hexhaven-emote-svg show-white-rim" viewBox="0 0 400 408" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Hexhaven Räuber Emote mit Kapuze, Sonnenbrille, Holz- und Lehmkarte">
   <style>
-    .robber-emote-svg { overflow: visible; --speed: 1; }
+    .hexhaven-emote-svg { overflow: visible; --speed: 1; }
     .emote-pop { transform-origin: 200px 210px; animation: cr-pop-in calc(0.62s / var(--speed)) cubic-bezier(0.22, 1.35, 0.36, 1) both; }
     .emote-float { transform-origin: 200px 210px; animation: cr-idle-float calc(2.4s / var(--speed)) ease-in-out infinite; }
     .sunburst-spin { transform-origin: 196px 190px; animation: cr-sunburst calc(15s / var(--speed)) linear infinite; }

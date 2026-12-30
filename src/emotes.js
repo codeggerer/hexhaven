@@ -176,18 +176,30 @@ export async function createEmotePopupNode(emoteId) {
   html = html.replace(/<style>([\s\S]*?)<\/style>/, (_, cssText) => {
     let scoped = cssText.replace(/@keyframes\s+([a-zA-Z0-9_-]+)/g, `@keyframes $1-u${uid}`);
     scoped = scoped.replace(/animation:\s*([a-zA-Z0-9_-]+)/g, `animation: $1-u${uid}`);
-    // Convert infinite animations to play-once (except sunburst spin & idle float)
+    // Convert infinite animations to fill ~2.4s (except sunburst spin & idle float)
+    // so short looping sub-animations (sobbing, trembling, tears, sparks) don't finish
+    // before the 0.62s pop-in completes.
     scoped = scoped.replace(/([^\n{};]*animation:[^\n{};]*)infinite/g, (full, prefix) => {
       if (prefix.includes('cr-sunburst') || prefix.includes('cr-idle-float')) return full;
-      return `${prefix}1 both`;
+      const durMatch = prefix.match(/([\d.]+)s/);
+      const dur = durMatch ? parseFloat(durMatch[1]) : 0;
+      const iterations = dur > 0 ? Math.max(1, Math.round(2.4 / dur)) : 1;
+      return `${prefix}${iterations} both`;
     });
-    // Scope class selectors to this exact SVG instance
+    // Scope every (possibly comma-separated) class selector to this exact SVG instance
     scoped = scoped.replace(/(^|\n)(\s*)(\.[a-zA-Z0-9_-][^{]*)\{/g, (m, nl, sp, sel) => {
-      const trimmed = sel.trim();
-      if (trimmed.startsWith('.hexhaven-emote-svg')) {
-        return `${nl}${sp}${trimmed.replace('.hexhaven-emote-svg', `.${scopeClass}`)} {`;
-      }
-      return `${nl}${sp}.${scopeClass} ${trimmed} {`;
+      const scopedParts = sel
+        .split(',')
+        .map((part) => {
+          const trimmed = part.trim();
+          if (!trimmed) return '';
+          if (trimmed.startsWith('.hexhaven-emote-svg')) {
+            return trimmed.replace(/\.hexhaven-emote-svg/g, `.${scopeClass}`);
+          }
+          return `.${scopeClass} ${trimmed}`;
+        })
+        .filter(Boolean);
+      return `${nl}${sp}${scopedParts.join(', ')} {`;
     });
     return `<style>${scoped}</style>`;
   });
