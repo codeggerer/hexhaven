@@ -688,6 +688,88 @@ export function playVictorySound(isSelfWin = true) {
   _playBell(ctx, 1046.5, now + 0.32, 0.68, 0.075, 0.32);
 }
 
+// 11. Emote SFX (20 Mixkit Free-License / No-Copyright Samples, loudness-normalized)
+const emoteBufferCache = new Map();
+const emotePendingFetches = new Map();
+let activeEmoteSrc = null;
+let activeEmoteGain = null;
+
+function _loadEmoteBuffer(ctx, emoteId) {
+  if (emoteBufferCache.has(emoteId)) {
+    return Promise.resolve(emoteBufferCache.get(emoteId));
+  }
+  if (emotePendingFetches.has(emoteId)) {
+    return emotePendingFetches.get(emoteId);
+  }
+  const p = fetchDecode(ctx, `./assets/sounds/emotes/${emoteId}.mp3?v=21`)
+    .then((decoded) => {
+      emoteBufferCache.set(emoteId, decoded);
+      emotePendingFetches.delete(emoteId);
+      return decoded;
+    })
+    .catch(() => {
+      emotePendingFetches.delete(emoteId);
+      return null;
+    });
+  emotePendingFetches.set(emoteId, p);
+  return p;
+}
+
+export function preloadEmoteSounds(emoteIds = []) {
+  if (typeof window === 'undefined') return;
+  const ctx = getCtx();
+  if (!ctx) return;
+  for (const id of emoteIds) {
+    if (id) _loadEmoteBuffer(ctx, id);
+  }
+}
+
+export function playEmoteSound(emoteId) {
+  if (!emoteId) return;
+  const ctx = getPlayCtx();
+  if (!ctx) return;
+
+  const startBuf = (buf) => {
+    if (!buf || !soundEnabled) return;
+    const now = ctx.currentTime;
+    // Fade out any still-playing emote sound quickly so rapid previews stay clean
+    if (activeEmoteSrc && activeEmoteGain) {
+      try {
+        activeEmoteGain.gain.cancelScheduledValues(now);
+        activeEmoteGain.gain.setValueAtTime(Math.max(0.0001, activeEmoteGain.gain.value), now);
+        activeEmoteGain.gain.linearRampToValueAtTime(0.0001, now + 0.03);
+        activeEmoteSrc.stop(now + 0.035);
+      } catch {
+        // Already stopped
+      }
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.42, now);
+    src.connect(g);
+    _routeNode(ctx, g, 0.12);
+    activeEmoteSrc = src;
+    activeEmoteGain = g;
+    src.onended = () => {
+      if (activeEmoteSrc === src) {
+        activeEmoteSrc = null;
+        activeEmoteGain = null;
+      }
+    };
+    src.start(now);
+  };
+
+  const cached = emoteBufferCache.get(emoteId);
+  if (cached) {
+    startBuf(cached);
+    return;
+  }
+  _loadEmoteBuffer(ctx, emoteId).then((decoded) => {
+    if (decoded) startBuf(decoded);
+  });
+}
+
 // --- Background Music Player (Shuffled On-Demand Streaming) -----------------
 
 const MUSIC_TRACK_COUNT = 28;

@@ -13,6 +13,8 @@ import {
   playTurnSound,
   playUndoSound,
   playVictorySound,
+  playEmoteSound,
+  preloadEmoteSounds,
   setSoundEnabled,
   isSoundEnabled,
   initBackgroundMusic,
@@ -11235,6 +11237,7 @@ export class GameController {
       img.draggable = false;
       btn.appendChild(img);
       btn.addEventListener('click', async () => {
+        playEmoteSound(item.id);
         const node = await createEmotePopupNode(item.id);
         if (!node) return;
         btn.innerHTML = '';
@@ -11528,6 +11531,7 @@ export class GameController {
     if (this.userPrefs?.emotesEnabled === false) return;
     if (!this.isGameActive || !this.state || this._isImportantGameModalOpen()) return;
     this._ensureEmotePickerBuilt();
+    preloadEmoteSounds(EMOTE_CATALOG.map((e) => e.id));
     document.getElementById('modal-emotes')?.classList.remove('hidden');
     document.getElementById('btn-open-emotes')?.classList.add('is-open');
   }
@@ -11559,32 +11563,37 @@ export class GameController {
     if (now < this._emoteCooldownUntil) return;
 
     this._emoteSentCount += 1;
-    // Always enforce a 5s cooldown between emotes from the start
-    const cooldownMs = 5000;
+    // TEMP: 5s cooldown disabled for sound testing (restore to 5000 after testing)
+    const cooldownMs = 0;
     this._emoteCooldownUntil = now + cooldownMs;
 
     const btn = document.getElementById('btn-open-emotes');
     const lbl = btn?.querySelector('.undo-dock-label');
-    btn?.classList.add('is-cooldown');
     if (this._emoteCooldownInterval) {
       clearInterval(this._emoteCooldownInterval);
       this._emoteCooldownInterval = null;
     }
-    const syncCooldownLabel = () => {
-      const remMs = this._emoteCooldownUntil - performance.now();
-      if (remMs <= 0) {
-        clearInterval(this._emoteCooldownInterval);
-        this._emoteCooldownInterval = null;
-        btn?.classList.remove('is-cooldown');
-        if (lbl) lbl.textContent = 'Emotes';
-        return;
-      }
-      if (lbl && cooldownMs >= 5000) {
-        lbl.textContent = `Emotes (${Math.ceil(remMs / 1000)}s)`;
-      }
-    };
-    syncCooldownLabel();
-    this._emoteCooldownInterval = setInterval(syncCooldownLabel, 200);
+    if (cooldownMs > 0) {
+      btn?.classList.add('is-cooldown');
+      const syncCooldownLabel = () => {
+        const remMs = this._emoteCooldownUntil - performance.now();
+        if (remMs <= 0) {
+          clearInterval(this._emoteCooldownInterval);
+          this._emoteCooldownInterval = null;
+          btn?.classList.remove('is-cooldown');
+          if (lbl) lbl.textContent = 'Emotes';
+          return;
+        }
+        if (lbl && cooldownMs >= 5000) {
+          lbl.textContent = `Emotes (${Math.ceil(remMs / 1000)}s)`;
+        }
+      };
+      syncCooldownLabel();
+      this._emoteCooldownInterval = setInterval(syncCooldownLabel, 200);
+    } else {
+      btn?.classList.remove('is-cooldown');
+      if (lbl) lbl.textContent = 'Emotes';
+    }
 
     const pid =
       (this.isOnline || this.isSandboxScenarioPreview ? this.localPlayerId : null) ||
@@ -11623,6 +11632,8 @@ export class GameController {
 
     const node = await createEmotePopupNode(emoteId);
     if (!node) return;
+
+    playEmoteSound(emoteId);
 
     const anchor = document.createElement('div');
     anchor.className = `emote-pop-anchor ${oppBadge ? 'is-below-opp' : 'is-above-self'}`;

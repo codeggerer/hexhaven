@@ -4,13 +4,13 @@
     .emote-pop { transform-origin: 200px 210px; animation: cr-pop-in calc(0.62s / var(--speed)) cubic-bezier(0.22, 1.35, 0.36, 1) both; }
     .emote-float { transform-origin: 200px 210px; animation: cr-idle-float calc(2.4s / var(--speed)) ease-in-out infinite; }
     .sunburst-spin { transform-origin: 200px 205px; animation: cr-sunburst calc(15s / var(--speed)) linear infinite; }
-    .laugh-body { transform-origin: 200px 330px; animation: cr-laugh-shoulders calc(1.55s / var(--speed)) ease-in-out infinite; }
-    .laugh-head { transform-origin: 200px 260px; animation: cr-laugh-bob calc(1.55s / var(--speed)) ease-in-out infinite; }
-    .laugh-brows { transform-origin: 200px 150px; animation: cr-laugh-brows calc(1.55s / var(--speed)) ease-in-out infinite; }
-    .laugh-mouth { transform-origin: 200px 232px; animation: cr-laugh-mouth calc(1.55s / var(--speed)) ease-in-out infinite; }
-    .joy-tear { transform-origin: 250px 192px; animation: cr-joy-tear calc(1.55s / var(--speed)) ease-out infinite; }
-    .laugh-lines-l { transform-origin: 94px 220px; animation: cr-laugh-lines-l calc(1.55s / var(--speed)) ease-out infinite; }
-    .laugh-lines-r { transform-origin: 310px 146px; animation: cr-laugh-lines-r calc(1.55s / var(--speed)) ease-out infinite; }
+    .laugh-body { transform-origin: 200px 330px; animation: cr-laugh-shoulders calc(2.45s / var(--speed)) ease-in-out infinite; }
+    .laugh-head { transform-origin: 200px 260px; animation: cr-laugh-bob calc(2.45s / var(--speed)) ease-in-out infinite; }
+    .laugh-brows { transform-origin: 200px 150px; animation: cr-laugh-brows calc(2.45s / var(--speed)) ease-in-out infinite; }
+    .laugh-mouth { transform-origin: 200px 232px; animation: cr-laugh-mouth calc(2.45s / var(--speed)) ease-in-out infinite; }
+    .joy-tear { transform-origin: 250px 192px; animation: cr-joy-tear calc(2.45s / var(--speed)) ease-out infinite; }
+    .laugh-lines-l { transform-origin: 94px 220px; animation: cr-laugh-lines-l calc(2.45s / var(--speed)) ease-out infinite; }
+    .laugh-lines-r { transform-origin: 310px 146px; animation: cr-laugh-lines-r calc(2.45s / var(--speed)) ease-out infinite; }
     .white-rim { opacity: 1; }
 
     @keyframes cr-pop-in {
@@ -28,73 +28,101 @@
       from { transform: rotate(0deg); }
       to   { transform: rotate(360deg); }
     }
-    /* Organic 4-beat "He-he-he-HAAA!" phrase with alternating tilts and natural pause */
+    /* Organic 8-beat "Ha-ha-ha-ha-ha-ha-ha-HAAA!" phrase (4 full left-right swings) */
     @keyframes cr-laugh-shoulders {
       0%, 100% { transform: translateY(0px) scaleY(1); }
-      10%      { transform: translateY(-2px) scaleY(1.015); }
-      20%      { transform: translateY(1px) scaleY(0.99); }
-      30%      { transform: translateY(-2.5px) scaleY(1.02); }
-      40%      { transform: translateY(1.5px) scaleY(0.985); }
-      52%      { transform: translateY(-3px) scaleY(1.025); }
-      62%      { transform: translateY(1px) scaleY(0.99); }
-      72%      { transform: translateY(-4.5px) scaleY(1.035); }
-      86%      { transform: translateY(1px) scaleY(0.995); }
+      6%       { transform: translateY(-2.5px) scaleY(1.018); }
+      12%      { transform: translateY(1px) scaleY(0.99); }
+      18%      { transform: translateY(-2.5px) scaleY(1.02); }
+      24%      { transform: translateY(1.5px) scaleY(0.985); }
+      30%      { transform: translateY(-3px) scaleY(1.025); }
+      36%      { transform: translateY(1px) scaleY(0.99); }
+      42%      { transform: translateY(-3.5px) scaleY(1.028); }
+      48%      { transform: translateY(1.5px) scaleY(0.988); }
+      54%      { transform: translateY(-3px) scaleY(1.025); }
+      60%      { transform: translateY(1px) scaleY(0.99); }
+      66%      { transform: translateY(-3.5px) scaleY(1.028); }
+      72%      { transform: translateY(1.5px) scaleY(0.988); }
+      78%      { transform: translateY(-3.5px) scaleY(1.03); }
+      83%      { transform: translateY(1px) scaleY(0.99); }
+      88%      { transform: translateY(-4.5px) scaleY(1.035); }
+      95%      { transform: translateY(1px) scaleY(0.995); }
     }
     @keyframes cr-laugh-bob {
       0%, 100% { transform: translate(0px, 2px) rotate(0deg); }
-      10%      { transform: translate(-2px, -6px) rotate(-3.5deg); }
-      20%      { transform: translate(1px, 1px) rotate(1deg); }
-      30%      { transform: translate(2.5px, -4.5px) rotate(3.2deg); }
-      40%      { transform: translate(-1px, 2px) rotate(-0.8deg); }
-      52%      { transform: translate(-3px, -8px) rotate(-4.5deg); }
-      62%      { transform: translate(0px, 1px) rotate(0.5deg); }
-      72%      { transform: translate(1px, -11px) rotate(2.2deg) scale(1.03); }
-      84%      { transform: translate(0px, 2px) rotate(-0.5deg) scale(0.99); }
+      6%       { transform: translate(-2.5px, -6px) rotate(-3.8deg); }
+      12%      { transform: translate(1px, 1px) rotate(1deg); }
+      18%      { transform: translate(2.5px, -5px) rotate(3.5deg); }
+      24%      { transform: translate(-1px, 2px) rotate(-0.8deg); }
+      30%      { transform: translate(-3px, -7.5px) rotate(-4.2deg); }
+      36%      { transform: translate(0.5px, 1px) rotate(0.8deg); }
+      42%      { transform: translate(3px, -7px) rotate(3.8deg); }
+      48%      { transform: translate(-1px, 2px) rotate(-0.8deg); }
+      54%      { transform: translate(-3px, -8px) rotate(-4.5deg); }
+      60%      { transform: translate(0.5px, 1px) rotate(0.8deg); }
+      66%      { transform: translate(2.5px, -6.5px) rotate(3.5deg); }
+      72%      { transform: translate(-1px, 2px) rotate(-0.8deg); }
+      78%      { transform: translate(-3px, -8.5px) rotate(-4.2deg); }
+      83%      { transform: translate(0px, 1px) rotate(0.5deg); }
+      88%      { transform: translate(1.5px, -11px) rotate(2.6deg) scale(1.03); }
+      95%      { transform: translate(0px, 2px) rotate(-0.5deg) scale(0.99); }
     }
     @keyframes cr-laugh-brows {
-      0%, 100% { transform: translateY(0px); }
-      10%, 30% { transform: translateY(-3px); }
-      20%, 40% { transform: translateY(0.5px); }
-      52%      { transform: translateY(-4.5px); }
-      72%      { transform: translateY(-6px); }
-      86%      { transform: translateY(0px); }
+      0%, 100%         { transform: translateY(0px); }
+      6%, 18%, 30%, 42%{ transform: translateY(-3.5px); }
+      12%, 24%, 36%, 48%{ transform: translateY(0.5px); }
+      54%, 66%, 78%    { transform: translateY(-4.5px); }
+      60%, 72%, 83%    { transform: translateY(0.5px); }
+      88%              { transform: translateY(-6px); }
+      95%              { transform: translateY(0px); }
     }
     @keyframes cr-laugh-mouth {
-      0%, 100% { transform: scale(0.94, 0.88); }
-      10%      { transform: scale(1.04, 1.08); }
-      20%      { transform: scale(0.96, 0.92); }
-      30%      { transform: scale(1.05, 1.1); }
-      40%      { transform: scale(0.95, 0.9); }
-      52%      { transform: scale(1.07, 1.14); }
-      62%      { transform: scale(0.97, 0.94); }
-      72%      { transform: scale(1.12, 1.22); }
-      86%      { transform: scale(0.94, 0.88); }
+      0%, 100%         { transform: scale(0.94, 0.88); }
+      6%, 18%          { transform: scale(1.05, 1.09); }
+      12%, 24%         { transform: scale(0.96, 0.92); }
+      30%, 42%         { transform: scale(1.06, 1.12); }
+      36%, 48%         { transform: scale(0.95, 0.91); }
+      54%, 66%, 78%    { transform: scale(1.08, 1.15); }
+      60%, 72%, 83%    { transform: scale(0.97, 0.93); }
+      88%              { transform: scale(1.12, 1.22); }
+      95%              { transform: scale(0.94, 0.88); }
     }
     @keyframes cr-joy-tear {
-      0%, 58%  { transform: translate(-4px, -2px) scale(0.4); opacity: 0; }
-      68%      { transform: translate(0px, 0px) scale(1.1); opacity: 1; }
-      88%      { transform: translate(14px, 16px) scale(0.95); opacity: 0.9; }
+      0%, 66%  { transform: translate(-4px, -2px) scale(0.4); opacity: 0; }
+      74%      { transform: translate(0px, 0px) scale(1.1); opacity: 1; }
+      90%      { transform: translate(14px, 16px) scale(0.95); opacity: 0.9; }
       100%     { transform: translate(20px, 26px) scale(0.5); opacity: 0; }
     }
-    /* Outward-only bursts on beats 1, 3 and big beat 4, then clean fade */
+    /* Outward-only bursts across the extended laugh beats, then clean fade */
     @keyframes cr-laugh-lines-l {
-      0%, 6%   { transform: translateX(10px) scale(0.7); opacity: 0; }
-      12%      { transform: translateX(0px) scale(1); opacity: 1; }
-      22%      { transform: translateX(-14px) scale(1.1); opacity: 0; }
-      48%      { transform: translateX(10px) scale(0.7); opacity: 0; }
-      54%      { transform: translateX(0px) scale(1.05); opacity: 1; }
-      65%      { transform: translateX(-16px) scale(1.14); opacity: 0; }
-      68%      { transform: translateX(10px) scale(0.75); opacity: 0; }
-      74%      { transform: translateX(-2px) scale(1.12); opacity: 1; }
-      88%, 100%{ transform: translateX(-18px) scale(1.2); opacity: 0; }
+      0%, 3%   { transform: translateX(10px) scale(0.7); opacity: 0; }
+      7%       { transform: translateX(0px) scale(1); opacity: 1; }
+      14%      { transform: translateX(-14px) scale(1.1); opacity: 0; }
+      27%      { transform: translateX(10px) scale(0.7); opacity: 0; }
+      31%      { transform: translateX(0px) scale(1.04); opacity: 1; }
+      38%      { transform: translateX(-15px) scale(1.12); opacity: 0; }
+      51%      { transform: translateX(10px) scale(0.7); opacity: 0; }
+      55%      { transform: translateX(0px) scale(1.06); opacity: 1; }
+      62%      { transform: translateX(-16px) scale(1.14); opacity: 0; }
+      75%      { transform: translateX(10px) scale(0.75); opacity: 0; }
+      80%      { transform: translateX(-2px) scale(1.1); opacity: 1; }
+      86%      { transform: translateX(10px) scale(0.75); opacity: 0; }
+      89%      { transform: translateX(-2px) scale(1.14); opacity: 1; }
+      97%, 100%{ transform: translateX(-18px) scale(1.2); opacity: 0; }
     }
     @keyframes cr-laugh-lines-r {
-      0%, 26%  { transform: translateX(-10px) scale(0.7); opacity: 0; }
-      32%      { transform: translateX(0px) scale(1); opacity: 1; }
-      44%      { transform: translateX(14px) scale(1.1); opacity: 0; }
-      68%      { transform: translateX(-10px) scale(0.75); opacity: 0; }
-      74%      { transform: translateX(2px) scale(1.12); opacity: 1; }
-      88%, 100%{ transform: translateX(18px) scale(1.2); opacity: 0; }
+      0%, 15%  { transform: translateX(-10px) scale(0.7); opacity: 0; }
+      19%      { transform: translateX(0px) scale(1); opacity: 1; }
+      26%      { transform: translateX(14px) scale(1.1); opacity: 0; }
+      39%      { transform: translateX(-10px) scale(0.7); opacity: 0; }
+      43%      { transform: translateX(0px) scale(1.04); opacity: 1; }
+      50%      { transform: translateX(15px) scale(1.12); opacity: 0; }
+      63%      { transform: translateX(-10px) scale(0.7); opacity: 0; }
+      67%      { transform: translateX(0px) scale(1.06); opacity: 1; }
+      74%      { transform: translateX(16px) scale(1.14); opacity: 0; }
+      85%      { transform: translateX(-10px) scale(0.75); opacity: 0; }
+      89%      { transform: translateX(2px) scale(1.14); opacity: 1; }
+      97%, 100%{ transform: translateX(18px) scale(1.2); opacity: 0; }
     }
   </style>
   <defs>
