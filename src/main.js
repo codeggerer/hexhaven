@@ -1316,7 +1316,12 @@ class InselbauerApp {
     document.getElementById('phase-banner')?.classList.add('hidden');
     document.getElementById('dice-panel')?.classList.toggle('hidden', !active);
     document.getElementById('hud-game-bottom')?.classList.toggle('hidden', !active);
-    document.getElementById('btn-fullscreen')?.classList.toggle('hidden', !active);
+    if (!active) {
+      document.getElementById('turn-feed-panel')?.classList.add('hidden');
+      if (!showSandbox) {
+        document.getElementById('btn-overview-mode')?.classList.add('hidden');
+      }
+    }
     if (this.cardStage) this.cardStage.setActive(active);
     this._applyBorderColorPreference();
 

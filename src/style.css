@@ -1524,7 +1524,9 @@ h3 {
 }
 
 body:has(#modal-setup:not(.hidden)) #btn-open-setup,
-body:has(#modal-setup:not(.hidden)) #btn-reset-cam {
+body:has(#modal-setup:not(.hidden)) #btn-reset-cam,
+body:has(#modal-setup:not(.hidden)) #btn-overview-mode,
+body:has(#modal-setup:not(.hidden)) #turn-feed-panel {
   display: none;
 }
 

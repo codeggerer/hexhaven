@@ -84,6 +84,7 @@ export function serializeGameStateForPlayer(state, viewerPid) {
     tokensRevealed: !!state.tokensRevealed,
     hideTokensInFounding: !!state.hideTokensInFounding,
     friendlyRobber: !!state.friendlyRobber,
+    allowKnightAfterSeven: !!state.allowKnightAfterSeven,
     hideBankCounts: !!state.hideBankCounts,
     allowRoadThroughSettlements: !!state.allowRoadThroughSettlements,
     noSplitLongestRoad: !!state.noSplitLongestRoad,

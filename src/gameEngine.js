@@ -226,6 +226,7 @@ export function createGameState({
   useSpecialBuildPhase = true,
   hideTokensInFounding = true,
   friendlyRobber = false,
+  allowKnightAfterSeven = false,
   hideBankCounts = false,
   allowRoadThroughSettlements = false,
   noSplitLongestRoad = false,
@@ -357,6 +358,7 @@ export function createGameState({
     specialBuildIndex: 0,
     useSpecialBuildPhase: !!useSpecialBuildPhase && playerOrder.length >= 5,
     friendlyRobber: !!friendlyRobber,
+    allowKnightAfterSeven: !!allowKnightAfterSeven,
     hideBankCounts: !!hideBankCounts,
     allowRoadThroughSettlements: !!allowRoadThroughSettlements,
     noSplitLongestRoad: !!noSplitLongestRoad,
@@ -1257,7 +1259,10 @@ export function getPlayableDevCards(state, playerId) {
   if (state.phase !== 'roll' && state.phase !== 'main') return [];
   if (getTurnOwnerId(state) !== playerId) return [];
   const player = state.players[playerId];
-  return player.devCards.filter((c) => c.type !== 'vp' && c.boughtTurn < state.turnNumber);
+  const blockKnightAfterSeven = !state.allowKnightAfterSeven && state.lastDice?.sum === 7;
+  return player.devCards.filter(
+    (c) => c.type !== 'vp' && c.boughtTurn < state.turnNumber && !(blockKnightAfterSeven && c.type === 'knight')
+  );
 }
 
 export function performPlayDevCard(state, playerId, cardId, params = {}) {
@@ -1274,6 +1279,9 @@ export function performPlayDevCard(state, playerId, cardId, params = {}) {
   if (card.type === 'vp') return { ok: false, reason: 'Siegpunkt-Karten werden automatisch gewertet.' };
   if (card.boughtTurn >= state.turnNumber) {
     return { ok: false, reason: 'Gerade gekaufte Karten erst ab dem nächsten Zug spielbar.' };
+  }
+  if (card.type === 'knight' && !state.allowKnightAfterSeven && state.lastDice?.sum === 7) {
+    return { ok: false, reason: 'Nach einer gewürfelten 7 kann im selben Zug kein Ritter gespielt werden.' };
   }
 
   state.playedDevThisTurn = true;

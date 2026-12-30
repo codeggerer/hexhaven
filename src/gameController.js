@@ -246,6 +246,7 @@ export class GameController {
       balancedTerrain: true,
       balancedNumbers: true,
       friendlyRobber: false,
+      allowKnightAfterSeven: false,
       hideBankCounts: false,
       allowRoadThroughSettlements: false,
       noSplitLongestRoad: false,
@@ -285,6 +286,7 @@ export class GameController {
     this.mpIsPublic = false;
     this.mpCapacity = 4;
     this.mpHumans = [];
+    this.mpBotColors = [];
     this.mpPeerToColor = new Map();
     this.mpColorToPeer = new Map();
     this.mpGuestInfo = null;
@@ -583,7 +585,9 @@ export class GameController {
       } else if (!playable) {
         if (this.state.playedDevThisTurn) reason = t('devReasonOncePerTurn');
         else if (card.boughtTurn >= this.state.turnNumber) reason = t('devReasonBoughtThisTurn');
-        else if (!canPhase || !isTurn) reason = t('devReasonTurnWindow');
+        else if (card.type === 'knight' && !this.state.allowKnightAfterSeven && this.state.lastDice?.sum === 7) {
+          reason = t('devReasonKnightAfterSeven');
+        } else if (!canPhase || !isTurn) reason = t('devReasonTurnWindow');
       }
       cs.showDevCardReveal(card, { playable, reason });
     };
@@ -1882,6 +1886,29 @@ export class GameController {
     document.getElementById('hud-self-vp')?.classList.add('hidden');
     document.getElementById('victory-intro-overlay')?.classList.add('hidden');
     this._hideAllModals();
+    this._resetBoardToLobbyBackdrop();
+    this.setupPlayTab = 'home';
+    this._syncQuitButtonUI();
+    this._renderSetupModal();
+    document.getElementById('modal-setup')?.classList.remove('hidden');
+    applyDOMTranslations();
+  }
+
+  _resetBoardToLobbyBackdrop() {
+    this._isGameOverBoardView = false;
+    this.turnFeedGroups = [];
+    this._turnFeedInitialScrollDone = false;
+    this._clearFeedHoverHighlight();
+    const feedPanel = document.getElementById('turn-feed-panel');
+    if (feedPanel) {
+      feedPanel.classList.add('hidden');
+      const list = document.getElementById('tf-feed-list');
+      if (list) list.innerHTML = '';
+    }
+    document.getElementById('phase-banner')?.classList.add('hidden');
+    document.getElementById('robber-alert-box')?.classList.add('is-hidden');
+    document.getElementById('hud-self-vp')?.classList.add('hidden');
+    document.getElementById('victory-intro-overlay')?.classList.add('hidden');
     this.app.isSandboxMode = false;
     this._clearAllBgTimeouts();
     this._syncBackgroundHostTicker();
@@ -1900,11 +1927,6 @@ export class GameController {
     }
     this.app.camMovedSinceReset = false;
     this.app.resetCamera(true, this.app.camViewMode);
-    this.setupPlayTab = 'home';
-    this._syncQuitButtonUI();
-    this._renderSetupModal();
-    document.getElementById('modal-setup')?.classList.remove('hidden');
-    applyDOMTranslations();
   }
 
   openSetupModal() {
@@ -1919,6 +1941,8 @@ export class GameController {
     document.getElementById('phase-banner')?.classList.add('hidden');
     document.getElementById('robber-alert-box')?.classList.add('is-hidden');
     document.getElementById('hud-self-vp')?.classList.add('hidden');
+    document.getElementById('turn-feed-panel')?.classList.add('hidden');
+    this._syncOverviewBtn();
     this._clearLiveTrade();
     this._renderSetupModal();
     document.getElementById('modal-setup').classList.remove('hidden');
@@ -1967,17 +1991,26 @@ export class GameController {
         peerId: h.peerId,
       });
     }
-    while (seats.length < cap) {
-      const nextColor = COLOR_ORDER.find((c) => !usedColors.has(c)) || 'lila';
+    const botCount = Math.max(0, cap - seats.length);
+    const resolvedBotColors = [];
+    for (let i = 0; i < botCount; i++) {
+      const preferred = this.mpBotColors?.[i];
+      const nextColor =
+        preferred && COLOR_ORDER.includes(preferred) && !usedColors.has(preferred)
+          ? preferred
+          : COLOR_ORDER.find((c) => !usedColors.has(c)) || 'lila';
       usedColors.add(nextColor);
+      resolvedBotColors.push(nextColor);
       seats.push({
         id: nextColor,
         name: tColor(nextColor),
         isBot: true,
         isHost: false,
         peerId: null,
+        botIndex: i,
       });
     }
+    this.mpBotColors = resolvedBotColors;
     return seats;
   }
 
@@ -2105,6 +2138,7 @@ export class GameController {
     });
     document.getElementById('chk-hide-tokens').checked = this.setupDraft.hideTokensInFounding;
     document.getElementById('chk-friendly-robber').checked = this.setupDraft.friendlyRobber;
+    document.getElementById('chk-knight-after-seven').checked = this.setupDraft.allowKnightAfterSeven;
     document.getElementById('chk-hide-bank').checked = this.setupDraft.hideBankCounts;
     document.getElementById('chk-road-through-settlements').checked = this.setupDraft.allowRoadThroughSettlements;
     document.getElementById('chk-no-split-longest-road').checked = this.setupDraft.noSplitLongestRoad;
@@ -2186,16 +2220,41 @@ export class GameController {
       colorBtn.style.setProperty('--wcag-ink', getContrastInk(dispHex));
       const sym = getPlayerSymbol(slot.id);
       if (sym) colorBtn.dataset.wcagSym = sym;
-      if (isGuestLobby || (inLobby && slot.isBot) || isRecoveryHost) {
+      if (isGuestLobby || isRecoveryHost) {
         colorBtn.disabled = true;
       } else {
         colorBtn.title = t('slotChangeColor', { color: cName });
         colorBtn.addEventListener('click', () => {
           if (inLobby) {
+            const usedAllColors = new Set(activeSlots.map((s) => s.id));
+            if (slot.isBot) {
+              const bIdx = typeof slot.botIndex === 'number' ? slot.botIndex : -1;
+              if (bIdx < 0) return;
+              const curIdx = COLOR_ORDER.indexOf(slot.id);
+              for (let step = 1; step <= COLOR_ORDER.length; step++) {
+                const cand = COLOR_ORDER[(curIdx + step) % COLOR_ORDER.length];
+                if (!usedAllColors.has(cand)) {
+                  this.mpBotColors[bIdx] = cand;
+                  this._renderSetupModal();
+                  this._mpBroadcastLobby();
+                  return;
+                }
+              }
+              return;
+            }
             const hObj = this.mpHumans.find((h) => h.peerId === slot.peerId);
             if (!hObj) return;
             const usedHumanColors = new Set(this.mpHumans.map((h) => h.colorId));
             const curIdx = COLOR_ORDER.indexOf(hObj.colorId);
+            for (let step = 1; step <= COLOR_ORDER.length; step++) {
+              const cand = COLOR_ORDER[(curIdx + step) % COLOR_ORDER.length];
+              if (!usedAllColors.has(cand)) {
+                hObj.colorId = cand;
+                this._renderSetupModal();
+                this._mpBroadcastLobby();
+                return;
+              }
+            }
             for (let step = 1; step <= COLOR_ORDER.length; step++) {
               const cand = COLOR_ORDER[(curIdx + step) % COLOR_ORDER.length];
               if (!usedHumanColors.has(cand)) {
@@ -2385,6 +2444,8 @@ export class GameController {
     document.getElementById('phase-banner')?.classList.add('hidden');
     document.getElementById('robber-alert-box')?.classList.add('is-hidden');
     document.getElementById('hud-self-vp')?.classList.add('hidden');
+    document.getElementById('turn-feed-panel')?.classList.add('hidden');
+    this._syncOverviewBtn();
     this._clearLiveTrade();
     this.closeSetupModal();
     this._hideAllModals();
@@ -2450,6 +2511,7 @@ export class GameController {
       useSpecialBuildPhase: this.setupDraft.useSpecialBuildPhase,
       hideTokensInFounding: this.setupDraft.hideTokensInFounding,
       friendlyRobber: this.setupDraft.friendlyRobber,
+      allowKnightAfterSeven: this.setupDraft.allowKnightAfterSeven,
       hideBankCounts: this.setupDraft.hideBankCounts,
       allowRoadThroughSettlements: this.setupDraft.allowRoadThroughSettlements,
       noSplitLongestRoad: this.setupDraft.noSplitLongestRoad,
@@ -2616,10 +2678,8 @@ export class GameController {
           this._mpLeaveRoom();
           this.isGameActive = false;
           this.state = null;
-          this.app.setGameModeActive(false);
           this._hideAllModals();
-          document.getElementById('phase-banner')?.classList.add('hidden');
-          document.getElementById('robber-alert-box')?.classList.add('is-hidden');
+          this._resetBoardToLobbyBackdrop();
           this.setupPlayTab = 'online';
           this.mpView = null;
           this.openSetupModal();
@@ -2692,6 +2752,7 @@ export class GameController {
         turnTimerSec: this.setupDraft.turnTimerSec,
         hideTokensInFounding: this.setupDraft.hideTokensInFounding,
         friendlyRobber: this.setupDraft.friendlyRobber,
+        allowKnightAfterSeven: this.setupDraft.allowKnightAfterSeven,
         hideBankCounts: this.setupDraft.hideBankCounts,
         allowRoadThroughSettlements: this.setupDraft.allowRoadThroughSettlements,
         noSplitLongestRoad: this.setupDraft.noSplitLongestRoad,
@@ -2724,6 +2785,7 @@ export class GameController {
       this.mpRecoverySeats = [];
       this.mpSeatClients = {};
       this.mpHumans = [{ peerId: n.selfId, clientId: this._getClientId(), name, colorId: 'rot', isHost: true }];
+      this.mpBotColors = [];
       this.mpView = 'lobby';
       this.mpGuestInfo = null;
       this._mpSetHubStatus('', false);
@@ -2828,6 +2890,7 @@ export class GameController {
     this.mpView = null;
     this.mpRoomCode = null;
     this.mpHumans = [];
+    this.mpBotColors = [];
     this.mpPeerToColor.clear();
     this.mpColorToPeer.clear();
     this.mpGuestInfo = null;
@@ -2917,7 +2980,6 @@ export class GameController {
     if (!this.isOnline || !this.isNetHost) return;
     this._cancelBot();
     this._stopTurnTimer();
-    this._clearFeedHoverHighlight();
     this._clearLiveTrade();
     this.app.cardStage?.closeInspect({ skipReturnAnim: true });
     this._hideAllModals();
@@ -2925,10 +2987,7 @@ export class GameController {
     this.state = null;
     this.localPlayerId = null;
     this.app.cardStage?.setLocalPlayerId(null);
-    this.app.setGameModeActive(false);
-    document.getElementById('phase-banner')?.classList.add('hidden');
-    document.getElementById('robber-alert-box')?.classList.add('is-hidden');
-    document.getElementById('hud-self-vp')?.classList.add('hidden');
+    this._resetBoardToLobbyBackdrop();
     this.mpView = 'lobby';
     this._renderSetupModal();
     document.getElementById('modal-setup')?.classList.remove('hidden');
@@ -3468,7 +3527,7 @@ export class GameController {
           this._resetEmoteSessionCounters();
         }
         const st = this._hostEmoteStats.get(actorPid) || { count: 0, lastAt: 0 };
-        const minGap = st.count >= 20 ? 5000 : 1200;
+        const minGap = 4800;
         if (now - st.lastAt < minGap) return;
         st.count += 1;
         st.lastAt = now;
@@ -3546,7 +3605,7 @@ export class GameController {
     if (msg.kind === 'lobby' || msg.kind === 'pick_midgame_seat') {
       this.mpPendingDisconnects = [];
       document.getElementById('modal-mp-disconnect')?.classList.add('hidden');
-      const wasActive = this.isGameActive;
+      const wasActive = this.isGameActive || this._isGameOverBoardView;
       if (wasActive) {
         this._cancelBot();
         this._stopTurnTimer();
@@ -3556,9 +3615,7 @@ export class GameController {
         this._hideAllModals();
         this.isGameActive = false;
         this.state = null;
-        this.app.setGameModeActive(false);
-        document.getElementById('phase-banner')?.classList.add('hidden');
-        document.getElementById('robber-alert-box')?.classList.add('is-hidden');
+        this._resetBoardToLobbyBackdrop();
       }
       this.isOnline = true;
       this.mpRoomCode = msg.roomCode || this.mpRoomCode;
@@ -3579,6 +3636,9 @@ export class GameController {
       }
       if (msg.fullTurnHistory !== undefined) {
         this.setupDraft.fullTurnHistory = Boolean(msg.fullTurnHistory);
+      }
+      if (msg.allowKnightAfterSeven !== undefined) {
+        this.setupDraft.allowKnightAfterSeven = Boolean(msg.allowKnightAfterSeven);
       }
       if (msg.botDifficulty) this.setupDraft.botDifficulty = msg.botDifficulty;
       this.mpGuestInfo = msg;
@@ -3933,11 +3993,8 @@ export class GameController {
         this._mpLeaveRoom();
         this.isGameActive = false;
         this.state = null;
-        this.app.setGameModeActive(false);
         this._hideAllModals();
-        document.getElementById('phase-banner')?.classList.add('hidden');
-        document.getElementById('robber-alert-box')?.classList.add('is-hidden');
-        document.getElementById('hud-self-vp')?.classList.add('hidden');
+        this._resetBoardToLobbyBackdrop();
         this.setupPlayTab = 'home';
         this.mpView = null;
         this.openSetupModal();
@@ -5071,10 +5128,10 @@ export class GameController {
         if (!this.liveTrade || this.liveTrade !== lt || lt.finished) return;
         const ok = evaluateBotTradeOffer(this.state, rid, lt.offer, lt.request, lt.proposerId);
         if (ok) {
-          this._maybeTriggerBotEmote(rid, ['deal-handshake'], 0.45, [300, 700]);
+          this._maybeTriggerBotEmote(rid, ['deal-handshake'], 0.18, [300, 700]);
           this._acceptLiveTrade(rid);
         } else {
-          this._maybeTriggerBotEmote(rid, ['nope', 'confused-sheep'], 0.45, [250, 700]);
+          this._maybeTriggerBotEmote(rid, ['nope', 'confused-sheep'], 0.18, [250, 700]);
           lt.responses[rid] = 'rejected';
           if (lt.recipients.every((id) => lt.responses[id] === 'rejected')) {
             this._finishLiveTrade(false, this._getTradeRejectedBanner(lt));
@@ -6460,7 +6517,7 @@ export class GameController {
 
     if (phase === 'determine_starter') {
       const botScore = getPlayerScore(this.state, pid, true);
-      this._maybeTriggerBotEmote(pid, ['nervous-sweat'], botScore >= 7 ? 0.16 : 0.08, [120, 320]);
+      this._maybeTriggerBotEmote(pid, ['nervous-sweat'], botScore >= 7 ? 0.07 : 0.03, [120, 320]);
       this._executePhysicsRoll(0.36);
       return;
     }
@@ -6522,7 +6579,7 @@ export class GameController {
         return;
       }
       const botScore = getPlayerScore(this.state, pid, true);
-      this._maybeTriggerBotEmote(pid, ['nervous-sweat'], botScore >= 7 ? 0.16 : 0.08, [120, 320]);
+      this._maybeTriggerBotEmote(pid, ['nervous-sweat'], botScore >= 7 ? 0.07 : 0.03, [120, 320]);
       this._executePhysicsRoll(0.36);
       return;
     }
@@ -7246,7 +7303,7 @@ export class GameController {
         i18n: { key: 'feedPlayedDev', devType: ev.devType },
       });
       if (ev.devType === 'knight') {
-        this._maybeTriggerBotEmote(ev.pid, ['knight-flex'], 0.18, [450, 900]);
+        this._maybeTriggerBotEmote(ev.pid, ['knight-flex'], 0.09, [450, 900]);
       }
     } else if (ev.kind === 'year_of_plenty') {
       const items = this._formatResMap(ev.gainedMap);
@@ -7261,7 +7318,7 @@ export class GameController {
       this._pushTurnFeed(ev.pid, t('feedMonoTaken', { res: tRes(ev.resKey).label, n: ev.totalTaken || 0 }), {
         i18n: { key: 'feedMonoTaken', resKey: ev.resKey, totalTaken: ev.totalTaken || 0 },
       });
-      this._maybeTriggerBotEmote(ev.pid, ['monopoly-magnet'], 0.8, [350, 750]);
+      this._maybeTriggerBotEmote(ev.pid, ['monopoly-magnet'], 0.45, [350, 750]);
     } else if (ev.kind === 'move_robber') {
       this._pushTurnFeed(ev.pid, t('feedRobberMoved'), {
         target: ev.hexId != null ? { kind: 'robber', id: ev.hexId, fromId: ev.fromHexId ?? null } : null,
@@ -10201,6 +10258,12 @@ export class GameController {
       if (this.mpView === 'lobby' && this.isNetHost) this._mpBroadcastLobby();
     });
 
+    document.getElementById('chk-knight-after-seven').addEventListener('change', (e) => {
+      if (this.mpView === 'lobby' && !this.isNetHost) return;
+      this.setupDraft.allowKnightAfterSeven = e.target.checked;
+      if (this.mpView === 'lobby' && this.isNetHost) this._mpBroadcastLobby();
+    });
+
     document.getElementById('chk-hide-bank').addEventListener('change', (e) => {
       if (this.mpView === 'lobby' && !this.isNetHost) return;
       this.setupDraft.hideBankCounts = e.target.checked;
@@ -11322,7 +11385,7 @@ export class GameController {
         ? unlocked[0]
         : unlocked[1 + Math.floor(Math.random() * (unlocked.length - 1))];
 
-    this._botEmoteCooldowns.set(botId, now + 10000 + Math.floor(Math.random() * 5000));
+    this._botEmoteCooldowns.set(botId, now + 18000 + Math.floor(Math.random() * 8000));
     this._recentEmoteLocks.set(chosenId, now + 6000);
 
     const [minDelay, maxDelay] = delayRange;
@@ -11346,12 +11409,12 @@ export class GameController {
 
     if (sum === 7) {
       // Roller bot celebrates the 7 bomb
-      this._maybeTriggerBotEmote(rollerId, ['seven-bomb', 'laughing-settler'], 0.42, [550, 1050]);
-      // Up to 2 bots that must discard react with pain
+      this._maybeTriggerBotEmote(rollerId, ['seven-bomb', 'laughing-settler'], 0.2, [550, 1050]);
+      // At most 1 bot that must discard reacts with pain
       let reacted = 0;
       for (const entry of this.state.discardQueue || []) {
-        if (reacted >= 2) break;
-        if (this._maybeTriggerBotEmote(entry.playerId, ['crying-sheep', 'angry-settler', 'facepalm'], 0.48, [700, 1300])) {
+        if (reacted >= 1) break;
+        if (this._maybeTriggerBotEmote(entry.playerId, ['crying-sheep', 'angry-settler', 'facepalm'], 0.22, [700, 1300])) {
           reacted += 1;
         }
       }
@@ -11367,12 +11430,12 @@ export class GameController {
       const got = payouts[pid] && totalCards(payouts[pid]) > 0;
       if (got) {
         this._botDryStreak.set(pid, 0);
-        if ((sum === 2 || sum === 12) && reactions < 2) {
-          if (this._maybeTriggerBotEmote(pid, ['twelve-miracle'], 0.5, [850, 1450])) {
+        if ((sum === 2 || sum === 12) && reactions < 1) {
+          if (this._maybeTriggerBotEmote(pid, ['twelve-miracle'], 0.28, [850, 1450])) {
             reactions += 1;
           }
         } else if ((p.hand?.schaf || 0) >= 4 && reactions < 1) {
-          if (this._maybeTriggerBotEmote(pid, ['sheep-avalanche'], 0.28, [950, 1550])) {
+          if (this._maybeTriggerBotEmote(pid, ['sheep-avalanche'], 0.14, [950, 1550])) {
             reactions += 1;
           }
         }
@@ -11380,7 +11443,7 @@ export class GameController {
         const dry = (this._botDryStreak.get(pid) || 0) + 1;
         this._botDryStreak.set(pid, dry);
         if (dry >= 5 && reactions < 1) {
-          if (this._maybeTriggerBotEmote(pid, ['desert-drought'], 0.35, [900, 1500])) {
+          if (this._maybeTriggerBotEmote(pid, ['desert-drought'], 0.18, [900, 1500])) {
             this._botDryStreak.set(pid, 0);
             reactions += 1;
           }
@@ -11392,14 +11455,14 @@ export class GameController {
   _onRobberStealBotEmotes(thiefId, victimId) {
     if (!this.state) return;
     if (this.isOnline && !this.isNetHost) return;
-    this._maybeTriggerBotEmote(thiefId, ['robber', 'laughing-settler'], 0.45, [400, 900]);
+    this._maybeTriggerBotEmote(thiefId, ['robber', 'laughing-settler'], 0.2, [400, 900]);
     const victim = this.state.players?.[victimId];
     if (victim?.isBot) {
       const vScore = getPlayerScore(this.state, victimId, true);
       const pool = vScore >= 8
         ? ['innocent-angel', 'angry-settler', 'side-eye']
         : ['angry-settler', 'side-eye', 'crying-sheep'];
-      this._maybeTriggerBotEmote(victimId, pool, vScore >= 8 ? 0.52 : 0.44, [650, 1250]);
+      this._maybeTriggerBotEmote(victimId, pool, vScore >= 8 ? 0.26 : 0.2, [650, 1250]);
     }
   }
 
@@ -11411,10 +11474,10 @@ export class GameController {
     const curRoad = this.state.longestRoadPlayerId || null;
     const curArmy = this.state.largestArmyPlayerId || null;
     if (curRoad && curRoad !== this._botLastAwardHolders.road) {
-      this._maybeTriggerBotEmote(curRoad, ['longest-road'], 0.75, [450, 900]);
+      this._maybeTriggerBotEmote(curRoad, ['longest-road'], 0.45, [450, 900]);
     }
     if (curArmy && curArmy !== this._botLastAwardHolders.army) {
-      this._maybeTriggerBotEmote(curArmy, ['knight-flex'], 0.7, [450, 900]);
+      this._maybeTriggerBotEmote(curArmy, ['knight-flex'], 0.42, [450, 900]);
     }
     this._botLastAwardHolders.road = curRoad;
     this._botLastAwardHolders.army = curArmy;
@@ -11441,7 +11504,7 @@ export class GameController {
       const bots = (this.state.playerOrder || []).filter((id) => this.state.players?.[id]?.isBot);
       if (bots.length === 0) return;
       const botId = bots[Math.floor(Math.random() * bots.length)];
-      this._maybeTriggerBotEmote(botId, ['snoring-sheep'], 0.4, [100, 400]);
+      this._maybeTriggerBotEmote(botId, ['snoring-sheep'], 0.22, [100, 400]);
     }, 25000);
   }
 
@@ -11450,14 +11513,14 @@ export class GameController {
     clearTimeout(this._humanIdleEmoteTimer);
     this._humanIdleEmoteTimer = null;
     if (winnerId && this.state.players?.[winnerId]?.isBot) {
-      this._maybeTriggerBotEmote(winnerId, ['gg-trophy', 'laughing-settler'], 0.85, [300, 700]);
+      this._maybeTriggerBotEmote(winnerId, ['gg-trophy', 'laughing-settler'], 0.65, [300, 700]);
     }
     const losingBots = (this.state.playerOrder || []).filter(
       (id) => id !== winnerId && this.state.players?.[id]?.isBot
     );
     if (losingBots.length > 0) {
       const pick = losingBots[Math.floor(Math.random() * losingBots.length)];
-      this._maybeTriggerBotEmote(pick, ['gg-trophy', 'facepalm', 'crying-sheep'], 0.55, [650, 1200]);
+      this._maybeTriggerBotEmote(pick, ['gg-trophy', 'facepalm', 'crying-sheep'], 0.3, [650, 1200]);
     }
   }
 
@@ -11496,8 +11559,8 @@ export class GameController {
     if (now < this._emoteCooldownUntil) return;
 
     this._emoteSentCount += 1;
-    // After >20 emotes in a match, enforce a 5s anti-spam cooldown between emotes
-    const cooldownMs = this._emoteSentCount > 20 ? 5000 : 1800;
+    // Always enforce a 5s cooldown between emotes from the start
+    const cooldownMs = 5000;
     this._emoteCooldownUntil = now + cooldownMs;
 
     const btn = document.getElementById('btn-open-emotes');

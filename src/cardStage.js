@@ -4425,11 +4425,26 @@ export class CardStage {
     );
     const zoomScale = THREE.MathUtils.clamp(stud4Px / 49, 0.4, 1.42);
 
-    const topRightBar = document.querySelector('.hud-top-right .utility-controls');
-    const topRightRect =
-      this.keepBadgesOnScreen && topRightBar && !topRightBar.classList.contains('hidden')
-        ? topRightBar.getBoundingClientRect()
-        : null;
+    const getVisibleRect = (el) => {
+      if (!el || el.classList.contains('hidden')) return null;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 ? r : null;
+    };
+    const topRightRect = this.keepBadgesOnScreen
+      ? getVisibleRect(document.querySelector('.hud-top-right .utility-controls'))
+      : null;
+    const turnFeedRect = this.keepBadgesOnScreen
+      ? getVisibleRect(document.getElementById('turn-feed-panel'))
+      : null;
+    const buildBottomEl = this.keepBadgesOnScreen ? document.getElementById('hud-game-bottom') : null;
+    const isBuildRight = Boolean(buildBottomEl?.classList.contains('bar-right'));
+    const buildRects =
+      this.keepBadgesOnScreen && buildBottomEl && !buildBottomEl.classList.contains('hidden')
+        ? [
+            getVisibleRect(buildBottomEl.querySelector('.hud-game-dock')),
+            getVisibleRect(document.getElementById('hud-self-vp')),
+          ].filter(Boolean)
+        : [];
 
     for (const [pid, badge] of this.stationBadges.entries()) {
       const st = this.opponentStations.get(pid);
@@ -4451,18 +4466,50 @@ export class CardStage {
       let sx = rawX;
       let sy = rawY;
       if (this.keepBadgesOnScreen) {
+        const pad = 8;
         sx = Math.max(halfW, Math.min(vw - halfW, rawX));
         sy = Math.max(46, Math.min(vh - 180, rawY));
         // Avoid top-left dice bowl
         if (sx - halfW < 205 && sy < 195) {
           sx = Math.max(sx, 205 + halfW);
         }
-        // Avoid top-right utility bar (Quit Game / Camera / Overview / Settings)
-        if (topRightRect && topRightRect.width > 0 && topRightRect.height > 0) {
-          if (sx + halfW > topRightRect.left - 8 && sy - badgeH < topRightRect.bottom + 8) {
-            sy = Math.max(sy, topRightRect.bottom + badgeH + 8);
+        // Avoid left-side turn log panel
+        if (
+          turnFeedRect &&
+          sx - halfW < turnFeedRect.right + pad &&
+          sx + halfW > turnFeedRect.left - pad &&
+          sy > turnFeedRect.top - pad &&
+          sy - badgeH < turnFeedRect.bottom + pad
+        ) {
+          sx = Math.max(sx, turnFeedRect.right + pad + halfW);
+        }
+        // Avoid top-right utility bar (Quit Game / Camera / Overview / Settings / Fullscreen)
+        if (
+          topRightRect &&
+          sx + halfW > topRightRect.left - pad &&
+          sx - halfW < topRightRect.right + pad &&
+          sy - badgeH < topRightRect.bottom + pad &&
+          sy > topRightRect.top - pad
+        ) {
+          sy = Math.max(sy, topRightRect.bottom + badgeH + pad);
+        }
+        // Avoid building dock & self VP pill (right-side vertical bar or bottom horizontal bar)
+        for (const br of buildRects) {
+          if (
+            sx + halfW > br.left - pad &&
+            sx - halfW < br.right + pad &&
+            sy > br.top - pad &&
+            sy - badgeH < br.bottom + pad
+          ) {
+            if (isBuildRight) {
+              sx = Math.min(sx, br.left - pad - halfW);
+            } else {
+              sy = Math.min(sy, br.top - pad);
+            }
           }
         }
+        sx = Math.max(halfW, Math.min(vw - halfW, sx));
+        sy = Math.max(badgeH + pad, Math.min(vh - pad, sy));
         badge.el.style.opacity = '1';
         badge.el.style.pointerEvents = '';
       } else {
