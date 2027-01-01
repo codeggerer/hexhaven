@@ -1613,8 +1613,8 @@ export function decideBotNextAction(state, playerId) {
     candidates.push({ action: { type: 'buyDevCard' }, score });
   }
 
-  // G. Bank-/Hafenhandel (nur Hauptphase)
-  if (!isSpecial) {
+  // G. Bank-/Hafenhandel (nur Hauptphase, und nur wenn Handeln noch erlaubt ist)
+  if (!isSpecial && !(state.strictTradeBeforeBuild && state.hasBuiltThisTurn)) {
     const bankAct = chooseBestBankTradeAction(state, playerId, ctx, profile);
     if (bankAct) {
       candidates.push({

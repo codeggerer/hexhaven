@@ -153,6 +153,16 @@ function scoreTokenAssignment(nonDesertIds, tokensByHexId, pairs, triangles, res
   return score;
 }
 
+function countAdjacentExtreme68(map, pairs) {
+  let conflicts = 0;
+  for (const [idA, idB] of pairs) {
+    const a = map.get(idA);
+    const b = map.get(idB);
+    if ((a === 6 || a === 8) && (b === 6 || b === 8)) conflicts += 1;
+  }
+  return conflicts;
+}
+
 function generateBalancedTokens(deckTokens, nonDesertIds, pairs, triangles, resourcesByHexId) {
   const buildMap = (arr) => {
     const map = new Map();
@@ -163,16 +173,18 @@ function generateBalancedTokens(deckTokens, nonDesertIds, pairs, triangles, reso
   };
 
   let bestArr = shuffleArray(deckTokens);
-  let bestScore = scoreTokenAssignment(nonDesertIds, buildMap(bestArr), pairs, triangles, resourcesByHexId);
-  if (bestScore === 0) return buildMap(bestArr);
+  let bestMap = buildMap(bestArr);
+  let bestExtreme68 = countAdjacentExtreme68(bestMap, pairs);
+  let bestScore = scoreTokenAssignment(nonDesertIds, bestMap, pairs, triangles, resourcesByHexId);
+  if (bestExtreme68 === 0 && bestScore === 0) return bestMap;
 
-  // Swap-Repair über bis zu 6 Neustarts -> löst 6/8, 2/12, Zahl-Dopplungen & Pip-Spitzen zuverlässig in wenigen ms
-  for (let restart = 0; restart < 6; restart++) {
+  // Swap-Repair über bis zu 16 Neustarts -> garantiert 0 benachbarte 6/8-Paare & ausgewogene Pip-Cluster
+  for (let restart = 0; restart < 16; restart++) {
     const cur = shuffleArray(deckTokens);
     const map = buildMap(cur);
     let curScore = scoreTokenAssignment(nonDesertIds, map, pairs, triangles, resourcesByHexId);
 
-    for (let step = 0; step < 120 && curScore > 30; step++) {
+    for (let step = 0; step < 140 && (curScore > 30 || countAdjacentExtreme68(map, pairs) > 0); step++) {
       // Bevorzuge Felder mit Konflikten für gezielten Swap
       const hot = [];
       for (let i = 0; i < nonDesertIds.length; i++) {
@@ -222,14 +234,65 @@ function generateBalancedTokens(deckTokens, nonDesertIds, pairs, triangles, reso
       }
     }
 
-    if (curScore < bestScore) {
+    const curExtreme68 = countAdjacentExtreme68(map, pairs);
+    const isBetter =
+      curExtreme68 < bestExtreme68 ||
+      (curExtreme68 === bestExtreme68 && curScore < bestScore);
+    if (isBetter) {
+      bestExtreme68 = curExtreme68;
       bestScore = curScore;
       bestArr = [...cur];
     }
-    if (bestScore <= 30) break;
+    if (bestExtreme68 === 0 && bestScore <= 30) break;
   }
 
-  return buildMap(bestArr);
+  // Harte Nachreparatur: Falls jemals noch ein 6/8-Paar benachbart wäre, gezielt auflösen
+  const finalMap = buildMap(bestArr);
+  if (countAdjacentExtreme68(finalMap, pairs) > 0) {
+    for (let pass = 0; pass < 40 && countAdjacentExtreme68(finalMap, pairs) > 0; pass++) {
+      let repaired = false;
+      for (const [idA, idB] of pairs) {
+        const a = finalMap.get(idA);
+        const b = finalMap.get(idB);
+        if (!((a === 6 || a === 8) && (b === 6 || b === 8))) continue;
+        const u = nonDesertIds.indexOf(idA);
+        if (u < 0) continue;
+        let bestV = -1;
+        let bestConflicts = countAdjacentExtreme68(finalMap, pairs);
+        let bestSc = Infinity;
+        for (let v = 0; v < bestArr.length; v++) {
+          if (v === u || bestArr[v] === 6 || bestArr[v] === 8) continue;
+          const vId = nonDesertIds[v];
+          [bestArr[u], bestArr[v]] = [bestArr[v], bestArr[u]];
+          finalMap.set(idA, bestArr[u]);
+          finalMap.set(vId, bestArr[v]);
+          const c = countAdjacentExtreme68(finalMap, pairs);
+          if (c < bestConflicts || (c === bestConflicts && bestV >= 0)) {
+            const sc = scoreTokenAssignment(nonDesertIds, finalMap, pairs, triangles, resourcesByHexId);
+            if (c < bestConflicts || sc < bestSc) {
+              bestConflicts = c;
+              bestSc = sc;
+              bestV = v;
+            }
+          }
+          [bestArr[u], bestArr[v]] = [bestArr[v], bestArr[u]];
+          finalMap.set(idA, bestArr[u]);
+          finalMap.set(vId, bestArr[v]);
+        }
+        if (bestV >= 0) {
+          const vId = nonDesertIds[bestV];
+          [bestArr[u], bestArr[bestV]] = [bestArr[bestV], bestArr[u]];
+          finalMap.set(idA, bestArr[u]);
+          finalMap.set(vId, bestArr[bestV]);
+          repaired = true;
+          break;
+        }
+      }
+      if (!repaired) break;
+    }
+  }
+
+  return finalMap;
 }
 
 function countSameResourceConflicts(hexSlots, adj, resByIndex) {
@@ -311,16 +374,19 @@ export function generateShuffledBoard(
     : shuffleArray(deck.resources);
 
   const nonDesertIds = [];
+  const desertIds = [];
   const resourcesByHexId = new Map();
-  let desertHexId = null;
   hexSlots.forEach((slot, idx) => {
     resourcesByHexId.set(slot.id, resources[idx]);
     if (resources[idx] === 'wueste') {
-      if (desertHexId === null) desertHexId = slot.id;
+      desertIds.push(slot.id);
     } else {
       nonDesertIds.push(slot.id);
     }
   });
+  const desertHexId = desertIds.length > 0
+    ? desertIds[Math.floor(Math.random() * desertIds.length)]
+    : null;
 
   let bestTokens;
   if (avoidAdjacentExtremeTokens) {

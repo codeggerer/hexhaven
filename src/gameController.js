@@ -244,8 +244,8 @@ export class GameController {
       winVp: 10,
       discardLimit: 7,
       turnTimerSec: 0,
-      useSpecialBuildPhase: false,
-      hideTokensInFounding: true,
+      useSpecialBuildPhase: true,
+      hideTokensInFounding: false,
       balancedTerrain: true,
       balancedNumbers: true,
       friendlyRobber: false,
@@ -253,6 +253,10 @@ export class GameController {
       hideBankCounts: false,
       allowRoadThroughSettlements: false,
       noSplitLongestRoad: false,
+      removePlayedProgressCards: true,
+      bankShortageSinglePlayerPayout: true,
+      strictTradeBeforeBuild: false,
+      allowSmallGroupOnBigBoard: false,
       fullTurnHistory: false,
       botDifficulty: savedDiff,
       slots: [
@@ -262,6 +266,13 @@ export class GameController {
         { id: 'orange', name: tColor('orange'), isBot: true },
       ],
     };
+
+    // Host Rule Profiles (persisted in localStorage; excludes modeKey & botDifficulty)
+    this.ruleProfiles = this._loadRuleProfiles();
+    this._profilesEditMode = false;
+    this._profilesSaveOpen = false;
+    this._advRulesExpanded = false;
+    this._applyDefaultRuleProfileToDraft();
 
     // Modal & Live Trade state
     this.discardDraft = emptyHand();
@@ -273,6 +284,7 @@ export class GameController {
     this.playerTradeOffer = emptyHand();
     this.playerTradeRequest = emptyHand();
     this.liveTrade = null;
+    this.counterTradeActorId = null;
 
     this.devPickMode = null;
     this.devPickChosen = [];
@@ -1963,7 +1975,7 @@ export class GameController {
   }
 
   _mpClampCapacity(modeKey, curCap) {
-    const minC = modeKey === '5-6' ? 5 : 3;
+    const minC = modeKey === '5-6' && !this.setupDraft.allowSmallGroupOnBigBoard ? 5 : 3;
     const maxC = modeKey === '5-6' ? 6 : 4;
     return Math.max(minC, Math.min(maxC, curCap || minC));
   }
@@ -2034,7 +2046,8 @@ export class GameController {
       });
     };
     if (this.setupDraft.modeKey === '5-6') {
-      while (this.setupDraft.slots.length < 5) pushSlot();
+      const minSlots = this.setupDraft.allowSmallGroupOnBigBoard ? 3 : 5;
+      while (this.setupDraft.slots.length < minSlots) pushSlot();
       while (this.setupDraft.slots.length > 6) this.setupDraft.slots.pop();
     } else {
       while (this.setupDraft.slots.length < 3) pushSlot();
@@ -2151,9 +2164,17 @@ export class GameController {
     document.getElementById('chk-hide-bank').checked = this.setupDraft.hideBankCounts;
     document.getElementById('chk-road-through-settlements').checked = this.setupDraft.allowRoadThroughSettlements;
     document.getElementById('chk-no-split-longest-road').checked = this.setupDraft.noSplitLongestRoad;
+    const remProgChk = document.getElementById('chk-remove-played-progress');
+    if (remProgChk) remProgChk.checked = Boolean(this.setupDraft.removePlayedProgressCards);
+    const bankSingleChk = document.getElementById('chk-bank-shortage-single');
+    if (bankSingleChk) bankSingleChk.checked = Boolean(this.setupDraft.bankShortageSinglePlayerPayout);
+    const strictTradeChk = document.getElementById('chk-strict-trade-before-build');
+    if (strictTradeChk) strictTradeChk.checked = Boolean(this.setupDraft.strictTradeBeforeBuild);
+    const smallBigChk = document.getElementById('chk-small-group-big-board');
+    if (smallBigChk) smallBigChk.checked = Boolean(this.setupDraft.allowSmallGroupOnBigBoard);
     document.getElementById('chk-full-turn-history').checked = this.setupDraft.fullTurnHistory;
     const activeSlots = inLobby ? this._mpGetLobbySeats() : this.setupDraft.slots;
-    const is34 = this.setupDraft.modeKey !== '5-6' && activeSlots.length < 5;
+    const is34 = activeSlots.length < 5;
     const sbpChk = document.getElementById('chk-sbp');
     if (sbpChk) {
       sbpChk.disabled = is34;
@@ -2187,6 +2208,9 @@ export class GameController {
       const cntEl = document.getElementById('setup-player-count');
       if (cntEl) cntEl.textContent = String(activeSlots.length);
     }
+
+    this._syncAdvRulesUI();
+    this._renderRuleProfilesBar();
 
     const countBtns = document.getElementById('setup-count-btns');
     countBtns?.classList.toggle('hidden', isGuestLobby || isRecoveryHost);
@@ -2524,6 +2548,9 @@ export class GameController {
       hideBankCounts: this.setupDraft.hideBankCounts,
       allowRoadThroughSettlements: this.setupDraft.allowRoadThroughSettlements,
       noSplitLongestRoad: this.setupDraft.noSplitLongestRoad,
+      removePlayedProgressCards: this.setupDraft.removePlayedProgressCards,
+      bankShortageSinglePlayerPayout: this.setupDraft.bankShortageSinglePlayerPayout,
+      strictTradeBeforeBuild: this.setupDraft.strictTradeBeforeBuild,
       fullTurnHistory: this.setupDraft.fullTurnHistory,
       discardLimit: this.setupDraft.discardLimit,
       turnTimerSec: this.setupDraft.turnTimerSec,
@@ -2765,6 +2792,10 @@ export class GameController {
         hideBankCounts: this.setupDraft.hideBankCounts,
         allowRoadThroughSettlements: this.setupDraft.allowRoadThroughSettlements,
         noSplitLongestRoad: this.setupDraft.noSplitLongestRoad,
+        removePlayedProgressCards: this.setupDraft.removePlayedProgressCards,
+        bankShortageSinglePlayerPayout: this.setupDraft.bankShortageSinglePlayerPayout,
+        strictTradeBeforeBuild: this.setupDraft.strictTradeBeforeBuild,
+        allowSmallGroupOnBigBoard: this.setupDraft.allowSmallGroupOnBigBoard,
         fullTurnHistory: this.setupDraft.fullTurnHistory,
         useSpecialBuildPhase: this.setupDraft.useSpecialBuildPhase,
         botDifficulty: this.setupDraft.botDifficulty,
@@ -3058,6 +3089,7 @@ export class GameController {
       succeeded: Boolean(lt.succeeded),
       acceptedBy: lt.acceptedBy || null,
       resultText: lt.resultText || '',
+      isCounterOffer: Boolean(lt.isCounterOffer),
     };
   }
 
@@ -3072,6 +3104,7 @@ export class GameController {
     this.liveTrade = {
       tradeId: snap.tradeId,
       proposerId: snap.proposerId,
+      isCounterOffer: Boolean(snap.isCounterOffer),
       offer: { ...snap.offer },
       request: { ...snap.request },
       recipients: [...snap.recipients],
@@ -3514,6 +3547,17 @@ export class GameController {
       return;
     }
 
+    if (msg.act === 'trade_counter') {
+      if (this.state.phase !== 'main') return;
+      const turnOwnerId = getTurnOwnerId(this.state);
+      if (!turnOwnerId || actorPid === turnOwnerId) return;
+      this._clearLiveTrade();
+      this._startLivePlayerTradeAuthoritative(actorPid, msg.offer, msg.request, turnOwnerId, {
+        isCounterOffer: true,
+      });
+      return;
+    }
+
     if (msg.act === 'undo_respond') {
       const pu = this.pendingUndo;
       if (!pu || pu.finished || pu.undoId !== msg.undoId || !pu.voters.includes(actorPid)) return;
@@ -3642,6 +3686,24 @@ export class GameController {
       }
       if (msg.noSplitLongestRoad !== undefined) {
         this.setupDraft.noSplitLongestRoad = Boolean(msg.noSplitLongestRoad);
+      }
+      if (msg.removePlayedProgressCards !== undefined) {
+        this.setupDraft.removePlayedProgressCards = Boolean(msg.removePlayedProgressCards);
+      }
+      if (msg.bankShortageSinglePlayerPayout !== undefined) {
+        this.setupDraft.bankShortageSinglePlayerPayout = Boolean(msg.bankShortageSinglePlayerPayout);
+      }
+      if (msg.strictTradeBeforeBuild !== undefined) {
+        this.setupDraft.strictTradeBeforeBuild = Boolean(msg.strictTradeBeforeBuild);
+      }
+      if (msg.allowSmallGroupOnBigBoard !== undefined) {
+        this.setupDraft.allowSmallGroupOnBigBoard = Boolean(msg.allowSmallGroupOnBigBoard);
+      }
+      if (msg.useSpecialBuildPhase !== undefined) {
+        this.setupDraft.useSpecialBuildPhase = Boolean(msg.useSpecialBuildPhase);
+      }
+      if (msg.hideTokensInFounding !== undefined) {
+        this.setupDraft.hideTokensInFounding = Boolean(msg.hideTokensInFounding);
       }
       if (msg.fullTurnHistory !== undefined) {
         this.setupDraft.fullTurnHistory = Boolean(msg.fullTurnHistory);
@@ -4486,8 +4548,11 @@ export class GameController {
     if (sizeToggleBtn) {
       const showSizeToggle = Boolean(this.isGameActive && (!expanded || !isSelfDiceTurn));
       sizeToggleBtn.classList.toggle('hidden', !showSizeToggle);
-      sizeToggleBtn.textContent = !expanded && compactOthers ? '+' : '−';
-      const tipKey = !expanded && compactOthers ? 'diceSizeExpandTitle' : 'diceSizeCollapseTitle';
+      const isExpandIcon = !expanded && compactOthers;
+      sizeToggleBtn.innerHTML = isExpandIcon
+        ? '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4"/></svg>'
+        : '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M6 2v4H2M10 2v4h4M6 14v-4H2M10 14v-4h4"/></svg>';
+      const tipKey = isExpandIcon ? 'diceSizeExpandTitle' : 'diceSizeCollapseTitle';
       sizeToggleBtn.title = t(tipKey);
       sizeToggleBtn.setAttribute('aria-label', t(tipKey));
     }
@@ -4803,6 +4868,7 @@ export class GameController {
 
   openTradeModal(opts = {}) {
     if (!this.state || this.state.phase !== 'main') return;
+    if (this.state.strictTradeBeforeBuild && this.state.hasBuiltThisTurn) return;
     const tradeEl = document.getElementById('modal-trade');
     if (tradeEl && !tradeEl.classList.contains('hidden') && !opts.recipientId && !opts.getRes && !opts.offerRes && !this.liveTrade) {
       this._closeTradeUI();
@@ -4893,10 +4959,32 @@ export class GameController {
     if (this.liveTrade.intervalId) clearInterval(this.liveTrade.intervalId);
     for (const t of this.liveTrade.botTimeouts) this._clearBgTimeout(t);
     this.liveTrade = null;
+    this.counterTradeActorId = null;
+  }
+
+  _openCounterTradeModal(responderId) {
+    if (!this.state || this.state.phase !== 'main') return;
+    const turnOwnerId = getTurnOwnerId(this.state);
+    if (!turnOwnerId || responderId === turnOwnerId) return;
+    this._clearLiveTrade();
+    this.counterTradeActorId = responderId;
+    this.tradeRecipientId = turnOwnerId;
+    this.playerTradeOffer = emptyHand();
+    this.playerTradeRequest = emptyHand();
+    this.app.cardStage?.syncState(this.state, responderId);
+    document.getElementById('trade-proposal-popup')?.classList.add('hidden');
+    document.getElementById('modal-trade')?.classList.remove('hidden');
+    this._renderTradeModal();
+    this._syncTradeComposeCenter();
   }
 
   _renderTradeModal() {
-    const pid = getTurnOwnerId(this.state);
+    const isCounter = Boolean(this.counterTradeActorId);
+    const turnOwnerId = getTurnOwnerId(this.state);
+    const pid = isCounter ? this.counterTradeActorId : turnOwnerId;
+    if (isCounter) {
+      this.tradeRecipientId = turnOwnerId;
+    }
     const player = this.state.players[pid];
     const rates = getPlayerTradeRates(this.state, pid);
     const thumbs = this.app.gameThumbnails?.cards || {};
@@ -4918,25 +5006,32 @@ export class GameController {
 
     const allBtn = document.createElement('button');
     allBtn.type = 'button';
-    allBtn.className = `player-chip${this.tradeRecipientId === 'ALL' ? ' active' : ''}`;
+    allBtn.className = `player-chip${!isCounter && this.tradeRecipientId === 'ALL' ? ' active' : ''}${isCounter ? ' is-locked-disabled' : ''}`;
+    allBtn.disabled = isCounter;
     allBtn.textContent = t('tradeAllPlayers');
-    allBtn.addEventListener('click', () => {
-      this.tradeRecipientId = 'ALL';
-      this._renderTradeModal();
-    });
+    if (!isCounter) {
+      allBtn.addEventListener('click', () => {
+        this.tradeRecipientId = 'ALL';
+        this._renderTradeModal();
+      });
+    }
     partnerBox.appendChild(allBtn);
 
     for (const oid of this.state.playerOrder) {
       if (oid === pid) continue;
       const opp = this.state.players[oid];
+      const lockedOut = isCounter && oid !== turnOwnerId;
       const chip = document.createElement('button');
       chip.type = 'button';
-      chip.className = `player-chip${this.tradeRecipientId === oid ? ' active' : ''}`;
+      chip.className = `player-chip${this.tradeRecipientId === oid ? ' active' : ''}${lockedOut ? ' is-locked-disabled' : ''}`;
+      chip.disabled = lockedOut;
       chip.innerHTML = `${this._wcagDotHtml(oid, opp.hex)}<span>${opp.name}</span>`;
-      chip.addEventListener('click', () => {
-        this.tradeRecipientId = oid;
-        this._renderTradeModal();
-      });
+      if (!lockedOut) {
+        chip.addEventListener('click', () => {
+          this.tradeRecipientId = oid;
+          this._renderTradeModal();
+        });
+      }
       partnerBox.appendChild(chip);
     }
 
@@ -4964,10 +5059,8 @@ export class GameController {
         ? `<img src="${src}" alt="${rLabel}" />`
         : `<span>${RESOURCE_META[r].icon}</span>`;
       cardBtn.addEventListener('click', () => {
-        if ((this.playerTradeRequest[r] || 0) < 8) {
-          this.playerTradeRequest[r] = (this.playerTradeRequest[r] || 0) + 1;
-          this._renderTradeModal();
-        }
+        this.playerTradeRequest[r] = (this.playerTradeRequest[r] || 0) + 1;
+        this._renderTradeModal();
       });
       cardStageBox.appendChild(cardBtn);
       wrap.appendChild(cardStageBox);
@@ -4999,14 +5092,12 @@ export class GameController {
       plusBtn.className = 'want-step-btn want-step-plus';
       plusBtn.innerHTML =
         '<svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="M6 2.5v7M2.5 6h7"/></svg>';
-      plusBtn.disabled = cnt >= 8;
+      plusBtn.disabled = false;
       plusBtn.title = t('tradeRequestAddTitle', { label: rLabel });
       plusBtn.setAttribute('aria-label', t('tradeRequestAddTitle', { label: rLabel }));
       plusBtn.addEventListener('click', () => {
-        if ((this.playerTradeRequest[r] || 0) < 8) {
-          this.playerTradeRequest[r] = (this.playerTradeRequest[r] || 0) + 1;
-          this._renderTradeModal();
-        }
+        this.playerTradeRequest[r] = (this.playerTradeRequest[r] || 0) + 1;
+        this._renderTradeModal();
       });
 
       stepper.appendChild(minusBtn);
@@ -5034,11 +5125,14 @@ export class GameController {
       displayRate = uniqueRates.length === 1 ? uniqueRates[0] : Math.min(...uniqueRates);
     }
     const bankBtn = document.getElementById('btn-exec-bank-trade');
-    bankBtn.disabled = !canBank;
-    bankBtn.textContent = t('tradeBankBtn', { rate: displayRate });
+    bankBtn.disabled = isCounter || !canBank;
+    bankBtn.textContent = displayRate === 4 ? t('tradeBankPlainBtn') : t('tradeBankBtn', { rate: displayRate });
 
     const askBtn = document.getElementById('btn-send-player-trade');
-    askBtn.disabled = !(offerSum > 0 && reqSum > 0);
+    const hasTradeOverlap = RESOURCES.some(
+      (r) => (this.playerTradeOffer[r] || 0) > 0 && (this.playerTradeRequest[r] || 0) > 0
+    );
+    askBtn.disabled = !(offerSum > 0 && reqSum > 0 && !hasTradeOverlap);
     if (this.tradeRecipientId !== 'ALL' && this.state.players[this.tradeRecipientId]) {
       askBtn.textContent = t('tradeAskBtnOne', { name: this.state.players[this.tradeRecipientId].name });
     } else {
@@ -5057,29 +5151,36 @@ export class GameController {
   }
 
   _startLivePlayerTrade() {
-    const proposerId = getTurnOwnerId(this.state);
+    const isCounter = Boolean(this.counterTradeActorId);
+    const turnOwnerId = getTurnOwnerId(this.state);
+    const proposerId = isCounter ? this.counterTradeActorId : turnOwnerId;
+    const recipientId = isCounter ? turnOwnerId : this.tradeRecipientId || 'ALL';
     const offer = { ...this.playerTradeOffer };
     const request = { ...this.playerTradeRequest };
+    this.counterTradeActorId = null;
     if (this.isOnline && !this.isNetHost) {
-      this.net.sendGuestAction({
-        t: 'act',
-        act: 'trade_start',
-        offer,
-        request,
-        recipientId: this.tradeRecipientId || 'ALL',
-      });
+      this.net.sendGuestAction(
+        isCounter
+          ? { t: 'act', act: 'trade_counter', offer, request }
+          : { t: 'act', act: 'trade_start', offer, request, recipientId }
+      );
       return;
     }
-    this._startLivePlayerTradeAuthoritative(proposerId, offer, request, this.tradeRecipientId || 'ALL');
+    this._startLivePlayerTradeAuthoritative(proposerId, offer, request, recipientId, {
+      isCounterOffer: isCounter,
+    });
   }
 
-  _startLivePlayerTradeAuthoritative(proposerId, offer, request, recipientId = 'ALL') {
+  _startLivePlayerTradeAuthoritative(proposerId, offer, request, recipientId = 'ALL', { isCounterOffer = false } = {}) {
+    if (RESOURCES.some((r) => (offer?.[r] || 0) > 0 && (request?.[r] || 0) > 0)) return;
     const proposer = this.state?.players?.[proposerId];
     const durationMs = proposer?.isBot ? 12000 : 15000;
-    const recipients =
-      recipientId === 'ALL'
-        ? this.state.playerOrder.filter((id) => id !== proposerId)
-        : [recipientId];
+    const turnOwnerId = getTurnOwnerId(this.state);
+    const recipients = isCounterOffer
+      ? [turnOwnerId]
+      : recipientId === 'ALL'
+      ? this.state.playerOrder.filter((id) => id !== proposerId)
+      : [recipientId];
 
     const responses = {};
     for (const rid of recipients) {
@@ -5089,6 +5190,7 @@ export class GameController {
     this.liveTrade = {
       tradeId: ++this._tradeSeq,
       proposerId,
+      isCounterOffer: Boolean(isCounterOffer),
       offer: { ...offer },
       request: { ...request },
       recipients,
@@ -5197,8 +5299,15 @@ export class GameController {
       this.net.sendGuestAction({ t: 'act', act: 'trade_respond', tradeId: lt.tradeId, accept: true });
       return;
     }
-    const undoPreSnap = this._captureUndoPreState(lt.proposerId);
-    const res = performPlayerTrade(this.state, lt.proposerId, responderId, lt.offer, lt.request);
+    const turnOwnerId = getTurnOwnerId(this.state);
+    const isCounter = Boolean(lt.isCounterOffer || lt.proposerId !== turnOwnerId);
+    const execFromId = isCounter ? responderId : lt.proposerId;
+    const execToId = isCounter ? lt.proposerId : responderId;
+    const execOffer = isCounter ? lt.request : lt.offer;
+    const execReq = isCounter ? lt.offer : lt.request;
+
+    const undoPreSnap = this._captureUndoPreState(execFromId);
+    const res = performPlayerTrade(this.state, execFromId, execToId, execOffer, execReq);
     if (!res.ok) {
       lt.responses[responderId] = 'rejected';
       if (lt.recipients.every((id) => lt.responses[id] === 'rejected')) {
@@ -5212,30 +5321,30 @@ export class GameController {
       return;
     }
 
-    this.app.cardStage?.holdPendingPlayerTrade(lt.proposerId, responderId, lt.offer, lt.request);
+    this.app.cardStage?.holdPendingPlayerTrade(execFromId, execToId, execOffer, execReq);
     if (this.state.phase === 'gameover') {
       this._clearUndoStack();
     } else {
-      this._pushUndoSnapshot(lt.proposerId, 'undoActionPlayerTrade', [responderId], undoPreSnap);
+      this._pushUndoSnapshot(execFromId, 'undoActionPlayerTrade', [execToId], undoPreSnap);
     }
     lt.responses[responderId] = 'accepted';
     lt.acceptedBy = responderId;
     const partner = this.state.players[responderId];
     this._pushEventToTurnFeed({
       kind: 'player_trade',
-      fromId: lt.proposerId,
-      toId: responderId,
-      offer: lt.offer,
-      req: lt.request,
+      fromId: execFromId,
+      toId: execToId,
+      offer: execOffer,
+      req: execReq,
     });
     this._finishLiveTrade(true, t('tradeAcceptedBanner', { name: partner.name }));
     if (this.isOnline && this.isNetHost) {
       this._mpBroadcastGameState({
         kind: 'player_trade',
-        fromId: lt.proposerId,
-        toId: responderId,
-        offer: lt.offer,
-        req: lt.request,
+        fromId: execFromId,
+        toId: execToId,
+        offer: execOffer,
+        req: execReq,
       });
     }
     this.renderAll();
@@ -5246,7 +5355,7 @@ export class GameController {
         if (this.isOnline && this.isNetHost) {
           this.net.broadcastFx({ fx: 'trade_sync', liveTrade: null });
         }
-        this.app.cardStage?.animatePlayerTrade(lt.proposerId, responderId, lt.offer, lt.request, this.state, {
+        this.app.cardStage?.animatePlayerTrade(execFromId, execToId, execOffer, execReq, this.state, {
           alreadyReservedPending: true,
         });
         playTradeSound(false);
@@ -5282,7 +5391,9 @@ export class GameController {
     if (this.isOnline && this.isNetHost) {
       this.net.broadcastFx({ fx: 'trade_sync', liveTrade: this._mpSnapshotLiveTrade() });
     }
-    if (!lt.succeeded && !lt.isSandboxPreview && this.state?.players?.[lt.proposerId]?.isBot) {
+    if (!lt.succeeded && !lt.isSandboxPreview) {
+      const isBotProposer = Boolean(this.state?.players?.[lt.proposerId]?.isBot);
+      const dismissDelayMs = isBotProposer ? 950 : 3000;
       const seq = this._matchSeq;
       this._scheduleBgTimeout(() => {
         if (this.liveTrade === lt && seq === this._matchSeq) {
@@ -5295,7 +5406,7 @@ export class GameController {
             this._maybeRunBotTurn(BOT_TIMING.BETWEEN_ACTIONS);
           }
         }
-      }, 950);
+      }, dismissDelayMs);
     }
   }
 
@@ -5499,15 +5610,18 @@ export class GameController {
       const isSelfResponder = !opp.isBot && (!this.isOnline || rid === this.localPlayerId);
       if (isSelfResponder && st === 'pending' && !lt.finished) {
         const canAccept = canAfford(opp.resources, lt.request);
+        const canCounter = !lt.isCounterOffer && !lt.isSandboxPreview && rid !== getTurnOwnerId(this.state);
         if (isNewRow || !row.classList.contains('is-self-actions')) {
           row.className = 'ptrade-resp-row is-self-actions';
           row.innerHTML = `
             <div class="ptrade-resp-actions-wide">
               <button type="button" class="btn btn-primary" data-yes="${rid}" ${canAccept ? '' : 'disabled'}>${t('tradeAcceptBtn')}</button>
+              ${canCounter ? `<button type="button" class="btn btn-secondary" data-counter="${rid}">${t('tradeCounterBtn')}</button>` : ''}
               <button type="button" class="btn btn-ghost" data-no="${rid}">${t('tradeRejectBtn')}</button>
             </div>
           `;
           row.querySelector(`[data-yes="${rid}"]`)?.addEventListener('click', () => this._acceptLiveTrade(rid));
+          row.querySelector(`[data-counter="${rid}"]`)?.addEventListener('click', () => this._openCounterTradeModal(rid));
           row.querySelector(`[data-no="${rid}"]`)?.addEventListener('click', () => handleRejectClick(rid));
         } else {
           const yesBtn = row.querySelector(`[data-yes="${rid}"]`);
@@ -6219,7 +6333,13 @@ export class GameController {
 
   _renderDevPickModal() {
     const isYoP = this.devPickMode === 'yearOfPlenty';
-    const maxPick = isYoP ? 2 : 1;
+    const totalBankCards = this.state?.bank
+      ? RESOURCES.reduce((sum, r) => sum + Math.max(0, this.state.bank[r] || 0), 0)
+      : 95;
+    const maxPick = isYoP ? Math.min(2, totalBankCards) : 1;
+    if (this.devPickChosen.length > maxPick) {
+      this.devPickChosen.length = maxPick;
+    }
     const thumbs = this.app.gameThumbnails?.cards || {};
     const actorId = this.devPickActorId || (this.state ? getTurnOwnerId(this.state) : this.app.activePlayerId || 'rot');
     const actor = this.state?.players?.[actorId];
@@ -6272,7 +6392,8 @@ export class GameController {
         : `<span>${RESOURCE_META[r].icon}</span>`;
       cardBtn.addEventListener('click', () => {
         if (isYoP) {
-          if (this.devPickChosen.length >= 2) this.devPickChosen.shift();
+          if (maxPick <= 0) return;
+          if (this.devPickChosen.length >= maxPick) this.devPickChosen.shift();
           this.devPickChosen.push(r);
         } else {
           this.devPickChosen = [r];
@@ -8441,9 +8562,13 @@ export class GameController {
     }
 
     const tradeBtn = document.getElementById('btn-open-trade');
-    tradeBtn.disabled = !isMainPhase;
+    const tradeLockedByBuild = Boolean(state.strictTradeBeforeBuild && state.hasBuiltThisTurn);
+    tradeBtn.disabled = !isMainPhase || tradeLockedByBuild;
     const tradeOpen = !document.getElementById('modal-trade')?.classList.contains('hidden');
-    tradeBtn.classList.toggle('active', Boolean(isMainPhase && tradeOpen));
+    if (tradeLockedByBuild && tradeOpen) {
+      this._closeTradeUI();
+    }
+    tradeBtn.classList.toggle('active', Boolean(isMainPhase && !tradeLockedByBuild && tradeOpen));
 
     const endTurnBtn = document.getElementById('btn-end-turn');
     endTurnBtn.disabled = !(canAct && !this._isCardAnimBusy() && (state.phase === 'main' || state.phase === 'special_build'));
@@ -10217,7 +10342,10 @@ export class GameController {
         if (this.setupDraft.modeKey === nextMode) return;
         this.setupDraft.modeKey = nextMode;
         if (this.mpView === 'lobby') {
-          this.mpCapacity = this._mpClampCapacity(nextMode, nextMode === '5-6' ? Math.max(5, this.mpHumans.length) : 4);
+          const desired = nextMode === '5-6'
+            ? (this.setupDraft.allowSmallGroupOnBigBoard ? this.mpCapacity : Math.max(5, this.mpHumans.length))
+            : 4;
+          this.mpCapacity = this._mpClampCapacity(nextMode, desired);
         } else {
           this._ensureSlotsMatchMode();
         }
@@ -10255,52 +10383,124 @@ export class GameController {
       });
     });
 
+    const onRuleToggleChanged = () => {
+      this._syncAdvRulesUI();
+      this._renderRuleProfilesBar();
+      if (this.mpView === 'lobby' && this.isNetHost) this._mpBroadcastLobby();
+    };
+
+    document.getElementById('btn-toggle-adv-rules')?.addEventListener('click', () => {
+      this._advRulesExpanded = !this._advRulesExpanded;
+      this._syncAdvRulesUI();
+    });
+
+    document.getElementById('btn-profiles-edit')?.addEventListener('click', () => {
+      if (this.mpView === 'lobby' && !this.isNetHost) return;
+      this._profilesEditMode = !this._profilesEditMode;
+      if (this._profilesEditMode) this._profilesSaveOpen = false;
+      this._renderRuleProfilesBar();
+    });
+
+    document.getElementById('setup-profile-save-form')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (this.mpView === 'lobby' && !this.isNetHost) return;
+      const inp = document.getElementById('inp-profile-name');
+      const name = (inp?.value || '').trim().slice(0, 28);
+      if (!name) {
+        inp?.focus();
+        return;
+      }
+      this._createCustomRuleProfile(name);
+      if (inp) inp.value = '';
+      this._profilesSaveOpen = false;
+      this._renderRuleProfilesBar();
+    });
+
+    document.getElementById('btn-profile-save-cancel')?.addEventListener('click', () => {
+      this._profilesSaveOpen = false;
+      const inp = document.getElementById('inp-profile-name');
+      if (inp) inp.value = '';
+      this._renderRuleProfilesBar();
+    });
+
     document.getElementById('chk-hide-tokens').addEventListener('change', (e) => {
       if (this.mpView === 'lobby' && !this.isNetHost) return;
       this.setupDraft.hideTokensInFounding = e.target.checked;
-      if (this.mpView === 'lobby' && this.isNetHost) this._mpBroadcastLobby();
+      onRuleToggleChanged();
     });
 
     document.getElementById('chk-friendly-robber').addEventListener('change', (e) => {
       if (this.mpView === 'lobby' && !this.isNetHost) return;
       this.setupDraft.friendlyRobber = e.target.checked;
-      if (this.mpView === 'lobby' && this.isNetHost) this._mpBroadcastLobby();
+      onRuleToggleChanged();
     });
 
     document.getElementById('chk-knight-after-seven').addEventListener('change', (e) => {
       if (this.mpView === 'lobby' && !this.isNetHost) return;
       this.setupDraft.allowKnightAfterSeven = e.target.checked;
-      if (this.mpView === 'lobby' && this.isNetHost) this._mpBroadcastLobby();
+      onRuleToggleChanged();
     });
 
     document.getElementById('chk-hide-bank').addEventListener('change', (e) => {
       if (this.mpView === 'lobby' && !this.isNetHost) return;
       this.setupDraft.hideBankCounts = e.target.checked;
-      if (this.mpView === 'lobby' && this.isNetHost) this._mpBroadcastLobby();
+      onRuleToggleChanged();
     });
 
     document.getElementById('chk-sbp').addEventListener('change', (e) => {
       if (this.mpView === 'lobby' && !this.isNetHost) return;
       this.setupDraft.useSpecialBuildPhase = e.target.checked;
-      if (this.mpView === 'lobby' && this.isNetHost) this._mpBroadcastLobby();
+      onRuleToggleChanged();
     });
 
     document.getElementById('chk-road-through-settlements').addEventListener('change', (e) => {
       if (this.mpView === 'lobby' && !this.isNetHost) return;
       this.setupDraft.allowRoadThroughSettlements = e.target.checked;
-      if (this.mpView === 'lobby' && this.isNetHost) this._mpBroadcastLobby();
+      onRuleToggleChanged();
     });
 
     document.getElementById('chk-no-split-longest-road').addEventListener('change', (e) => {
       if (this.mpView === 'lobby' && !this.isNetHost) return;
       this.setupDraft.noSplitLongestRoad = e.target.checked;
+      onRuleToggleChanged();
+    });
+
+    document.getElementById('chk-remove-played-progress')?.addEventListener('change', (e) => {
+      if (this.mpView === 'lobby' && !this.isNetHost) return;
+      this.setupDraft.removePlayedProgressCards = e.target.checked;
+      onRuleToggleChanged();
+    });
+
+    document.getElementById('chk-bank-shortage-single')?.addEventListener('change', (e) => {
+      if (this.mpView === 'lobby' && !this.isNetHost) return;
+      this.setupDraft.bankShortageSinglePlayerPayout = e.target.checked;
+      onRuleToggleChanged();
+    });
+
+    document.getElementById('chk-strict-trade-before-build')?.addEventListener('change', (e) => {
+      if (this.mpView === 'lobby' && !this.isNetHost) return;
+      this.setupDraft.strictTradeBeforeBuild = e.target.checked;
+      onRuleToggleChanged();
+    });
+
+    document.getElementById('chk-small-group-big-board')?.addEventListener('change', (e) => {
+      if (this.mpView === 'lobby' && !this.isNetHost) return;
+      this.setupDraft.allowSmallGroupOnBigBoard = e.target.checked;
+      if (!this.setupDraft.allowSmallGroupOnBigBoard && this.setupDraft.modeKey === '5-6') {
+        if (this.mpView === 'lobby') {
+          this.mpCapacity = this._mpClampCapacity('5-6', this.mpCapacity);
+        } else {
+          this._ensureSlotsMatchMode();
+        }
+      }
+      this._renderSetupModal();
       if (this.mpView === 'lobby' && this.isNetHost) this._mpBroadcastLobby();
     });
 
     document.getElementById('chk-full-turn-history').addEventListener('change', (e) => {
       if (this.mpView === 'lobby' && !this.isNetHost) return;
       this.setupDraft.fullTurnHistory = e.target.checked;
-      if (this.mpView === 'lobby' && this.isNetHost) this._mpBroadcastLobby();
+      onRuleToggleChanged();
     });
 
     // Personal In-Game Settings Modal & Fullscreen / Overview Toggle
@@ -10516,6 +10716,7 @@ export class GameController {
       if (this.mpView === 'lobby' && !this.isNetHost) return;
       this.setupDraft.winVp = Number(e.target.value);
       document.getElementById('val-win-vp').textContent = String(this.setupDraft.winVp);
+      this._renderRuleProfilesBar();
       if (this.mpView === 'lobby' && this.isNetHost) this._mpBroadcastLobby();
     });
 
@@ -10523,6 +10724,7 @@ export class GameController {
       if (this.mpView === 'lobby' && !this.isNetHost) return;
       this.setupDraft.discardLimit = Number(e.target.value);
       document.getElementById('val-discard-limit').textContent = String(this.setupDraft.discardLimit);
+      this._renderRuleProfilesBar();
       if (this.mpView === 'lobby' && this.isNetHost) this._mpBroadcastLobby();
     });
 
@@ -10584,7 +10786,7 @@ export class GameController {
         const minCap = Math.max(3, this.mpHumans.length);
         if (this.mpCapacity <= minCap) return;
         this.mpCapacity -= 1;
-        if (this.mpCapacity <= 4 && this.setupDraft.modeKey === '5-6') {
+        if (this.mpCapacity <= 4 && this.setupDraft.modeKey === '5-6' && !this.setupDraft.allowSmallGroupOnBigBoard) {
           this.setupDraft.modeKey = '3-4';
           this.app.switchBoardMode('3-4', false, { animateTransition: true });
         }
@@ -10594,7 +10796,7 @@ export class GameController {
       }
       if (this.setupDraft.slots.length <= 3) return;
       this.setupDraft.slots.pop();
-      if (this.setupDraft.slots.length <= 4 && this.setupDraft.modeKey === '5-6') {
+      if (this.setupDraft.slots.length <= 4 && this.setupDraft.modeKey === '5-6' && !this.setupDraft.allowSmallGroupOnBigBoard) {
         this.setupDraft.modeKey = '3-4';
         this.app.switchBoardMode('3-4', false, { animateTransition: true });
       }
@@ -11299,13 +11501,15 @@ export class GameController {
     const grid = document.getElementById('emote-picker-grid');
     if (!grid) return;
     if (this._emotePickerBuilt) {
-      // Refresh localized hover tooltips in case user switched language
+      // Refresh localized labels & tooltips in case user switched language
       grid.querySelectorAll('.emote-picker-tile[data-emote-id]').forEach((btn) => {
         const label = getEmoteLabel(btn.dataset.emoteId);
         btn.title = label;
         btn.setAttribute('aria-label', label);
         const img = btn.querySelector('img');
         if (img) img.alt = label;
+        const lbl = btn.querySelector('.emote-picker-label');
+        if (lbl) lbl.textContent = label;
       });
       return;
     }
@@ -11324,6 +11528,10 @@ export class GameController {
       img.alt = label;
       img.draggable = false;
       btn.appendChild(img);
+      const lbl = document.createElement('span');
+      lbl.className = 'emote-picker-label';
+      lbl.textContent = label;
+      btn.appendChild(lbl);
       btn.addEventListener('click', () => this.triggerLocalEmote(item.id));
       grid.appendChild(btn);
     }
@@ -11667,5 +11875,343 @@ export class GameController {
     }, exitDelayMs + 300);
 
     this._activeEmoteTimers.set(playerId, { el: anchor, exitTimer, removeTimer });
+  }
+
+  // --- Host Rule Profiles & Collapsible Advanced Settings ------------------
+
+  _getStandardRuleProfileRules() {
+    return {
+      balancedTerrain: true,
+      balancedNumbers: true,
+      winVp: 10,
+      discardLimit: 7,
+      turnTimerSec: 0,
+      hideTokensInFounding: false,
+      friendlyRobber: false,
+      allowKnightAfterSeven: false,
+      hideBankCounts: false,
+      allowRoadThroughSettlements: false,
+      noSplitLongestRoad: false,
+      removePlayedProgressCards: true,
+      bankShortageSinglePlayerPayout: true,
+      strictTradeBeforeBuild: false,
+      allowSmallGroupOnBigBoard: false,
+      useSpecialBuildPhase: true,
+      fullTurnHistory: false,
+    };
+  }
+
+  _sanitizeRuleProfileRules(raw = {}) {
+    const std = this._getStandardRuleProfileRules();
+    return {
+      balancedTerrain: raw.balancedTerrain !== undefined ? Boolean(raw.balancedTerrain) : std.balancedTerrain,
+      balancedNumbers: raw.balancedNumbers !== undefined ? Boolean(raw.balancedNumbers) : std.balancedNumbers,
+      winVp: Number.isFinite(Number(raw.winVp)) ? Math.max(3, Math.min(20, Math.round(Number(raw.winVp)))) : std.winVp,
+      discardLimit: Number.isFinite(Number(raw.discardLimit))
+        ? Math.max(5, Math.min(20, Math.round(Number(raw.discardLimit))))
+        : std.discardLimit,
+      turnTimerSec: Number.isFinite(Number(raw.turnTimerSec)) ? Math.max(0, Math.round(Number(raw.turnTimerSec))) : std.turnTimerSec,
+      hideTokensInFounding:
+        raw.hideTokensInFounding !== undefined ? Boolean(raw.hideTokensInFounding) : std.hideTokensInFounding,
+      friendlyRobber: raw.friendlyRobber !== undefined ? Boolean(raw.friendlyRobber) : std.friendlyRobber,
+      allowKnightAfterSeven:
+        raw.allowKnightAfterSeven !== undefined ? Boolean(raw.allowKnightAfterSeven) : std.allowKnightAfterSeven,
+      hideBankCounts: raw.hideBankCounts !== undefined ? Boolean(raw.hideBankCounts) : std.hideBankCounts,
+      allowRoadThroughSettlements:
+        raw.allowRoadThroughSettlements !== undefined
+          ? Boolean(raw.allowRoadThroughSettlements)
+          : std.allowRoadThroughSettlements,
+      noSplitLongestRoad:
+        raw.noSplitLongestRoad !== undefined ? Boolean(raw.noSplitLongestRoad) : std.noSplitLongestRoad,
+      removePlayedProgressCards:
+        raw.removePlayedProgressCards !== undefined
+          ? Boolean(raw.removePlayedProgressCards)
+          : std.removePlayedProgressCards,
+      bankShortageSinglePlayerPayout:
+        raw.bankShortageSinglePlayerPayout !== undefined
+          ? Boolean(raw.bankShortageSinglePlayerPayout)
+          : std.bankShortageSinglePlayerPayout,
+      strictTradeBeforeBuild:
+        raw.strictTradeBeforeBuild !== undefined ? Boolean(raw.strictTradeBeforeBuild) : std.strictTradeBeforeBuild,
+      allowSmallGroupOnBigBoard:
+        raw.allowSmallGroupOnBigBoard !== undefined
+          ? Boolean(raw.allowSmallGroupOnBigBoard)
+          : std.allowSmallGroupOnBigBoard,
+      useSpecialBuildPhase:
+        raw.useSpecialBuildPhase !== undefined ? Boolean(raw.useSpecialBuildPhase) : std.useSpecialBuildPhase,
+      fullTurnHistory: raw.fullTurnHistory !== undefined ? Boolean(raw.fullTurnHistory) : std.fullTurnHistory,
+    };
+  }
+
+  _loadRuleProfiles() {
+    const fallback = { defaultId: 'standard', custom: [] };
+    try {
+      const raw = localStorage.getItem('hexhaven_rule_profiles_v1');
+      if (!raw) return fallback;
+      const parsed = JSON.parse(raw);
+      const custom = Array.isArray(parsed.custom)
+        ? parsed.custom
+            .filter((p) => p && typeof p.id === 'string' && p.id !== 'standard' && typeof p.name === 'string' && p.name.trim())
+            .map((p) => ({
+              id: p.id,
+              name: p.name.trim().slice(0, 28),
+              rules: this._sanitizeRuleProfileRules(p.rules || {}),
+            }))
+        : [];
+      const validIds = new Set(['standard', ...custom.map((p) => p.id)]);
+      const defaultId = validIds.has(parsed.defaultId) ? parsed.defaultId : 'standard';
+      return { defaultId, custom };
+    } catch {
+      return fallback;
+    }
+  }
+
+  _saveRuleProfiles() {
+    try {
+      localStorage.setItem('hexhaven_rule_profiles_v1', JSON.stringify(this.ruleProfiles));
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  _getAllRuleProfiles() {
+    const std = {
+      id: 'standard',
+      name: t('setupProfilesStandard'),
+      builtin: true,
+      rules: this._getStandardRuleProfileRules(),
+    };
+    const all = [std, ...(this.ruleProfiles?.custom || []).map((p) => ({ ...p, builtin: false }))];
+    const defId = this.ruleProfiles?.defaultId || 'standard';
+    all.sort((a, b) => {
+      if (a.id === defId && b.id !== defId) return -1;
+      if (b.id === defId && a.id !== defId) return 1;
+      return 0;
+    });
+    return all;
+  }
+
+  _extractDraftProfileRules() {
+    return this._sanitizeRuleProfileRules(this.setupDraft);
+  }
+
+  _profileMatchesDraft(rules) {
+    const cur = this._extractDraftProfileRules();
+    const target = this._sanitizeRuleProfileRules(rules);
+    const inLobby = this.mpView === 'lobby';
+    const activeSlots = inLobby ? this._mpGetLobbySeats() : this.setupDraft.slots;
+    const is34 = activeSlots.length < 5;
+    for (const k of Object.keys(target)) {
+      if (k === 'useSpecialBuildPhase' && is34) continue;
+      if (cur[k] !== target[k]) return false;
+    }
+    return true;
+  }
+
+  _applyDefaultRuleProfileToDraft() {
+    const all = this._getAllRuleProfiles();
+    const def = all.find((p) => p.id === this.ruleProfiles?.defaultId) || all[0];
+    if (!def) return;
+    Object.assign(this.setupDraft, this._sanitizeRuleProfileRules(def.rules));
+  }
+
+  _applyRuleProfile(profile) {
+    if (!profile) return;
+    const prevTerrain = this.setupDraft.balancedTerrain;
+    const prevNumbers = this.setupDraft.balancedNumbers;
+    const rules = this._sanitizeRuleProfileRules(profile.rules);
+    Object.assign(this.setupDraft, rules);
+
+    if (prevTerrain !== rules.balancedTerrain || prevNumbers !== rules.balancedNumbers) {
+      this.app.avoidAdjacentSameResource = this.setupDraft.balancedTerrain;
+      this.app.avoidAdjacentExtremeTokens = this.setupDraft.balancedNumbers;
+      this.app.shuffleIsland(true, {
+        avoidAdjacentSameResource: this.setupDraft.balancedTerrain,
+        avoidAdjacentExtremeTokens: this.setupDraft.balancedNumbers,
+      });
+    }
+
+    this._profilesSaveOpen = false;
+    this._renderSetupModal();
+    if (this.mpView === 'lobby' && this.isNetHost) this._mpBroadcastLobby();
+  }
+
+  _createCustomRuleProfile(name) {
+    const cleanName = String(name || '').trim().slice(0, 28);
+    if (!cleanName) return;
+    const id = `prof_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    this.ruleProfiles.custom.push({
+      id,
+      name: cleanName,
+      rules: this._extractDraftProfileRules(),
+    });
+    this._saveRuleProfiles();
+  }
+
+  _deleteCustomRuleProfile(profileId) {
+    if (!profileId || profileId === 'standard') return;
+    this.ruleProfiles.custom = (this.ruleProfiles.custom || []).filter((p) => p.id !== profileId);
+    if (this.ruleProfiles.defaultId === profileId) {
+      this.ruleProfiles.defaultId = 'standard';
+    }
+    this._saveRuleProfiles();
+    this._renderRuleProfilesBar();
+  }
+
+  _setDefaultRuleProfile(profileId) {
+    const all = this._getAllRuleProfiles();
+    if (!all.some((p) => p.id === profileId)) return;
+    this.ruleProfiles.defaultId = profileId;
+    this._saveRuleProfiles();
+    this._renderRuleProfilesBar();
+  }
+
+  _syncAdvRulesUI() {
+    const body = document.getElementById('setup-adv-rules-body');
+    const toggleBtn = document.getElementById('btn-toggle-adv-rules');
+    if (body) body.classList.toggle('hidden', !this._advRulesExpanded);
+    if (toggleBtn) toggleBtn.setAttribute('aria-expanded', this._advRulesExpanded ? 'true' : 'false');
+  }
+
+  _renderRuleProfilesBar() {
+    const bar = document.getElementById('setup-profiles-bar');
+    const listEl = document.getElementById('setup-profiles-list');
+    const editBtn = document.getElementById('btn-profiles-edit');
+    const editHint = document.getElementById('setup-profiles-edit-hint');
+    if (!bar || !listEl) return;
+
+    const isGuestLobby = this.mpView === 'lobby' && !this.isNetHost;
+    bar.classList.toggle('hidden', isGuestLobby);
+    if (isGuestLobby) return;
+
+    const isEdit = Boolean(this._profilesEditMode);
+    if (editBtn) {
+      editBtn.textContent = isEdit ? t('setupProfilesDone') : t('setupProfilesEdit');
+      editBtn.classList.toggle('is-active', isEdit);
+    }
+    if (editHint) {
+      editHint.classList.toggle('hidden', !isEdit);
+    }
+
+    const profiles = this._getAllRuleProfiles();
+    const defId = this.ruleProfiles?.defaultId || 'standard';
+    let anyMatches = false;
+
+    listEl.innerHTML = '';
+    for (const prof of profiles) {
+      const matches = this._profileMatchesDraft(prof.rules);
+      if (matches) anyMatches = true;
+      const isDefault = prof.id === defId;
+
+      const pill = document.createElement('div');
+      pill.className = 'profile-pill';
+      pill.setAttribute('role', 'button');
+      pill.setAttribute('tabindex', '0');
+      if (isEdit && isDefault) {
+        pill.classList.add('is-default-edit');
+      } else if (!isEdit && matches) {
+        pill.classList.add('is-active');
+      }
+
+      if (isDefault && isEdit) {
+        const star = document.createElement('span');
+        star.className = 'profile-pill-star';
+        star.textContent = '★';
+        pill.appendChild(star);
+      }
+
+      const nameSpan = document.createElement('span');
+      nameSpan.textContent = prof.name;
+      pill.appendChild(nameSpan);
+
+      const activate = () => {
+        if (isEdit) {
+          this._setDefaultRuleProfile(prof.id);
+        } else {
+          this._applyRuleProfile(prof);
+        }
+      };
+      pill.addEventListener('click', activate);
+      pill.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          activate();
+        }
+      });
+
+      if (isEdit && !prof.builtin) {
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'profile-pill-del';
+        delBtn.setAttribute('aria-label', `Delete ${prof.name}`);
+        delBtn.innerHTML =
+          '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.2h11M6 4.2V2.8h4v1.4M4.2 4.2l.6 9h6.4l.6-9M6.8 6.8v4M9.2 6.8v4"/></svg>';
+        delBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this._deleteCustomRuleProfile(prof.id);
+        });
+        pill.appendChild(delBtn);
+      }
+
+      listEl.appendChild(pill);
+    }
+
+    if (!isEdit && !anyMatches) {
+      if (this._profilesSaveOpen) {
+        const form = document.createElement('form');
+        form.className = 'setup-profile-save-form';
+        const inp = document.createElement('input');
+        inp.type = 'text';
+        inp.id = 'inp-profile-name';
+        inp.className = 'profile-name-input';
+        inp.maxLength = 28;
+        inp.autocomplete = 'off';
+        inp.placeholder = t('setupProfilesNamePlaceholder');
+
+        const okBtn = document.createElement('button');
+        okBtn.type = 'submit';
+        okBtn.className = 'profile-save-ok-btn';
+        okBtn.textContent = t('setupProfilesSaveConfirm');
+
+        const cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.className = 'profile-save-cancel-btn';
+        cancelBtn.setAttribute('aria-label', 'Cancel');
+        cancelBtn.textContent = '✕';
+        cancelBtn.addEventListener('click', () => {
+          this._profilesSaveOpen = false;
+          this._renderRuleProfilesBar();
+        });
+
+        form.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const name = (inp.value || '').trim().slice(0, 28);
+          if (!name) {
+            inp.focus();
+            return;
+          }
+          this._createCustomRuleProfile(name);
+          this._profilesSaveOpen = false;
+          this._renderRuleProfilesBar();
+        });
+
+        form.appendChild(inp);
+        form.appendChild(okBtn);
+        form.appendChild(cancelBtn);
+        listEl.appendChild(form);
+      } else {
+        const saveTrig = document.createElement('button');
+        saveTrig.type = 'button';
+        saveTrig.className = 'profile-save-trigger-btn';
+        saveTrig.textContent = t('setupProfilesSaveBtn');
+        saveTrig.addEventListener('click', () => {
+          this._profilesSaveOpen = true;
+          this._renderRuleProfilesBar();
+          const inp = document.getElementById('inp-profile-name');
+          if (inp) setTimeout(() => inp.focus(), 10);
+        });
+        listEl.appendChild(saveTrig);
+      }
+    }
   }
 }

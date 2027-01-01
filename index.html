@@ -446,7 +446,7 @@
             id="btn-dice-size-toggle"
             class="dice-size-toggle hidden"
             aria-label="Toggle auto-enlarge for other players' dice rolls"
-          >−</button>
+          ><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M6 2v4H2M10 2v4h4M6 14v-4H2M10 14v-4h4"/></svg></button>
           <span id="dice-mini-sum" class="dice-mini-sum hidden"></span>
           <canvas id="dice-canvas" class="dice-canvas" data-i18n-aria="diceAria" aria-label="3D Physics Dice Bowl"></canvas>
         </div>
@@ -676,6 +676,17 @@
           </div>
 
           <div id="setup-config-section" class="setup-config-section">
+            <div class="setup-profiles-bar" id="setup-profiles-bar">
+              <div class="setup-profiles-head">
+                <div class="setup-section-title" data-i18n="setupProfilesTitle">Rule Profiles</div>
+                <button type="button" id="btn-profiles-edit" class="profiles-edit-btn" data-i18n="setupProfilesEdit">Edit</button>
+              </div>
+              <div id="setup-profiles-edit-hint" class="setup-profiles-edit-hint hidden" data-i18n="setupProfilesEditHint">
+                Click a profile to set as default · Trash to delete
+              </div>
+              <div class="setup-profiles-list" id="setup-profiles-list"></div>
+            </div>
+
             <div class="setup-field">
               <label data-i18n="setupBoardSize">Board Size</label>
               <div class="segmented setup-seg">
@@ -683,6 +694,7 @@
                 <button type="button" class="setup-mode-btn" data-setup-mode="5-6" data-i18n="mode56Label">5–6 Players (30)</button>
               </div>
             </div>
+
             <div class="setup-options-row">
               <div class="setup-field">
                 <label data-i18n="setupTerrainLabel">Tile Distribution</label>
@@ -701,63 +713,6 @@
             </div>
 
             <div class="setup-section">
-              <div class="setup-section-title" data-i18n="setupRulesTitle">Game Settings</div>
-              <div class="setup-rules-grid">
-                <label class="rule-card">
-                  <div class="rule-text">
-                    <strong data-i18n="ruleHideTokens">Hide Numbers (?)</strong>
-                    <small data-i18n="ruleHideTokensDesc">Number tokens flip open after founding</small>
-                  </div>
-                  <input type="checkbox" class="rule-toggle" id="chk-hide-tokens" checked />
-                </label>
-                <label class="rule-card">
-                  <div class="rule-text">
-                    <strong data-i18n="ruleFriendlyRobber">Friendly Robber</strong>
-                    <small data-i18n="ruleFriendlyRobberDesc">Protects players below 3 Victory Points</small>
-                  </div>
-                  <input type="checkbox" class="rule-toggle" id="chk-friendly-robber" />
-                </label>
-                <label class="rule-card">
-                  <div class="rule-text">
-                    <strong data-i18n="ruleKnightAfterSeven">Allow Knight After 7</strong>
-                    <small data-i18n="ruleKnightAfterSevenDesc">Play a Knight in the same turn after rolling a 7</small>
-                  </div>
-                  <input type="checkbox" class="rule-toggle" id="chk-knight-after-seven" />
-                </label>
-                <label class="rule-card">
-                  <div class="rule-text">
-                    <strong data-i18n="ruleHideBank">Hide Bank Counts</strong>
-                    <small data-i18n="ruleHideBankDesc">Conceal remaining bank card quantities</small>
-                  </div>
-                  <input type="checkbox" class="rule-toggle" id="chk-hide-bank" />
-                </label>
-                <label class="rule-card">
-                  <div class="rule-text">
-                    <strong data-i18n="ruleNoSplitLongestRoad">Towns Don’t Split Road</strong>
-                  </div>
-                  <input type="checkbox" class="rule-toggle" id="chk-no-split-longest-road" />
-                </label>
-                <label class="rule-card">
-                  <div class="rule-text">
-                    <strong data-i18n="ruleRoadThroughSettlements">Allow Roads Through Towns</strong>
-                  </div>
-                  <input type="checkbox" class="rule-toggle" id="chk-road-through-settlements" />
-                </label>
-                <label class="rule-card setup-sbp-toggle" id="wrap-sbp-toggle">
-                  <div class="rule-text">
-                    <strong data-i18n="ruleSbp">5–6 Special Build Phase</strong>
-                    <small data-i18n="ruleSbpDesc">Only the opposite player may build</small>
-                  </div>
-                  <input type="checkbox" class="rule-toggle" id="chk-sbp" />
-                </label>
-                <label class="rule-card">
-                  <div class="rule-text">
-                    <strong data-i18n="ruleFullTurnHistory">Full Turn Log History</strong>
-                    <small data-i18n="ruleFullTurnHistoryDesc">Show all turns since match start (Off = last round only)</small>
-                  </div>
-                  <input type="checkbox" class="rule-toggle" id="chk-full-turn-history" />
-                </label>
-              </div>
               <div class="setup-advanced-grid">
                 <div class="adv-card">
                   <div class="adv-head">
@@ -789,6 +744,102 @@
                     <span class="adv-bound">5</span>
                     <input type="range" id="range-discard-limit" class="adv-slider" min="5" max="20" step="1" value="7" />
                     <span class="adv-bound">20</span>
+                  </div>
+                </div>
+              </div>
+              <div class="setup-adv-collapsible" id="setup-adv-collapsible">
+                <button type="button" id="btn-toggle-adv-rules" class="setup-adv-toggle-btn" aria-expanded="false">
+                  <span class="setup-adv-toggle-left">
+                    <span data-i18n="setupAdvRulesTitle">Advanced Settings</span>
+                  </span>
+                  <svg class="setup-adv-chevron" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M4 6l4 4 4-4" />
+                  </svg>
+                </button>
+                <div id="setup-adv-rules-body" class="setup-adv-rules-body hidden">
+                  <div class="setup-rules-grid">
+                    <label class="rule-card">
+                      <div class="rule-text">
+                        <strong data-i18n="ruleHideTokens">Hide Numbers (?)</strong>
+                        <small data-i18n="ruleHideTokensDesc">Number tokens flip open after founding</small>
+                      </div>
+                      <input type="checkbox" class="rule-toggle" id="chk-hide-tokens" />
+                    </label>
+                    <label class="rule-card">
+                      <div class="rule-text">
+                        <strong data-i18n="ruleFriendlyRobber">Friendly Robber</strong>
+                        <small data-i18n="ruleFriendlyRobberDesc">Protects players below 3 Victory Points</small>
+                      </div>
+                      <input type="checkbox" class="rule-toggle" id="chk-friendly-robber" />
+                    </label>
+                    <label class="rule-card">
+                      <div class="rule-text">
+                        <strong data-i18n="ruleKnightAfterSeven">Allow Knight After 7</strong>
+                        <small data-i18n="ruleKnightAfterSevenDesc">Play a Knight in the same turn after rolling a 7</small>
+                      </div>
+                      <input type="checkbox" class="rule-toggle" id="chk-knight-after-seven" />
+                    </label>
+                    <label class="rule-card">
+                      <div class="rule-text">
+                        <strong data-i18n="ruleHideBank">Hide Bank Counts</strong>
+                        <small data-i18n="ruleHideBankDesc">Conceal remaining bank card quantities</small>
+                      </div>
+                      <input type="checkbox" class="rule-toggle" id="chk-hide-bank" />
+                    </label>
+                    <label class="rule-card">
+                      <div class="rule-text">
+                        <strong data-i18n="ruleNoSplitLongestRoad">Towns Don’t Split Road</strong>
+                      </div>
+                      <input type="checkbox" class="rule-toggle" id="chk-no-split-longest-road" />
+                    </label>
+                    <label class="rule-card">
+                      <div class="rule-text">
+                        <strong data-i18n="ruleRoadThroughSettlements">Allow Roads Through Towns</strong>
+                      </div>
+                      <input type="checkbox" class="rule-toggle" id="chk-road-through-settlements" />
+                    </label>
+                    <label class="rule-card">
+                      <div class="rule-text">
+                        <strong data-i18n="ruleRemovePlayedProgress">Remove Played Progress Cards</strong>
+                        <small data-i18n="ruleRemovePlayedProgressDesc">Played progress cards leave the game permanently</small>
+                      </div>
+                      <input type="checkbox" class="rule-toggle" id="chk-remove-played-progress" />
+                    </label>
+                    <label class="rule-card">
+                      <div class="rule-text">
+                        <strong data-i18n="ruleBankShortageSingle">Bank Shortage: Pay Single Player</strong>
+                        <small data-i18n="ruleBankShortageSingleDesc">Single owed player receives remaining bank cards</small>
+                      </div>
+                      <input type="checkbox" class="rule-toggle" id="chk-bank-shortage-single" />
+                    </label>
+                    <label class="rule-card setup-sbp-toggle" id="wrap-sbp-toggle">
+                      <div class="rule-text">
+                        <strong data-i18n="ruleSbp">5–6 Special Build Phase</strong>
+                        <small data-i18n="ruleSbpDesc">All other players may build in clockwise order</small>
+                      </div>
+                      <input type="checkbox" class="rule-toggle" id="chk-sbp" />
+                    </label>
+                    <label class="rule-card">
+                      <div class="rule-text">
+                        <strong data-i18n="ruleStrictTradeBeforeBuild">Trade Before Building</strong>
+                        <small data-i18n="ruleStrictTradeBeforeBuildDesc">No trading after building in the same turn</small>
+                      </div>
+                      <input type="checkbox" class="rule-toggle" id="chk-strict-trade-before-build" />
+                    </label>
+                    <label class="rule-card">
+                      <div class="rule-text">
+                        <strong data-i18n="ruleSmallGroupBigBoard">3–4 Players on Large Map</strong>
+                        <small data-i18n="ruleSmallGroupBigBoardDesc">Keep the 5–6 player board even with 3–4 players</small>
+                      </div>
+                      <input type="checkbox" class="rule-toggle" id="chk-small-group-big-board" />
+                    </label>
+                    <label class="rule-card">
+                      <div class="rule-text">
+                        <strong data-i18n="ruleFullTurnHistory">Full Turn Log History</strong>
+                        <small data-i18n="ruleFullTurnHistoryDesc">Show all turns since match start (Off = last round only)</small>
+                      </div>
+                      <input type="checkbox" class="rule-toggle" id="chk-full-turn-history" />
+                    </label>
                   </div>
                 </div>
               </div>

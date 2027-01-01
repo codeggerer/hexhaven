@@ -224,12 +224,15 @@ export function createGameState({
   playerColors,
   setupPlayers,
   useSpecialBuildPhase = true,
-  hideTokensInFounding = true,
+  hideTokensInFounding = false,
   friendlyRobber = false,
   allowKnightAfterSeven = false,
   hideBankCounts = false,
   allowRoadThroughSettlements = false,
   noSplitLongestRoad = false,
+  removePlayedProgressCards = false,
+  bankShortageSinglePlayerPayout = false,
+  strictTradeBeforeBuild = false,
   fullTurnHistory = false,
   discardLimit = 7,
   turnTimerSec = 0,
@@ -347,6 +350,7 @@ export function createGameState({
     discardQueue: [],
     freeRoadsRemaining: 0,
     playedDevThisTurn: false,
+    hasBuiltThisTurn: false,
     botTradeAttemptsThisTurn: 0,
     botDifficulty: normalizeBotDifficulty(botDifficulty),
     lastDice: null,
@@ -362,6 +366,9 @@ export function createGameState({
     hideBankCounts: !!hideBankCounts,
     allowRoadThroughSettlements: !!allowRoadThroughSettlements,
     noSplitLongestRoad: !!noSplitLongestRoad,
+    removePlayedProgressCards: !!removePlayedProgressCards,
+    bankShortageSinglePlayerPayout: !!bankShortageSinglePlayerPayout,
+    strictTradeBeforeBuild: !!strictTradeBeforeBuild,
     fullTurnHistory: !!fullTurnHistory,
     discardLimit: Math.max(5, Math.min(20, Number(discardLimit) || 7)),
     turnTimerSec: Math.max(0, Number(turnTimerSec) || 0),
@@ -948,7 +955,22 @@ export function applyDiceRoll(state, d1, d2) {
     const totalOwed = owedByRes[res];
     if (totalOwed === 0) continue;
     if (totalOwed > state.bank[res]) {
-      shortages.push(RESOURCE_META[res].label);
+      if (state.bankShortageSinglePlayerPayout && owedPerPlayer[res].size === 1 && state.bank[res] > 0) {
+        const [onlyPid] = owedPerPlayer[res].keys();
+        const available = state.bank[res];
+        takeFromBank(state.players[onlyPid], state.bank, res, available);
+        _memAdd(state, onlyPid, res, available);
+        if (state.stats?.perPlayer?.[onlyPid]) {
+          const pst = state.stats.perPlayer[onlyPid];
+          pst.resourcesGained += available;
+          pst.diceGained = (pst.diceGained || 0) + available;
+          if (pst.byRes) pst.byRes[res] = (pst.byRes[res] || 0) + available;
+        }
+        if (!payouts[onlyPid]) payouts[onlyPid] = {};
+        payouts[onlyPid][res] = (payouts[onlyPid][res] || 0) + available;
+      } else {
+        shortages.push(RESOURCE_META[res].label);
+      }
       continue;
     }
     for (const [pid, amt] of owedPerPlayer[res].entries()) {
@@ -1101,6 +1123,9 @@ export function performStealCard(state, thiefId, victimId, rng = Math.random) {
   const thief = state.players[thiefId];
   const victim = state.players[victimId];
   if (!victim || victimId === thiefId) return { ok: false, reason: 'Ungültiges Opfer.' };
+  if (Array.isArray(state._stealTargets) && !state._stealTargets.includes(victimId)) {
+    return { ok: false, reason: 'Ungültiges Opfer für dieses Räuberfeld.' };
+  }
 
   const pool = [];
   for (const r of RESOURCES) {
@@ -1143,6 +1168,7 @@ export function performBuildRoad(state, playerId, edgeId, { isFree = false } = {
   if (!freeFlag) {
     payBank(player, state.bank, BUILD_COSTS.road);
     _memSpendMap(state, playerId, BUILD_COSTS.road);
+    if (state.phase === 'main') state.hasBuiltThisTurn = true;
   }
   _memRecordBuild(state, playerId, 'road');
   player.availableRoads -= 1;
@@ -1162,7 +1188,7 @@ export function performBuildRoad(state, playerId, edgeId, { isFree = false } = {
     }
   }
 
-  checkVictory(state);
+  if (state.phase !== 'special_build') checkVictory(state);
   return { ok: true, kind: 'road', edgeId };
 }
 
@@ -1178,6 +1204,7 @@ export function performBuildSettlement(state, playerId, vertexId) {
   const player = state.players[playerId];
   payBank(player, state.bank, BUILD_COSTS.settlement);
   _memSpendMap(state, playerId, BUILD_COSTS.settlement);
+  if (state.phase === 'main') state.hasBuiltThisTurn = true;
   _memRecordBuild(state, playerId, 'settlement');
   const variant = player.availableSettlementVariants.shift();
   state.settlements.set(vertexId, { playerId, variant, kind: 'settlement' });
@@ -1189,7 +1216,7 @@ export function performBuildSettlement(state, playerId, vertexId) {
   updateLongestRoadAward(state);
   addLog(state, `🏠 ${player.name} baut eine neue Siedlung.`, playerId, 'build');
 
-  checkVictory(state);
+  if (state.phase !== 'special_build') checkVictory(state);
   return { ok: true, kind: 'settlement', vertexId, variant };
 }
 
@@ -1206,6 +1233,7 @@ export function performUpgradeCity(state, playerId, vertexId) {
   const prev = state.settlements.get(vertexId);
   payBank(player, state.bank, BUILD_COSTS.city);
   _memSpendMap(state, playerId, BUILD_COSTS.city);
+  if (state.phase === 'main') state.hasBuiltThisTurn = true;
   _memRecordBuild(state, playerId, 'city');
 
   // Altes Siedlungsdesign geht geordnet zurück in den Spielerpool
@@ -1219,7 +1247,7 @@ export function performUpgradeCity(state, playerId, vertexId) {
   }
   addLog(state, `🏰 ${player.name} baut eine Siedlung zur Stadt aus.`, playerId, 'build');
 
-  checkVictory(state);
+  if (state.phase !== 'special_build') checkVictory(state);
   return { ok: true, kind: 'city', vertexId, variant: cityVariant };
 }
 
@@ -1237,6 +1265,7 @@ export function performBuyDevCard(state, playerId) {
 
   payBank(player, state.bank, BUILD_COSTS.devCard);
   _memSpendMap(state, playerId, BUILD_COSTS.devCard);
+  if (state.phase === 'main') state.hasBuiltThisTurn = true;
   _memRecordBuild(state, playerId, 'devCard');
   const type = state.devDeck.pop();
   const card = {
@@ -1250,7 +1279,7 @@ export function performBuyDevCard(state, playerId) {
   }
 
   addLog(state, `🃏 ${player.name} kauft eine Entwicklungskarte.`, playerId, 'dev');
-  checkVictory(state);
+  if (state.phase !== 'special_build') checkVictory(state);
   return { ok: true, card };
 }
 
@@ -1304,7 +1333,7 @@ export function performPlayDevCard(state, playerId, cardId, params = {}) {
   }
 
   if (card.type === 'roadBuilding') {
-    state.devDeck.unshift(card.type);
+    if (!state.removePlayedProgressCards) state.devDeck.unshift(card.type);
     const canPlaceCount = Math.min(2, player.availableRoads);
     if (canPlaceCount <= 0 || getValidRoadEdges(state, playerId, { isFree: true }).length === 0) {
       addLog(state, `🛤️ ${player.name} spielt Straßenbau (keine Straßen frei).`, playerId, 'dev');
@@ -1318,7 +1347,7 @@ export function performPlayDevCard(state, playerId, cardId, params = {}) {
   }
 
   if (card.type === 'yearOfPlenty') {
-    state.devDeck.unshift(card.type);
+    if (!state.removePlayedProgressCards) state.devDeck.unshift(card.type);
     if (params.resources && params.resources.length === 2) {
       const gained = [];
       const gainedKeys = [];
@@ -1343,7 +1372,7 @@ export function performPlayDevCard(state, playerId, cardId, params = {}) {
   }
 
   if (card.type === 'monopoly') {
-    state.devDeck.unshift(card.type);
+    if (!state.removePlayedProgressCards) state.devDeck.unshift(card.type);
     if (params.resource) {
       const res = params.resource;
       let totalTaken = 0;
@@ -1440,6 +1469,9 @@ export function resolveMonopoly(state, playerId, res) {
 export function performBankTrade(state, playerId, giveRes, getRes, times = 1) {
   if (state.phase !== 'main') return { ok: false, reason: 'Handel nur in der Hauptphase.' };
   if (getActivePlayerId(state) !== playerId) return { ok: false, reason: 'Nicht dein Zug.' };
+  if (state.strictTradeBeforeBuild && state.hasBuiltThisTurn) {
+    return { ok: false, reason: 'Handel nach dem Bauen nicht mehr möglich.' };
+  }
   if (!RESOURCES.includes(giveRes) || !RESOURCES.includes(getRes) || giveRes === getRes) {
     return { ok: false, reason: 'Ungültige Rohstoffe.' };
   }
@@ -1472,6 +1504,7 @@ export function performBankTrade(state, playerId, giveRes, getRes, times = 1) {
 
 export function canExecuteBankTradeSelection(state, playerId, offerMap, requestMap) {
   if (!state || state.phase !== 'main' || getTurnOwnerId(state) !== playerId) return false;
+  if (state.strictTradeBeforeBuild && state.hasBuiltThisTurn) return false;
   const player = state.players[playerId];
   if (!player) return false;
   const rates = getPlayerTradeRates(state, playerId);
@@ -1535,6 +1568,9 @@ export function performPlayerTrade(state, fromId, toId, offerMap, requestMap) {
   if (getTurnOwnerId(state) !== fromId || fromId === toId) {
     return { ok: false, reason: 'Nur aktiver Spieler kann diesen Handel abschließen.' };
   }
+  if (state.strictTradeBeforeBuild && state.hasBuiltThisTurn) {
+    return { ok: false, reason: 'Handel nach dem Bauen nicht mehr möglich.' };
+  }
   const pFrom = state.players[fromId];
   const pTo = state.players[toId];
   if (!pFrom || !pTo) return { ok: false, reason: 'Ungültiger Handelspartner.' };
@@ -1545,6 +1581,7 @@ export function performPlayerTrade(state, fromId, toId, offerMap, requestMap) {
     const o = offerMap[r] || 0;
     const req = requestMap[r] || 0;
     if (o < 0 || req < 0) return { ok: false, reason: 'Negative Mengen unzulässig.' };
+    if (o > 0 && req > 0) return { ok: false, reason: 'Gleicher Rohstoff kann nicht gegen sich selbst getauscht werden.' };
     if (pFrom.resources[r] < o) return { ok: false, reason: `Du hast nicht genug ${RESOURCE_META[r].label}.` };
     if (pTo.resources[r] < req) return { ok: false, reason: `${pTo.name} hat nicht genug ${RESOURCE_META[r].label}.` };
     outSum += o;
@@ -1598,10 +1635,13 @@ export function endTurn(state) {
     if (checkVictory(state)) return { ok: true, gameover: true };
 
     if (state.useSpecialBuildPhase && state.playerOrder.length >= 5) {
-      // Nur der gegenueberliegende Mitspieler darf in die Sonderbauphase (wenn er bauen/kaufen kann)
+      // Klassische 5–6-Spieler Sonderbauphase: Alle anderen Spieler im Uhrzeigersinn dürfen bauen/kaufen
       const n = state.playerOrder.length;
-      const oppPid = state.playerOrder[(state.activePlayerIndex + Math.ceil(n / 2)) % n];
-      const queue = canPlayerDoAnySpecialBuild(state, oppPid) ? [oppPid] : [];
+      const queue = [];
+      for (let offset = 1; offset < n; offset++) {
+        const pid = state.playerOrder[(state.activePlayerIndex + offset) % n];
+        if (canPlayerDoAnySpecialBuild(state, pid)) queue.push(pid);
+      }
       if (queue.length > 0) {
         state.specialBuildQueue = queue;
         state.specialBuildIndex = 0;
@@ -1637,11 +1677,13 @@ export function endTurn(state) {
   state.activePlayerIndex = (state.activePlayerIndex + 1) % state.playerOrder.length;
   state.turnNumber += 1;
   state.playedDevThisTurn = false;
+  state.hasBuiltThisTurn = false;
   state.botTradeAttemptsThisTurn = 0;
   state.lastDice = null;
   state.phase = 'roll';
 
   const next = getActivePlayer(state);
   addLog(state, `Zug ${state.turnNumber}: ${next.name} ist am Zug.`, next.id, 'phase');
+  if (checkVictory(state)) return { ok: true, gameover: true };
   return { ok: true, phase: 'roll' };
 }

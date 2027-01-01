@@ -478,8 +478,14 @@ function deterministicRng(seed = 42) {
   }
   const sbEnd = endTurn(sbTest);
   assert.equal(sbEnd.phase, 'special_build');
-  assert.equal(sbTest.specialBuildQueue.length, 1);
-  assert.equal(sbTest.specialBuildQueue[0], 'gruen'); // 3 Plätze weiter (gegenüber von Rot)
+  assert.deepEqual(sbTest.specialBuildQueue, ['blau', 'orange', 'gruen', 'lila', 'weiss']); // Alle anderen im Uhrzeigersinn
+  for (let k = 0; k < 4; k++) {
+    const step = endTurn(sbTest);
+    assert.equal(step.phase, 'special_build');
+  }
+  const afterSbp = endTurn(sbTest);
+  assert.equal(afterSbp.phase, 'roll');
+  assert.equal(sbTest.playerOrder[sbTest.activePlayerIndex], 'blau'); // Spieler links von Rot würfelt als nächstes
 }
 
 // Test 8: Colonist Regeln (Freundlicher Räuber, Ausgewogener Würfel-Bag, Abwurflimit & Custom Siegpunkte)
