@@ -4,14 +4,14 @@
     .emote-pop { transform-origin: 200px 210px; animation: cr-pop-in calc(0.62s / var(--speed)) cubic-bezier(0.22, 1.35, 0.36, 1) both; }
     .emote-float { transform-origin: 200px 210px; animation: cr-idle-float calc(2.6s / var(--speed)) ease-in-out infinite; }
     .sunburst-spin { transform-origin: 200px 205px; animation: cr-sunburst calc(18s / var(--speed)) linear infinite; }
-    .sleep-body { transform-origin: 200px 330px; animation: cr-sleep-breathe-body calc(2.2s / var(--speed)) ease-in-out infinite; }
-    .sleep-head { transform-origin: 200px 262px; animation: cr-sleep-breathe-head calc(2.2s / var(--speed)) ease-in-out infinite; }
-    .snore-mouth { transform-origin: 200px 234px; animation: cr-snore-mouth calc(2.2s / var(--speed)) ease-in-out infinite; }
-    .alarm-clock { transform-origin: 96px 116px; animation: cr-alarm-ring calc(0.24s / var(--speed)) ease-in-out infinite; }
-    .alarm-waves { transform-origin: 96px 102px; animation: cr-alarm-waves calc(0.48s / var(--speed)) ease-out infinite; }
-    .zzz-1 { transform-origin: 266px 138px; animation: cr-zzz-float calc(1.5s / var(--speed)) ease-out infinite; }
-    .zzz-2 { transform-origin: 294px 104px; animation: cr-zzz-float calc(1.5s / var(--speed)) calc(0.35s / var(--speed)) ease-out infinite; }
-    .zzz-3 { transform-origin: 326px 72px; animation: cr-zzz-float calc(1.5s / var(--speed)) calc(0.7s / var(--speed)) ease-out infinite; }
+    .sleep-body { transform-origin: 200px 330px; animation: cr-sleep-breathe-body calc(2.25s / var(--speed)) ease-in-out 2 both; }
+    .sleep-head { transform-origin: 200px 262px; animation: cr-sleep-breathe-head calc(2.25s / var(--speed)) ease-in-out 2 both; }
+    .snore-mouth { transform-origin: 200px 234px; animation: cr-snore-mouth calc(2.25s / var(--speed)) ease-in-out 2 both; }
+    .alarm-clock { transform-origin: 96px 116px; animation: cr-alarm-ring calc(0.24s / var(--speed)) ease-in-out 18 both; }
+    .alarm-waves { transform-origin: 96px 102px; animation: cr-alarm-waves calc(0.48s / var(--speed)) ease-out 9 both; }
+    .zzz-1 { transform-origin: 266px 138px; animation: cr-zzz-float calc(1.5s / var(--speed)) ease-out 3 both; }
+    .zzz-2 { transform-origin: 294px 104px; animation: cr-zzz-float calc(1.5s / var(--speed)) calc(0.35s / var(--speed)) ease-out 3 both; }
+    .zzz-3 { transform-origin: 326px 72px; animation: cr-zzz-float calc(1.5s / var(--speed)) calc(0.7s / var(--speed)) ease-out 3 both; }
     .white-rim { opacity: 1; }
 
     @keyframes cr-pop-in {

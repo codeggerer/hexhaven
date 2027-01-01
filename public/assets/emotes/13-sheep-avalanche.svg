@@ -4,12 +4,12 @@
     .emote-pop { transform-origin: 200px 210px; animation: cr-pop-in calc(0.62s / var(--speed)) cubic-bezier(0.22, 1.35, 0.36, 1) both; }
     .emote-float { transform-origin: 200px 210px; animation: cr-idle-float calc(2.4s / var(--speed)) ease-in-out infinite; }
     .sunburst-spin { transform-origin: 200px 205px; animation: cr-sunburst calc(16s / var(--speed)) linear infinite; }
-    .avalanche-settler { transform-origin: 200px 320px; animation: cr-avalanche-settler calc(2.8s / var(--speed)) ease-in-out infinite; }
-    .avalanche-pupils { animation: cr-avalanche-pupils calc(0.45s / var(--speed)) linear infinite; }
-    .sheep-av-1 { transform-origin: 112px 270px; animation: cr-sheep-drop-1 calc(2.8s / var(--speed)) cubic-bezier(0.25, 0.9, 0.3, 1.15) infinite; }
-    .sheep-av-2 { transform-origin: 286px 272px; animation: cr-sheep-drop-2 calc(2.8s / var(--speed)) cubic-bezier(0.25, 0.9, 0.3, 1.15) infinite; }
-    .sheep-av-3 { transform-origin: 294px 180px; animation: cr-sheep-drop-3 calc(2.8s / var(--speed)) cubic-bezier(0.25, 0.9, 0.3, 1.15) infinite; }
-    .sheep-av-4 { transform-origin: 192px 118px; animation: cr-sheep-drop-4 calc(2.8s / var(--speed)) ease-in-out infinite; }
+    .avalanche-settler { transform-origin: 200px 320px; animation: cr-avalanche-settler calc(2.8s / var(--speed)) ease-in-out 1 both; }
+    .avalanche-pupils { animation: cr-avalanche-pupils calc(0.45s / var(--speed)) linear 6 both; }
+    .sheep-av-1 { transform-origin: 112px 270px; animation: cr-sheep-drop-1 calc(2.8s / var(--speed)) cubic-bezier(0.25, 0.9, 0.3, 1.15) 1 both; }
+    .sheep-av-2 { transform-origin: 286px 272px; animation: cr-sheep-drop-2 calc(2.8s / var(--speed)) cubic-bezier(0.25, 0.9, 0.3, 1.15) 1 both; }
+    .sheep-av-3 { transform-origin: 294px 180px; animation: cr-sheep-drop-3 calc(2.8s / var(--speed)) cubic-bezier(0.25, 0.9, 0.3, 1.15) 1 both; }
+    .sheep-av-4 { transform-origin: 192px 118px; animation: cr-sheep-drop-4 calc(2.8s / var(--speed)) ease-in-out 1 both; }
     .white-rim { opacity: 1; }
 
     @keyframes cr-pop-in {
@@ -27,16 +27,16 @@
       from { transform: rotate(0deg); }
       to   { transform: rotate(360deg); }
     }
-    /* Settler and Top Sheep #4 move 100% in sync from touchdown (44%) onward! */
+    /* Settler and Top Sheep #4 move 100% in sync from touchdown (62%) onward! */
     @keyframes cr-avalanche-settler {
       0%, 14%  { transform: translate(0px, 0px) scale(1, 1); }
       18%      { transform: translate(2px, 1.5px) scale(1.01, 0.99); }
-      28%      { transform: translate(-2px, 1.5px) scale(1.01, 0.99); }
-      44%      { transform: translate(0px, 0px) scale(1, 1); }
-      50%      { transform: translate(0px, 11px) scale(1.05, 0.92); }
-      58%      { transform: translate(0px, 3px) scale(0.99, 1.01); }
-      66%      { transform: translate(0px, 8px) scale(1.02, 0.97); }
-      74%, 100%{ transform: translate(0px, 6px) scale(1.01, 0.98); }
+      34%      { transform: translate(-2px, 1.5px) scale(1.01, 0.99); }
+      62%      { transform: translate(0px, 0px) scale(1, 1); }
+      68%      { transform: translate(0px, 11px) scale(1.05, 0.92); }
+      76%      { transform: translate(0px, 3px) scale(0.99, 1.01); }
+      84%      { transform: translate(0px, 8px) scale(1.02, 0.97); }
+      92%, 100%{ transform: translate(0px, 6px) scale(1.01, 0.98); }
     }
     @keyframes cr-avalanche-pupils {
       0%, 100% { transform: translate(0px, 0px); }
@@ -44,32 +44,32 @@
       50%      { transform: translate(1.5px, 0.8px); }
       75%      { transform: translate(-1px, 1px); }
     }
-    /* Staggered bouncy sheep avalanche drops */
+    /* Well-spaced bouncy sheep avalanche drops (~510ms apart!) */
     @keyframes cr-sheep-drop-1 {
-      0%, 6%   { transform: translateY(-190px) rotate(-14deg) scale(0.88); opacity: 0; }
-      15%      { transform: translateY(6px) rotate(3deg) scale(1.12, 0.86); opacity: 1; }
-      23%      { transform: translateY(-6px) rotate(-2deg) scale(0.95, 1.05); opacity: 1; }
-      31%, 100%{ transform: translateY(0px) rotate(0deg) scale(1, 1); opacity: 1; }
+      0%, 4%   { transform: translateY(-190px) rotate(-14deg) scale(0.88); opacity: 0; }
+      14%      { transform: translateY(6px) rotate(3deg) scale(1.12, 0.86); opacity: 1; }
+      21%      { transform: translateY(-6px) rotate(-2deg) scale(0.95, 1.05); opacity: 1; }
+      28%, 100%{ transform: translateY(0px) rotate(0deg) scale(1, 1); opacity: 1; }
     }
     @keyframes cr-sheep-drop-2 {
-      0%, 15%  { transform: translateY(-190px) rotate(14deg) scale(0.88); opacity: 0; }
-      25%      { transform: translateY(6px) rotate(-3deg) scale(1.12, 0.86); opacity: 1; }
-      33%      { transform: translateY(-6px) rotate(2deg) scale(0.95, 1.05); opacity: 1; }
-      41%, 100%{ transform: translateY(0px) rotate(0deg) scale(1, 1); opacity: 1; }
+      0%, 20%  { transform: translateY(-190px) rotate(14deg) scale(0.88); opacity: 0; }
+      30%      { transform: translateY(6px) rotate(-3deg) scale(1.12, 0.86); opacity: 1; }
+      37%      { transform: translateY(-6px) rotate(2deg) scale(0.95, 1.05); opacity: 1; }
+      44%, 100%{ transform: translateY(0px) rotate(0deg) scale(1, 1); opacity: 1; }
     }
     @keyframes cr-sheep-drop-3 {
-      0%, 24%  { transform: translateY(-165px) rotate(12deg) scale(0.88); opacity: 0; }
-      35%      { transform: translateY(6px) rotate(-3deg) scale(1.12, 0.86); opacity: 1; }
-      43%      { transform: translateY(-5px) rotate(2deg) scale(0.95, 1.05); opacity: 1; }
-      51%, 100%{ transform: translateY(0px) rotate(0deg) scale(1, 1); opacity: 1; }
+      0%, 36%  { transform: translateY(-165px) rotate(12deg) scale(0.88); opacity: 0; }
+      46%      { transform: translateY(6px) rotate(-3deg) scale(1.12, 0.86); opacity: 1; }
+      53%      { transform: translateY(-5px) rotate(2deg) scale(0.95, 1.05); opacity: 1; }
+      60%, 100%{ transform: translateY(0px) rotate(0deg) scale(1, 1); opacity: 1; }
     }
     @keyframes cr-sheep-drop-4 {
-      0%, 34%  { transform: translateY(-130px) rotate(-6deg) scale(0.88); opacity: 0; }
-      44%      { transform: translateY(0px) rotate(0deg) scale(1, 1); opacity: 1; }
-      50%      { transform: translateY(12px) rotate(1.5deg) scale(1.12, 0.86); opacity: 1; }
-      58%      { transform: translateY(2px) rotate(-1deg) scale(0.96, 1.04); opacity: 1; }
-      66%      { transform: translateY(8px) rotate(0.5deg) scale(1.03, 0.97); opacity: 1; }
-      74%, 100%{ transform: translateY(6px) rotate(0deg) scale(1, 1); opacity: 1; }
+      0%, 52%  { transform: translateY(-130px) rotate(-6deg) scale(0.88); opacity: 0; }
+      62%      { transform: translateY(0px) rotate(0deg) scale(1, 1); opacity: 1; }
+      68%      { transform: translateY(12px) rotate(1.5deg) scale(1.12, 0.86); opacity: 1; }
+      76%      { transform: translateY(2px) rotate(-1deg) scale(0.96, 1.04); opacity: 1; }
+      84%      { transform: translateY(8px) rotate(0.5deg) scale(1.03, 0.97); opacity: 1; }
+      92%, 100%{ transform: translateY(6px) rotate(0deg) scale(1, 1); opacity: 1; }
     }
   </style>
   <defs>

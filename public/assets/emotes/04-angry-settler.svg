@@ -4,14 +4,14 @@
     .emote-pop { transform-origin: 200px 210px; animation: cr-pop-in calc(0.62s / var(--speed)) cubic-bezier(0.22, 1.35, 0.36, 1) both; }
     .emote-float { transform-origin: 200px 210px; animation: cr-idle-float calc(2.4s / var(--speed)) ease-in-out infinite; }
     .sunburst-spin { transform-origin: 200px 205px; animation: cr-sunburst calc(14s / var(--speed)) linear infinite; }
-    .settler-body { transform-origin: 200px 330px; animation: cr-body-tremble calc(0.45s / var(--speed)) ease-in-out infinite; }
-    .angry-head { transform-origin: 200px 260px; animation: cr-rage-shake calc(0.45s / var(--speed)) ease-in-out infinite; }
-    .rage-flush { animation: cr-rage-flush calc(1.2s / var(--speed)) ease-in-out infinite; }
-    .anger-vein { transform-origin: 228px 152px; animation: cr-vein-throb calc(0.6s / var(--speed)) ease-in-out infinite; }
-    .angry-pupils { animation: cr-pupil-twitch calc(0.35s / var(--speed)) linear infinite; }
-    .angry-mouth { transform-origin: 200px 242px; animation: cr-teeth-grit calc(0.3s / var(--speed)) ease-in-out infinite; }
-    .steam-left { transform-origin: 132px 200px; animation: cr-steam-blast-l calc(1.2s / var(--speed)) cubic-bezier(0.2, 0.9, 0.25, 1.15) infinite; }
-    .steam-right { transform-origin: 268px 200px; animation: cr-steam-blast-r calc(1.2s / var(--speed)) cubic-bezier(0.2, 0.9, 0.25, 1.15) infinite; }
+    .settler-body { transform-origin: 200px 330px; animation: cr-body-tremble calc(0.46s / var(--speed)) ease-in-out 6 both; }
+    .angry-head { transform-origin: 200px 260px; animation: cr-rage-shake calc(0.46s / var(--speed)) ease-in-out 6 both; }
+    .rage-flush { animation: cr-rage-flush calc(1.4s / var(--speed)) ease-in-out 2 both; }
+    .anger-vein { transform-origin: 228px 152px; animation: cr-vein-throb calc(0.56s / var(--speed)) ease-in-out 5 both; }
+    .angry-pupils { animation: cr-pupil-twitch calc(0.35s / var(--speed)) linear 8 both; }
+    .angry-mouth { transform-origin: 200px 242px; animation: cr-teeth-grit calc(0.31s / var(--speed)) ease-in-out 9 both; }
+    .steam-left { transform-origin: 132px 200px; animation: cr-steam-blast-l calc(2.85s / var(--speed)) ease-in-out 1 both; }
+    .steam-right { transform-origin: 268px 200px; animation: cr-steam-blast-r calc(2.85s / var(--speed)) ease-in-out 1 both; }
     .white-rim { opacity: 1; }
 
     @keyframes cr-pop-in {
@@ -62,18 +62,28 @@
       50%      { transform: scale(1.04, 0.94); }
     }
     @keyframes cr-steam-blast-l {
-      0%, 12%  { transform: scale(0.2, 0.4) translateX(12px); opacity: 0; }
-      28%      { transform: scale(1.14, 1.08) translateX(-6px); opacity: 1; }
-      55%      { transform: scale(0.98, 0.96) translateX(-2px); opacity: 1; }
-      78%      { transform: scale(1.08, 1.04) translateX(-5px); opacity: 0.92; }
-      96%, 100%{ transform: scale(0.85, 0.85) translateX(-14px); opacity: 0; }
+      0%       { transform: scale(0.25, 0.45) translateX(12px); opacity: 0; }
+      7%       { transform: scale(1.14, 1.08) translateX(-6px); opacity: 1; }
+      20%      { transform: scale(0.96, 0.94) translateX(-2px); opacity: 0.96; }
+      33%      { transform: scale(1.12, 1.06) translateX(-7px); opacity: 1; }
+      46%      { transform: scale(0.95, 0.95) translateX(-2px); opacity: 0.95; }
+      59%      { transform: scale(1.13, 1.07) translateX(-7px); opacity: 1; }
+      72%      { transform: scale(0.96, 0.94) translateX(-2px); opacity: 0.96; }
+      85%      { transform: scale(1.11, 1.05) translateX(-6px); opacity: 0.98; }
+      95%      { transform: scale(1.02, 0.98) translateX(-10px); opacity: 0.7; }
+      100%     { transform: scale(0.85, 0.85) translateX(-16px); opacity: 0; }
     }
     @keyframes cr-steam-blast-r {
-      0%, 12%  { transform: scale(0.2, 0.4) translateX(-12px); opacity: 0; }
-      28%      { transform: scale(1.14, 1.08) translateX(6px); opacity: 1; }
-      55%      { transform: scale(0.98, 0.96) translateX(2px); opacity: 1; }
-      78%      { transform: scale(1.08, 1.04) translateX(5px); opacity: 0.92; }
-      96%, 100%{ transform: scale(0.85, 0.85) translateX(14px); opacity: 0; }
+      0%       { transform: scale(0.25, 0.45) translateX(-12px); opacity: 0; }
+      7%       { transform: scale(1.14, 1.08) translateX(6px); opacity: 1; }
+      20%      { transform: scale(0.96, 0.94) translateX(2px); opacity: 0.96; }
+      33%      { transform: scale(1.12, 1.06) translateX(7px); opacity: 1; }
+      46%      { transform: scale(0.95, 0.95) translateX(2px); opacity: 0.95; }
+      59%      { transform: scale(1.13, 1.07) translateX(7px); opacity: 1; }
+      72%      { transform: scale(0.96, 0.94) translateX(2px); opacity: 0.96; }
+      85%      { transform: scale(1.11, 1.05) translateX(6px); opacity: 0.98; }
+      95%      { transform: scale(1.02, 0.98) translateX(10px); opacity: 0.7; }
+      100%     { transform: scale(0.85, 0.85) translateX(16px); opacity: 0; }
     }
   </style>
   <defs>

@@ -15,6 +15,7 @@ import {
   playVictorySound,
   playEmoteSound,
   preloadEmoteSounds,
+  setEmoteSoundsEnabled,
   setSoundEnabled,
   isSoundEnabled,
   initBackgroundMusic,
@@ -1122,6 +1123,7 @@ export class GameController {
       keepBadgesOnScreen: true,
       showHexTooltips: false,
       emotesEnabled: true,
+      emoteSoundsEnabled: true,
       showPieceTooltips: true,
       showSecretVpHint: true,
       harborLabelMode: 'off',
@@ -1152,6 +1154,8 @@ export class GameController {
         showPieceCounts: parsed.showPieceCounts !== undefined ? Boolean(parsed.showPieceCounts) : true,
         showTurnFeed: parsed.showTurnFeed !== undefined ? Boolean(parsed.showTurnFeed) : true,
         emotesEnabled: parsed.emotesEnabled !== undefined ? Boolean(parsed.emotesEnabled) : true,
+        emoteSoundsEnabled:
+          parsed.emoteSoundsEnabled !== undefined ? Boolean(parsed.emoteSoundsEnabled) : true,
         keepBadgesOnScreen: parsed.keepBadgesOnScreen !== undefined ? Boolean(parsed.keepBadgesOnScreen) : true,
         showHexTooltips: Boolean(parsed.showHexTooltips),
         showPieceTooltips: parsed.showPieceTooltips !== undefined ? Boolean(parsed.showPieceTooltips) : true,
@@ -1354,6 +1358,9 @@ export class GameController {
     if (hexTipChk) hexTipChk.checked = Boolean(this.userPrefs.showHexTooltips);
     const emotesChk = document.getElementById('chk-pref-emotes');
     if (emotesChk) emotesChk.checked = this.userPrefs.emotesEnabled !== false;
+    const emoteSoundsChk = document.getElementById('chk-pref-emote-sounds');
+    if (emoteSoundsChk) emoteSoundsChk.checked = this.userPrefs.emoteSoundsEnabled !== false;
+    setEmoteSoundsEnabled(this.userPrefs.emoteSoundsEnabled !== false);
     this._applyEmotePrefUI();
     const pieceTipChk = document.getElementById('chk-pref-piece-tooltips');
     if (pieceTipChk) pieceTipChk.checked = this.userPrefs.showPieceTooltips !== false;
@@ -10421,6 +10428,11 @@ export class GameController {
       this._saveUserPrefs();
       this._applyEmotePrefUI();
     });
+    document.getElementById('chk-pref-emote-sounds')?.addEventListener('change', (e) => {
+      this.userPrefs.emoteSoundsEnabled = e.target.checked;
+      this._saveUserPrefs();
+      setEmoteSoundsEnabled(this.userPrefs.emoteSoundsEnabled);
+    });
     document.getElementById('chk-pref-piece-tooltips')?.addEventListener('change', (e) => {
       this.userPrefs.showPieceTooltips = e.target.checked;
       this._saveUserPrefs();
@@ -11353,11 +11365,14 @@ export class GameController {
     clearTimeout(this._humanIdleEmoteTimer);
     this._humanIdleEmoteTimer = null;
     if (this._emoteCooldownInterval) {
-      clearInterval(this._emoteCooldownInterval);
+      clearTimeout(this._emoteCooldownInterval);
       this._emoteCooldownInterval = null;
     }
     const btn = document.getElementById('btn-open-emotes');
-    btn?.classList.remove('is-cooldown');
+    if (btn) {
+      btn.classList.remove('is-cooldown');
+      btn.disabled = false;
+    }
     const lbl = btn?.querySelector('.undo-dock-label');
     if (lbl) lbl.textContent = 'Emotes';
   }
@@ -11530,6 +11545,7 @@ export class GameController {
   openEmotePicker() {
     if (this.userPrefs?.emotesEnabled === false) return;
     if (!this.isGameActive || !this.state || this._isImportantGameModalOpen()) return;
+    if (performance.now() < this._emoteCooldownUntil) return;
     this._ensureEmotePickerBuilt();
     preloadEmoteSounds(EMOTE_CATALOG.map((e) => e.id));
     document.getElementById('modal-emotes')?.classList.remove('hidden');
@@ -11563,37 +11579,28 @@ export class GameController {
     if (now < this._emoteCooldownUntil) return;
 
     this._emoteSentCount += 1;
-    // TEMP: 5s cooldown disabled for sound testing (restore to 5000 after testing)
-    const cooldownMs = 0;
+    // Enforce 5s cooldown: gray out & disable Emotes button without countdown text
+    const cooldownMs = 5000;
     this._emoteCooldownUntil = now + cooldownMs;
 
     const btn = document.getElementById('btn-open-emotes');
     const lbl = btn?.querySelector('.undo-dock-label');
+    if (lbl) lbl.textContent = 'Emotes';
     if (this._emoteCooldownInterval) {
-      clearInterval(this._emoteCooldownInterval);
+      clearTimeout(this._emoteCooldownInterval);
       this._emoteCooldownInterval = null;
     }
-    if (cooldownMs > 0) {
-      btn?.classList.add('is-cooldown');
-      const syncCooldownLabel = () => {
-        const remMs = this._emoteCooldownUntil - performance.now();
-        if (remMs <= 0) {
-          clearInterval(this._emoteCooldownInterval);
-          this._emoteCooldownInterval = null;
-          btn?.classList.remove('is-cooldown');
-          if (lbl) lbl.textContent = 'Emotes';
-          return;
-        }
-        if (lbl && cooldownMs >= 5000) {
-          lbl.textContent = `Emotes (${Math.ceil(remMs / 1000)}s)`;
-        }
-      };
-      syncCooldownLabel();
-      this._emoteCooldownInterval = setInterval(syncCooldownLabel, 200);
-    } else {
-      btn?.classList.remove('is-cooldown');
-      if (lbl) lbl.textContent = 'Emotes';
+    if (btn) {
+      btn.classList.add('is-cooldown');
+      btn.disabled = true;
     }
+    this._emoteCooldownInterval = setTimeout(() => {
+      this._emoteCooldownInterval = null;
+      if (btn) {
+        btn.classList.remove('is-cooldown');
+        btn.disabled = false;
+      }
+    }, cooldownMs);
 
     const pid =
       (this.isOnline || this.isSandboxScenarioPreview ? this.localPlayerId : null) ||
@@ -11640,16 +11647,24 @@ export class GameController {
     anchor.appendChild(node);
     hostEl.appendChild(anchor);
 
+    const exitDelayMs =
+      emoteId === 'crying-sheep'
+        ? 1780
+        : emoteId === 'snoring-sheep'
+        ? 4500
+        : emoteId === 'gg-trophy'
+        ? 4100
+        : 2850;
     const exitTimer = setTimeout(() => {
       anchor.classList.add('is-exiting');
-    }, 2850);
+    }, exitDelayMs);
     const removeTimer = setTimeout(() => {
       anchor.remove();
       const cur = this._activeEmoteTimers.get(playerId);
       if (cur && cur.el === anchor) {
         this._activeEmoteTimers.delete(playerId);
       }
-    }, 3150);
+    }, exitDelayMs + 300);
 
     this._activeEmoteTimers.set(playerId, { el: anchor, exitTimer, removeTimer });
   }

@@ -688,20 +688,38 @@ export function playVictorySound(isSelfWin = true) {
   _playBell(ctx, 1046.5, now + 0.32, 0.68, 0.075, 0.32);
 }
 
-// 11. Emote SFX (20 Mixkit Free-License / No-Copyright Samples, loudness-normalized)
+// 11. Emote SFX (No-Copyright / CC Samples, loudness-normalized)
+const SILENT_EMOTE_IDS = new Set([
+  'twelve-miracle',
+  'monopoly-magnet',
+  'longest-road',
+  'knight-flex',
+]);
+let emoteSoundsEnabled = true;
 const emoteBufferCache = new Map();
 const emotePendingFetches = new Map();
 let activeEmoteSrc = null;
 let activeEmoteGain = null;
 
+export function setEmoteSoundsEnabled(enabled) {
+  emoteSoundsEnabled = Boolean(enabled);
+}
+
+export function isEmoteSoundsEnabled() {
+  return emoteSoundsEnabled;
+}
+
 function _loadEmoteBuffer(ctx, emoteId) {
+  if (!emoteId || SILENT_EMOTE_IDS.has(emoteId)) {
+    return Promise.resolve(null);
+  }
   if (emoteBufferCache.has(emoteId)) {
     return Promise.resolve(emoteBufferCache.get(emoteId));
   }
   if (emotePendingFetches.has(emoteId)) {
     return emotePendingFetches.get(emoteId);
   }
-  const p = fetchDecode(ctx, `./assets/sounds/emotes/${emoteId}.mp3?v=21`)
+  const p = fetchDecode(ctx, `./assets/sounds/emotes/${emoteId}.mp3?v=66`)
     .then((decoded) => {
       emoteBufferCache.set(emoteId, decoded);
       emotePendingFetches.delete(emoteId);
@@ -716,21 +734,21 @@ function _loadEmoteBuffer(ctx, emoteId) {
 }
 
 export function preloadEmoteSounds(emoteIds = []) {
-  if (typeof window === 'undefined') return;
+  if (typeof window === 'undefined' || !emoteSoundsEnabled) return;
   const ctx = getCtx();
   if (!ctx) return;
   for (const id of emoteIds) {
-    if (id) _loadEmoteBuffer(ctx, id);
+    if (id && !SILENT_EMOTE_IDS.has(id)) _loadEmoteBuffer(ctx, id);
   }
 }
 
 export function playEmoteSound(emoteId) {
-  if (!emoteId) return;
+  if (!emoteId || !emoteSoundsEnabled || SILENT_EMOTE_IDS.has(emoteId)) return;
   const ctx = getPlayCtx();
   if (!ctx) return;
 
   const startBuf = (buf) => {
-    if (!buf || !soundEnabled) return;
+    if (!buf || !soundEnabled || !emoteSoundsEnabled) return;
     const now = ctx.currentTime;
     // Fade out any still-playing emote sound quickly so rapid previews stay clean
     if (activeEmoteSrc && activeEmoteGain) {

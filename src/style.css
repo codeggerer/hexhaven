@@ -5562,7 +5562,10 @@ summary:focus-visible,
 }
 
 .emote-dock-btn.is-cooldown {
-  opacity: 0.65;
+  opacity: 0.42;
+  filter: grayscale(0.85);
+  pointer-events: none;
+  cursor: not-allowed;
 }
 
 .emote-picker-overlay {

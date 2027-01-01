@@ -4,12 +4,12 @@
     .emote-pop { transform-origin: 200px 210px; animation: cr-pop-in calc(0.62s / var(--speed)) cubic-bezier(0.22, 1.35, 0.36, 1) both; }
     .emote-float { transform-origin: 200px 210px; animation: cr-idle-float calc(2.4s / var(--speed)) ease-in-out infinite; }
     .sunburst-spin { transform-origin: 200px 205px; animation: cr-sunburst calc(16s / var(--speed)) linear infinite; }
-    .gg-trophy { transform-origin: 200px 282px; animation: cr-gg-hop calc(2.4s / var(--speed)) ease-in-out infinite; }
-    .gg-banner { transform-origin: 200px 312px; animation: cr-gg-banner calc(2.4s / var(--speed)) cubic-bezier(0.22, 1.28, 0.36, 1) infinite; }
-    .gg-fall-1 { animation: cr-gg-fall-a calc(2.4s / var(--speed)) linear infinite; }
-    .gg-fall-2 { animation: cr-gg-fall-b calc(2.4s / var(--speed)) calc(-0.8s / var(--speed)) linear infinite; }
-    .gg-fall-3 { animation: cr-gg-fall-c calc(2.4s / var(--speed)) calc(-1.6s / var(--speed)) linear infinite; }
-    .gg-glint { animation: cr-gg-glint calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .gg-trophy { transform-origin: 200px 282px; animation: cr-gg-hop calc(2.1s / var(--speed)) ease-in-out 2 both; }
+    .gg-banner { transform-origin: 200px 312px; animation: cr-gg-banner calc(2.4s / var(--speed)) cubic-bezier(0.22, 1.28, 0.36, 1) 1 both; }
+    .gg-fall-1 { animation: cr-gg-fall-a calc(2.15s / var(--speed)) linear 2 both; }
+    .gg-fall-2 { animation: cr-gg-fall-b calc(2.15s / var(--speed)) calc(-0.7s / var(--speed)) linear 2 both; }
+    .gg-fall-3 { animation: cr-gg-fall-c calc(2.15s / var(--speed)) calc(-1.4s / var(--speed)) linear 2 both; }
+    .gg-glint { animation: cr-gg-glint calc(2.1s / var(--speed)) ease-in-out 2 both; }
     .white-rim { opacity: 1; }
 
     @keyframes cr-pop-in {

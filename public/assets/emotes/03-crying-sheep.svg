@@ -4,14 +4,14 @@
     .emote-pop { transform-origin: 200px 210px; animation: cr-pop-in calc(0.62s / var(--speed)) cubic-bezier(0.22, 1.35, 0.36, 1) both; }
     .emote-float { transform-origin: 200px 210px; animation: cr-idle-float calc(2.2s / var(--speed)) ease-in-out infinite; }
     .sunburst-spin { transform-origin: 200px 205px; animation: cr-sunburst calc(16s / var(--speed)) linear infinite; }
-    .sheep-head { transform-origin: 200px 235px; animation: cr-sheep-sob calc(0.55s / var(--speed)) ease-in-out infinite; }
-    .sheep-ear-left { transform-origin: 126px 176px; animation: cr-ear-left-flop calc(0.55s / var(--speed)) ease-in-out infinite; }
-    .sheep-ear-right { transform-origin: 274px 176px; animation: cr-ear-right-flop calc(0.55s / var(--speed)) ease-in-out infinite; }
-    .sheep-mouth { transform-origin: 200px 248px; animation: cr-sheep-wail calc(0.28s / var(--speed)) ease-in-out infinite; }
-    .tear-flow { stroke-dasharray: 18 14; animation: cr-tear-stream calc(0.42s / var(--speed)) linear infinite; }
-    .tear-splash { transform-origin: 200px 326px; animation: cr-splash-bounce calc(0.36s / var(--speed)) ease-in-out infinite; }
-    .tear-drop-l { transform-origin: 90px 242px; animation: cr-drop-left calc(0.9s / var(--speed)) ease-out infinite; }
-    .tear-drop-r { transform-origin: 310px 242px; animation: cr-drop-right calc(0.9s / var(--speed)) ease-out infinite; }
+    .sheep-head { transform-origin: 200px 235px; animation: cr-sheep-sob calc(0.58s / var(--speed)) ease-in-out 3 both; }
+    .sheep-ear-left { transform-origin: 126px 176px; animation: cr-ear-left-flop calc(0.58s / var(--speed)) ease-in-out 3 both; }
+    .sheep-ear-right { transform-origin: 274px 176px; animation: cr-ear-right-flop calc(0.58s / var(--speed)) ease-in-out 3 both; }
+    .sheep-mouth { transform-origin: 200px 248px; animation: cr-sheep-wail calc(0.29s / var(--speed)) ease-in-out 6 both; }
+    .tear-flow { stroke-dasharray: 18 14; animation: cr-tear-stream calc(0.44s / var(--speed)) linear 4 both; }
+    .tear-splash { transform-origin: 200px 326px; animation: cr-splash-bounce calc(0.44s / var(--speed)) ease-in-out 4 both; }
+    .tear-drop-l { transform-origin: 90px 242px; animation: cr-drop-left calc(0.88s / var(--speed)) ease-out 2 both; }
+    .tear-drop-r { transform-origin: 310px 242px; animation: cr-drop-right calc(0.88s / var(--speed)) ease-out 2 both; }
     .white-rim { opacity: 1; }
 
     @keyframes cr-pop-in {
