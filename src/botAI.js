@@ -103,6 +103,7 @@ export const BOT_DIFFICULTY_PROFILES = {
     exactWinSearch: true,
     draftLookahead: true,
     velocityThreat: true,
+    opponentTradeModel: true,
   },
 };
 
@@ -1118,8 +1119,147 @@ function chooseBestMonopolyTarget(state, playerId, ctx, profile) {
 }
 
 // Erstellt einen gezielten aktiven Handelsvorschlag, wenn der Bot damit konkret vorankommt
+// --- Opponent-Aware Trade Modeling (Grandmaster, fair / public info only) ---
+
+function buildOpponentTradeView(state, oppId, profile) {
+  const opp = state.players[oppId];
+  if (!opp) return null;
+  const estHand = getEstimatedOpponentHand(state, oppId, profile);
+  const estState = Object.create(state);
+  estState.players = { ...state.players, [oppId]: { ...opp, resources: estHand } };
+  const liteProfile = { ...profile, planDepth: Math.min(2, profile.planDepth || 2), velocityThreat: false };
+  const oppCtx = buildStrategyContext(estState, oppId, liteProfile);
+  return { estHand, oppCtx };
+}
+
+function estimateOpponentTradeDelta(state, oppId, giveToOpp, takeFromOpp, oppView) {
+  if (!oppView) return { delta: 0, unlocksBuild: false, unlocksVpBuild: false };
+  const { estHand, oppCtx } = oppView;
+  const afterEst = {};
+  for (const r of RESOURCES) {
+    afterEst[r] = Math.max(0, (estHand[r] || 0) + (giveToOpp[r] || 0) - (takeFromOpp[r] || 0));
+  }
+  let delta = evaluateHandUtility(afterEst, oppCtx) - evaluateHandUtility(estHand, oppCtx);
+  let unlocksBuild = false;
+  let unlocksVpBuild = false;
+  const softCanAfford = (h, cost) =>
+    Object.entries(cost).every(([r, amt]) => (h[r] || 0) >= amt - 0.15);
+
+  for (const g of oppCtx.goalTargets.slice(0, 2)) {
+    if (!softCanAfford(estHand, g.cost) && softCanAfford(afterEst, g.cost)) {
+      delta += 2.2;
+      unlocksBuild = true;
+      if (g.kind === 'city' || g.kind === 'settlement') unlocksVpBuild = true;
+      break;
+    }
+  }
+  return { delta, unlocksBuild, unlocksVpBuild };
+}
+
+function findGrandmasterTradeProposal(state, playerId, ctx, profile) {
+  const hand = state.players[playerId].resources;
+  const total = totalCards(hand);
+  if (total < 1) return null;
+
+  const candidateGoals = ctx.goalTargets.filter(
+    (g) => g.missCount === 1 || (g.missCount === 2 && (g.kind === 'city' || g.kind === 'settlement'))
+  );
+  if (candidateGoals.length === 0) return null;
+
+  const wantSet = new Set();
+  for (const g of candidateGoals.slice(0, 2)) {
+    for (const [r, amt] of Object.entries(g.cost)) {
+      if ((hand[r] || 0) < amt) wantSet.add(r);
+    }
+  }
+  if (wantSet.size === 0) return null;
+
+  const oppViews = new Map();
+  for (const oppId of state.playerOrder) {
+    if (oppId === playerId) continue;
+    const opp = state.players[oppId];
+    if (!opp || totalCards(opp.resources) <= 0) continue;
+    const oppVp = getPlayerScore(state, oppId, false);
+    if (oppVp >= state.winVp - 2) continue; // Leader freeze-out
+    const view = buildOpponentTradeView(state, oppId, profile);
+    if (view) oppViews.set(oppId, { view, oppVp });
+  }
+  if (oppViews.size === 0) return null;
+
+  const ownRates = getPlayerTradeRates(state, playerId);
+  let bestProposal = null;
+  let bestNetScore = -Infinity;
+
+  for (const wantRes of wantSet) {
+    const primaryGoal = candidateGoals.find((g) => (g.cost[wantRes] || 0) > (hand[wantRes] || 0));
+    if (!primaryGoal) continue;
+
+    const surplusResList = RESOURCES.filter((r) => {
+      if (r === wantRes) return false;
+      const reserve = primaryGoal.cost[r] || 0;
+      return (hand[r] || 0) - reserve >= 1;
+    });
+    if (surplusResList.length === 0) continue;
+
+    for (const giveRes of surplusResList) {
+      const excessCount = (hand[giveRes] || 0) - (primaryGoal.cost[giveRes] || 0);
+      const amounts = [1];
+      if (
+        (ownRates[giveRes] || 4) > 2 &&
+        excessCount >= 2 &&
+        (primaryGoal.kind === 'city' || primaryGoal.kind === 'settlement') &&
+        ctx.myVp >= state.winVp - 3
+      ) {
+        amounts.push(2);
+      }
+
+      for (const giveAmt of amounts) {
+        const offer = { holz: 0, lehm: 0, schaf: 0, weizen: 0, erz: 0, [giveRes]: giveAmt };
+        const request = { holz: 0, lehm: 0, schaf: 0, weizen: 0, erz: 0, [wantRes]: 1 };
+
+        const afterMyHand = { ...hand, [giveRes]: (hand[giveRes] || 0) - giveAmt, [wantRes]: (hand[wantRes] || 0) + 1 };
+        let myDelta = evaluateHandUtility(afterMyHand, ctx) - evaluateHandUtility(hand, ctx);
+        const myUnlocksGoal = !canAfford(hand, primaryGoal.cost) && canAfford(afterMyHand, primaryGoal.cost);
+        if (myUnlocksGoal) myDelta += primaryGoal.value * 0.35;
+        if (myDelta <= 0.35) continue;
+
+        for (const [oppId, { view, oppVp }] of oppViews.entries()) {
+          const probHas = view.estHand[wantRes] || 0;
+          if (probHas < 0.35) continue;
+
+          const oppEval = estimateOpponentTradeDelta(state, oppId, offer, request, view);
+          // Opponent must plausibly want the trade enough to accept
+          if (oppEval.delta < 0.15) continue;
+          // Never hand a dangerous opponent a City/Settlement unless we win immediately
+          if (oppEval.unlocksVpBuild && oppVp >= state.winVp - 3 && ctx.myVp < state.winVp - 1) continue;
+
+          const threatFactor = 0.45 + Math.max(0, oppVp - 4) * 0.12 + (ctx.threats[oppId] || 0) * 0.025;
+          const acceptProb = Math.min(1.0, 0.35 + probHas * 0.45 + Math.min(0.35, oppEval.delta * 0.12));
+          const netScore = (myDelta - oppEval.delta * threatFactor) * acceptProb - (giveAmt - 1) * 1.1;
+
+          if (netScore > 0.5 && netScore > bestNetScore) {
+            bestNetScore = netScore;
+            bestProposal = {
+              type: 'proposeTrade',
+              offer,
+              request,
+              recipientId: oppId,
+              utilityScore: Math.max(1.0, primaryGoal.value * 0.42 + netScore * 0.45 - giveAmt * 1.2),
+            };
+          }
+        }
+      }
+    }
+  }
+
+  return bestProposal;
+}
+
 function findBotTradeProposal(state, playerId, ctx, profile) {
   if (state.phase !== 'main' || (state.botTradeAttemptsThisTurn || 0) >= 1) return null;
+  if (profile.opponentTradeModel) {
+    return findGrandmasterTradeProposal(state, playerId, ctx, profile);
+  }
   const hand = state.players[playerId].resources;
   const total = totalCards(hand);
   if (total < 1) return null;
@@ -1299,6 +1439,7 @@ function findImmediateWinAction(state, playerId, ctx, isSpecial) {
           vp: sim.vp + 1,
           citiesLeft: sim.citiesLeft - 1,
           citySpots: sim.citySpots.slice(1),
+          hasBuilt: true,
         },
         depth - 1
       );
@@ -1316,6 +1457,7 @@ function findImmediateWinAction(state, playerId, ctx, isSpecial) {
           vp: sim.vp + 1,
           settlesLeft: sim.settlesLeft - 1,
           settleSpots: sim.settleSpots.slice(1),
+          hasBuilt: true,
         },
         depth - 1
       );
@@ -1338,6 +1480,7 @@ function findImmediateWinAction(state, playerId, ctx, isSpecial) {
           vp: sim.vp + 2,
           roadsLeft: sim.roadsLeft - 1,
           hasRoad: true,
+          hasBuilt: true,
         },
         depth - 1
       );
@@ -1379,7 +1522,7 @@ function findImmediateWinAction(state, playerId, ctx, isSpecial) {
     }
 
     // 7. Bank-/Hafenhandel für fehlende Rohstoffe eines Siegziels
-    if (depth >= 2) {
+    if (depth >= 2 && !isSpecial && !(state.strictTradeBeforeBuild && sim.hasBuilt)) {
       const wantedSet = new Set();
       if (sim.citiesLeft > 0 && sim.citySpots.length > 0) {
         for (const [r, amt] of Object.entries(BUILD_COSTS.city)) {
@@ -1435,6 +1578,7 @@ function findImmediateWinAction(state, playerId, ctx, isSpecial) {
       playedDev: Boolean(state.playedDevThisTurn),
       hasArmy: state.largestArmyPlayerId === playerId,
       hasRoad: state.longestRoadPlayerId === playerId,
+      hasBuilt: Boolean(state.hasBuiltThisTurn),
     },
     4
   );
@@ -1751,6 +1895,15 @@ export function evaluateBotTradeOffer(state, botId, offerFromProposer, requestFr
     if (propVp >= state.winVp - 1) return false;
     if (profile.id === 'grandmaster' && propVp >= state.winVp - 2) return false;
     if (propVp >= state.winVp - 2) delta -= 1.6;
+    // Grandmaster: Gegner-Nutzen aus öffentlichen Karten abschätzen (keine asymmetrisch schlechten Deals)
+    if (profile.opponentTradeModel) {
+      const oppView = buildOpponentTradeView(state, proposerId, profile);
+      const oppEval = estimateOpponentTradeDelta(state, proposerId, requestFromBot, offerFromProposer, oppView);
+      const botWinsNow = ctx.myVp >= state.winVp - 1 && unlocksBuild;
+      if (oppEval.unlocksVpBuild && propVp >= state.winVp - 3 && !botWinsNow) return false;
+      const threatFactor = 0.28 + Math.max(0, propVp - 4) * 0.08;
+      delta -= Math.max(0, oppEval.delta) * threatFactor;
+    }
   } else if (profile.protectLeader && ctx.maxOppVp >= state.winVp - 1) {
     delta -= 1.2;
   }
